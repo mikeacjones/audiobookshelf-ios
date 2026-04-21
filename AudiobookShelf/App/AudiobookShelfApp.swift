@@ -4,6 +4,7 @@ import SwiftUI
 struct AudiobookShelfApp: App {
     @State private var auth: AuthStore
     @State private var theme = ThemeManager()
+    @State private var settings = SettingsStore()
     @State private var player: PlayerEngine
     private let nowPlaying = NowPlayingController()
 
@@ -23,9 +24,20 @@ struct AudiobookShelfApp: App {
             RootView()
                 .environment(auth)
                 .environment(theme)
+                .environment(settings)
                 .environment(player)
-                .onAppear { player.attach(nowPlaying: nowPlaying) }
+                .onAppear {
+                    player.attach(nowPlaying: nowPlaying)
+                    applySettingsToNowPlaying()
+                    settings.onChange = { applySettingsToNowPlaying() }
+                }
                 .preferredColorScheme(.dark)
         }
+    }
+
+    private func applySettingsToNowPlaying() {
+        nowPlaying.allowScrubbing = !settings.disableScrubbing
+        nowPlaying.allowSkip = !settings.disableSkipButtons
+        player.setRate(Float(settings.defaultSpeed))
     }
 }
