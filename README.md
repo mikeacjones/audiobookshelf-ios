@@ -29,11 +29,26 @@ Server URL, username, and password are configured in-app at first launch. Passwo
 ### Running tests from the command line
 
 ```sh
+# Unit tests
 xcodebuild -project AudiobookShelf.xcodeproj \
   -scheme AudiobookShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   test
+
+# UI smoke tests (login -> browse -> play -> settings -> theme switch)
+# Write live-server credentials first (gitignored):
+cat > /tmp/abs-uitest.env <<EOF
+ABS_UITEST_URL=audiobooks.example.com
+ABS_UITEST_USER=you
+ABS_UITEST_PASS=secret
+EOF
+xcodebuild -project AudiobookShelf.xcodeproj \
+  -scheme AudiobookShelfUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  test
 ```
+
+UI tests self-skip when `/tmp/abs-uitest.env` isn't present or doesn't contain all three keys.
 
 ## Project layout
 
