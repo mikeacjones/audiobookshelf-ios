@@ -14,9 +14,26 @@ Early development. Built from the design handoff in [`design_handoff_audiobooksh
 
 ## Development
 
-Open `AudiobookShelf.xcodeproj` in Xcode and run on the iPhone simulator.
+The Xcode project is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen) — the `.xcodeproj` is gitignored.
+
+```sh
+brew install xcodegen        # one time
+xcodegen generate            # regenerate .xcodeproj from project.yml
+open AudiobookShelf.xcodeproj
+```
+
+Then run on the iPhone simulator (tested on iPhone 17 Pro, iOS 26.4).
 
 Server URL, username, and password are configured in-app at first launch. Password is stored in the iOS Keychain.
+
+### Running tests from the command line
+
+```sh
+xcodebuild -project AudiobookShelf.xcodeproj \
+  -scheme AudiobookShelf \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  test
+```
 
 ## Project layout
 
