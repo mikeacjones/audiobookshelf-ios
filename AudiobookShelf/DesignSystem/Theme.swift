@@ -80,8 +80,10 @@ final class ThemeManager {
     var current: Theme { .of(kind) }
 
     init() {
-        let raw = UserDefaults.standard.string(forKey: storageKey) ?? Theme.Kind.obsidian.rawValue
-        self.kind = Theme.Kind(rawValue: raw) ?? .obsidian
+        let env = ProcessInfo.processInfo.environment
+        let debugOverride = env["ABS_DEBUG_THEME"].flatMap(Theme.Kind.init(rawValue:))
+        let stored = UserDefaults.standard.string(forKey: storageKey).flatMap(Theme.Kind.init(rawValue:))
+        self.kind = debugOverride ?? stored ?? .obsidian
     }
 }
 

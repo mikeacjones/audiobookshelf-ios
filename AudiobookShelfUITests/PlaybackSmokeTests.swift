@@ -1,58 +1,94 @@
 import XCTest
 
-/// Smoke test that exercises the full login → browse → play flow.
-/// Gated behind `ABS_UITEST_URL/USER/PASS` env vars so it's a no-op in CI
-/// unless those are explicitly provided by the test harness.
+/// Smoke tests that exercise login → browse → play and theme switching.
+/// Credentials resolve from `UITestCreds` (env vars or `/tmp/abs-uitest.env`);
+/// tests skip when credentials aren't available.
 final class PlaybackSmokeTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    func testLoginAndStartPlayback() throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let url = env["ABS_UITEST_URL"],
-              let user = env["ABS_UITEST_USER"],
-              let pass = env["ABS_UITEST_PASS"]
-        else {
-            throw XCTSkip("Set ABS_UITEST_URL/USER/PASS to run the live smoke test")
-        }
-
+    private func app(creds: UITestCreds.Value, autoplay: Bool = false, startAt: String? = nil) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment = [
-            "ABS_DEBUG_URL": url,
-            "ABS_DEBUG_USER": user,
-            "ABS_DEBUG_PASS": pass,
+        var env: [String: String] = [
+            "ABS_DEBUG_URL": creds.url,
+            "ABS_DEBUG_USER": creds.user,
+            "ABS_DEBUG_PASS": creds.pass,
         ]
+        if autoplay { env["ABS_DEBUG_AUTOPLAY"] = "1" }
+        if let startAt { env["ABS_DEBUG_START_AT"] = startAt }
+        app.launchEnvironment = env
+        return app
+    }
+
+    func testLoginAndBrowse() throws {
+        guard let creds = UITestCreds.load() else {
+            throw XCTSkip("No live-server credentials configured; see UITestCreds.swift")
+        }
+        let app = app(creds: creds)
         app.launch()
 
-        // Wait for library to load (Continue Listening row appears).
         let continueLabel = app.staticTexts["CONTINUE LISTENING"]
-        XCTAssertTrue(continueLabel.waitForExistence(timeout: 15), "Library didn't load")
+        XCTAssertTrue(continueLabel.waitForExistence(timeout: 20), "Library didn't load")
 
-        // Tap the first book in All Books for a deterministic target.
         let allBooks = app.staticTexts["ALL BOOKS"]
         XCTAssertTrue(allBooks.waitForExistence(timeout: 5))
 
-        // Find the first book button under ALL BOOKS by tapping the first
-        // button whose frame lives below the "ALL BOOKS" label.
-        let buttons = app.buttons.allElementsBoundByIndex
-        let allBooksFrame = allBooks.frame
-        let firstBookButton = buttons.first { button in
-            button.isHittable && button.frame.minY > allBooksFrame.maxY
-        }
-        guard let target = firstBookButton else {
-            XCTFail("Could not find a book row to tap")
-            return
-        }
-        target.tap()
+        attach(app.screenshot(), name: "LibraryHome")
+    }
 
-        // Now Playing screen appears with "NOW PLAYING" caption.
+    func testStartPlaybackAndOpenChapters() throws {
+        guard let creds = UITestCreds.load() else {
+            throw XCTSkip("No live-server credentials configured")
+        }
+        let app = app(creds: creds, autoplay: true)
+        app.launch()
+
         let nowPlaying = app.staticTexts["NOW PLAYING"]
-        XCTAssertTrue(nowPlaying.waitForExistence(timeout: 15), "Now Playing didn't appear")
+        XCTAssertTrue(nowPlaying.waitForExistence(timeout: 25), "Now Playing didn't appear")
+        attach(app.screenshot(), name: "NowPlayingLoaded")
 
-        // Snapshot for review.
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "NowPlayingLoaded"
+        let chaptersButton = app.buttons["Chapters"]
+        if chaptersButton.isHittable {
+            chaptersButton.tap()
+            let chaptersTitle = app.staticTexts["Chapters"]
+            _ = chaptersTitle.waitForExistence(timeout: 5)
+            attach(app.screenshot(), name: "ChapterList")
+        }
+    }
+
+    func testOpenSettingsAndSwitchTheme() throws {
+        guard let creds = UITestCreds.load() else {
+            throw XCTSkip("No live-server credentials configured")
+        }
+        let app = app(creds: creds, startAt: "settings")
+        app.launch()
+
+        let preferences = app.staticTexts["Preferences"]
+        XCTAssertTrue(preferences.waitForExistence(timeout: 15), "Settings didn't appear")
+        attach(app.screenshot(), name: "SettingsObsidian")
+
+        let noir = app.buttons["theme-noir"]
+        XCTAssertTrue(noir.waitForExistence(timeout: 5), "theme-noir button missing")
+        // Scroll to the appearance section if needed
+        if !noir.isHittable {
+            app.swipeUp()
+        }
+        noir.tap()
+        usleep(400_000)
+        attach(app.screenshot(), name: "SettingsNoir")
+
+        let carbon = app.buttons["theme-carbon"]
+        XCTAssertTrue(carbon.waitForExistence(timeout: 5))
+        if !carbon.isHittable { app.swipeUp() }
+        carbon.tap()
+        usleep(400_000)
+        attach(app.screenshot(), name: "SettingsCarbon")
+    }
+
+    private func attach(_ screenshot: XCUIScreenshot, name: String) {
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
     }

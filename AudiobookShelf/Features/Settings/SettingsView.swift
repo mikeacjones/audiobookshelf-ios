@@ -153,8 +153,10 @@ struct SettingsView: View {
                             }
                         }
                     }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityIdentifier("theme-\(kind.rawValue)")
             }
         }
     }
