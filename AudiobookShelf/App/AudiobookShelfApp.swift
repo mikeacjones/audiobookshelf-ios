@@ -6,6 +6,8 @@ struct AudiobookShelfApp: App {
     @State private var theme = ThemeManager()
     @State private var settings = SettingsStore()
     @State private var player: PlayerEngine
+    @State private var downloadStore = DownloadStore()
+    @State private var downloadHolder: DownloadManagerHolder
     private let nowPlaying = NowPlayingController()
 
     init() {
@@ -15,8 +17,13 @@ struct AudiobookShelfApp: App {
             tokenProvider: { authStore.token },
             deviceID: DeviceID.current
         )
+        let store = DownloadStore()
+        let manager = DownloadManager(store: store)
+        engine.downloadStore = store
         _auth = State(initialValue: authStore)
         _player = State(initialValue: engine)
+        _downloadStore = State(initialValue: store)
+        _downloadHolder = State(initialValue: DownloadManagerHolder(manager: manager))
     }
 
     var body: some Scene {
@@ -26,6 +33,8 @@ struct AudiobookShelfApp: App {
                 .environment(theme)
                 .environment(settings)
                 .environment(player)
+                .environment(downloadStore)
+                .environment(downloadHolder)
                 .onAppear {
                     player.attach(nowPlaying: nowPlaying)
                     applySettingsToNowPlaying()

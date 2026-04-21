@@ -53,6 +53,7 @@ final class PlayerEngine {
     private let service: () -> LibraryService
     private let tokenProvider: () -> String?
     private let deviceID: String
+    var downloadStore: DownloadStore?
     private(set) weak var nowPlaying: NowPlayingController?
 
     // MARK: - AVFoundation
@@ -112,17 +113,22 @@ final class PlayerEngine {
         guard let track = session.audioTracks.first else {
             throw PlayerError.noAudioTracks
         }
-        let baseURL = service.client.baseURL
-        let rel = track.contentUrl.hasPrefix("/") ? track.contentUrl : "/" + track.contentUrl
-        guard let url = URL(string: rel, relativeTo: baseURL)?.absoluteURL else {
-            throw PlayerError.invalidTrackURL
-        }
 
-        var headers: [String: String] = [:]
-        if let token = tokenProvider(), !token.isEmpty {
-            headers["Authorization"] = "Bearer \(token)"
+        let asset: AVURLAsset
+        if let itemID = loadedItem?.id, let local = downloadStore?.localURL(for: itemID) {
+            asset = AVURLAsset(url: local)
+        } else {
+            let baseURL = service.client.baseURL
+            let rel = track.contentUrl.hasPrefix("/") ? track.contentUrl : "/" + track.contentUrl
+            guard let url = URL(string: rel, relativeTo: baseURL)?.absoluteURL else {
+                throw PlayerError.invalidTrackURL
+            }
+            var headers: [String: String] = [:]
+            if let token = tokenProvider(), !token.isEmpty {
+                headers["Authorization"] = "Bearer \(token)"
+            }
+            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
-        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         let playerItem = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: playerItem)
         newPlayer.automaticallyWaitsToMinimizeStalling = true

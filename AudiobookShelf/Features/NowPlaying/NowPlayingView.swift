@@ -72,8 +72,7 @@ struct NowPlayingView: View {
                 .font(ABSFont.sectionLabel)
                 .foregroundStyle(theme.textTertiary)
             Spacer()
-            Image(systemName: "ellipsis")
-                .foregroundStyle(theme.textSecondary)
+            DownloadButton(item: item)
         }
         .padding(.horizontal, ABSSpacing.screenHorizontal)
         .padding(.top, 8)
