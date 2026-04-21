@@ -19,6 +19,11 @@ struct RootView: View {
             }
         }
         .tint(theme.current.accent)
-        .task { await auth.restore() }
+        .task {
+            await auth.restore()
+            #if DEBUG
+            await auth.debugAutoLoginIfRequested()
+            #endif
+        }
     }
 }

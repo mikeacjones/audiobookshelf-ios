@@ -71,4 +71,20 @@ final class AuthStore {
         keychain.delete(Keychain.Key.token)
         state = .signedOut
     }
+
+    #if DEBUG
+    /// Auto-signs-in using env vars if present. For simulator smoke tests only.
+    /// Launch via: SIMCTL_CHILD_ABS_DEBUG_URL=... SIMCTL_CHILD_ABS_DEBUG_USER=...
+    /// SIMCTL_CHILD_ABS_DEBUG_PASS=... xcrun simctl launch booted <bundle>
+    @MainActor
+    func debugAutoLoginIfRequested() async {
+        guard case .signedOut = state else { return }
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["ABS_DEBUG_URL"],
+              let user = env["ABS_DEBUG_USER"],
+              let pass = env["ABS_DEBUG_PASS"]
+        else { return }
+        await signIn(url: url, username: user, password: pass)
+    }
+    #endif
 }
