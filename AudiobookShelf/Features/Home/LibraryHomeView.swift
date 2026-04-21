@@ -1,5 +1,9 @@
 import SwiftUI
 
+enum NavRoute: Hashable {
+    case settings
+}
+
 struct LibraryHomeView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(ThemeManager.self) private var themeManager
@@ -7,11 +11,12 @@ struct LibraryHomeView: View {
 
     @State private var store: LibraryStore?
     @State private var playingItem: LibraryItem?
+    @State private var path: [NavRoute] = []
 
     private var theme: Theme { themeManager.current }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             ZStack(alignment: .bottom) {
                 theme.bg.ignoresSafeArea()
                 content
@@ -22,6 +27,11 @@ struct LibraryHomeView: View {
             }
             .navigationDestination(for: AbsCollection.self) { collection in
                 CollectionDetailView(collection: collection, store: store, onTap: handleItemTap)
+            }
+            .navigationDestination(for: NavRoute.self) { route in
+                switch route {
+                case .settings: SettingsView()
+                }
             }
             .fullScreenCover(item: $playingItem) { item in
                 NowPlayingView(item: item)
@@ -104,9 +114,7 @@ struct LibraryHomeView: View {
                         .foregroundStyle(theme.text)
                 }
                 Spacer()
-                Menu {
-                    Button("Sign Out", role: .destructive) { auth.signOut() }
-                } label: {
+                NavigationLink(value: NavRoute.settings) {
                     Image(systemName: "gear")
                         .font(.system(size: 22, weight: .semibold))
                         .foregroundStyle(theme.textSecondary)
@@ -211,6 +219,9 @@ struct LibraryHomeView: View {
            let store, case .loaded = store.state,
            let first = store.continueListening.first ?? store.allBooks.first {
             handleItemTap(first)
+        }
+        if ProcessInfo.processInfo.environment["ABS_DEBUG_START_AT"] == "settings" {
+            path = [.settings]
         }
         #endif
     }
