@@ -1,0 +1,284 @@
+import Foundation
+import AVFoundation
+import Observation
+import UIKit
+
+@Observable
+@MainActor
+final class PlayerEngine {
+    enum State: Equatable {
+        case idle
+        case loading
+        case ready
+        case playing
+        case paused
+        case failed(String)
+    }
+
+    // MARK: - Observable state
+
+    private(set) var state: State = .idle
+    private(set) var loadedItem: LibraryItem?
+    private(set) var session: PlaybackSession?
+    private(set) var chapters: [BookChapter] = []
+    private(set) var duration: Double = 0
+    private(set) var currentTime: Double = 0
+    private(set) var rate: Float = 1.0
+    private(set) var coverURL: URL?
+    private(set) var lastError: String?
+
+    var isPlaying: Bool { state == .playing }
+    var progress: Double {
+        guard duration > 0 else { return 0 }
+        return min(max(currentTime / duration, 0), 1)
+    }
+
+    var currentChapter: BookChapter? {
+        if let hit = chapters.first(where: { currentTime >= $0.start && currentTime < $0.end }) {
+            return hit
+        }
+        if let last = chapters.last, currentTime >= last.start {
+            return last
+        }
+        return nil
+    }
+
+    var currentChapterIndex: Int? {
+        guard let current = currentChapter else { return nil }
+        return chapters.firstIndex(of: current)
+    }
+
+    // MARK: - Dependencies
+
+    private let service: () -> LibraryService
+    private let tokenProvider: () -> String?
+    private let deviceID: String
+    private(set) weak var nowPlaying: NowPlayingController?
+
+    // MARK: - AVFoundation
+
+    private var player: AVPlayer?
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+    private var progressSyncTask: Task<Void, Never>?
+
+    init(
+        service: @escaping () -> LibraryService,
+        tokenProvider: @escaping () -> String?,
+        deviceID: String
+    ) {
+        self.service = service
+        self.tokenProvider = tokenProvider
+        self.deviceID = deviceID
+    }
+
+    func attach(nowPlaying: NowPlayingController) {
+        self.nowPlaying = nowPlaying
+        nowPlaying.bind(to: self)
+    }
+
+    // MARK: - Loading
+
+    func load(item: LibraryItem) async {
+        if loadedItem?.id == item.id, state != .idle, state != .failed("") {
+            return
+        }
+        state = .loading
+        loadedItem = item
+        lastError = nil
+        chapters = []
+        do {
+            AudioSession.configureForPlayback()
+            let svc = service()
+            async let chaptersCall = svc.chapters(itemId: item.id)
+            async let sessionCall = svc.startPlaybackSession(itemId: item.id, deviceId: deviceID)
+            let (chs, sess) = try await (chaptersCall, sessionCall)
+            self.session = sess
+            self.chapters = chs.isEmpty ? (sess.chapters ?? []) : chs
+            self.duration = sess.duration > 0 ? sess.duration : item.duration
+            self.currentTime = sess.currentTime ?? 0
+            self.coverURL = svc.coverURL(itemId: item.id, token: tokenProvider())
+
+            try configurePlayer(session: sess, service: svc)
+            state = .ready
+            nowPlaying?.refreshMetadata()
+        } catch {
+            state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    private func configurePlayer(session: PlaybackSession, service: LibraryService) throws {
+        guard let track = session.audioTracks.first else {
+            throw PlayerError.noAudioTracks
+        }
+        let baseURL = service.client.baseURL
+        let rel = track.contentUrl.hasPrefix("/") ? track.contentUrl : "/" + track.contentUrl
+        guard let url = URL(string: rel, relativeTo: baseURL)?.absoluteURL else {
+            throw PlayerError.invalidTrackURL
+        }
+
+        var headers: [String: String] = [:]
+        if let token = tokenProvider(), !token.isEmpty {
+            headers["Authorization"] = "Bearer \(token)"
+        }
+        let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let playerItem = AVPlayerItem(asset: asset)
+        let newPlayer = AVPlayer(playerItem: playerItem)
+        newPlayer.automaticallyWaitsToMinimizeStalling = true
+
+        cleanUpPlayer()
+        self.player = newPlayer
+
+        if let start = session.currentTime, start > 0 {
+            newPlayer.seek(to: CMTime(seconds: start, preferredTimescale: 600))
+        }
+
+        observeTime(on: newPlayer)
+        observeEnd(on: playerItem)
+    }
+
+    private func observeTime(on player: AVPlayer) {
+        let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            guard let self else { return }
+            Task { @MainActor in
+                self.currentTime = time.seconds.isFinite ? time.seconds : self.currentTime
+                self.nowPlaying?.refreshElapsed()
+            }
+        }
+    }
+
+    private func observeEnd(on item: AVPlayerItem) {
+        endObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                self.state = .paused
+                self.currentTime = self.duration
+                await self.syncProgress(finished: true)
+            }
+        }
+    }
+
+    private func cleanUpPlayer() {
+        if let observer = timeObserver, let player {
+            player.removeTimeObserver(observer)
+        }
+        timeObserver = nil
+        if let endObserver {
+            NotificationCenter.default.removeObserver(endObserver)
+        }
+        endObserver = nil
+        player?.pause()
+        player = nil
+    }
+
+    // MARK: - Transport
+
+    func play() {
+        guard let player else { return }
+        player.rate = rate
+        state = .playing
+        startProgressSync()
+        nowPlaying?.refreshElapsed()
+    }
+
+    func pause() {
+        player?.pause()
+        if state == .playing { state = .paused }
+        stopProgressSync()
+        Task { await syncProgress(finished: false) }
+        nowPlaying?.refreshElapsed()
+    }
+
+    func togglePlay() { isPlaying ? pause() : play() }
+
+    func seek(to seconds: Double) {
+        let clamped = min(max(seconds, 0), max(duration, 0))
+        currentTime = clamped
+        player?.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        Task { await syncProgress(finished: false) }
+    }
+
+    func skipForward(seconds: Double = 30) { seek(to: currentTime + seconds) }
+    func skipBackward(seconds: Double = 30) { seek(to: currentTime - seconds) }
+
+    func seekToChapter(_ chapter: BookChapter) { seek(to: chapter.start) }
+
+    static let rateOptions: [Float] = [0.75, 1.0, 1.2, 1.5, 2.0]
+
+    func cycleRate() {
+        let ordered = Self.rateOptions
+        let idx = ordered.firstIndex(where: { abs($0 - rate) < 0.001 }) ?? 1
+        let next = ordered[(idx + 1) % ordered.count]
+        setRate(next)
+    }
+
+    func setRate(_ newRate: Float) {
+        rate = newRate
+        if isPlaying { player?.rate = newRate }
+    }
+
+    // MARK: - Progress sync
+
+    private func startProgressSync() {
+        progressSyncTask?.cancel()
+        progressSyncTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                await self.syncProgress(finished: false)
+            }
+        }
+    }
+
+    private func stopProgressSync() {
+        progressSyncTask?.cancel()
+        progressSyncTask = nil
+    }
+
+    private func syncProgress(finished: Bool) async {
+        guard let item = loadedItem, duration > 0 else { return }
+        let update = MediaProgressUpdate(
+            duration: duration,
+            currentTime: currentTime,
+            progress: min(max(currentTime / duration, 0), 1),
+            isFinished: finished
+        )
+        do {
+            try await service().updateProgress(itemId: item.id, update: update)
+        } catch {
+            #if DEBUG
+            print("[PlayerEngine] progress sync failed: \(error)")
+            #endif
+        }
+    }
+
+    func teardown() {
+        stopProgressSync()
+        cleanUpPlayer()
+        AudioSession.deactivate()
+        state = .idle
+        loadedItem = nil
+        session = nil
+        chapters = []
+        currentTime = 0
+        duration = 0
+    }
+}
+
+enum PlayerError: LocalizedError {
+    case noAudioTracks
+    case invalidTrackURL
+
+    var errorDescription: String? {
+        switch self {
+        case .noAudioTracks: return "No audio tracks in playback session"
+        case .invalidTrackURL: return "Audio track URL is invalid"
+        }
+    }
+}

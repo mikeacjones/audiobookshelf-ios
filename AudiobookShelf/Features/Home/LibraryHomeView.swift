@@ -3,20 +3,30 @@ import SwiftUI
 struct LibraryHomeView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(ThemeManager.self) private var themeManager
+    @Environment(PlayerEngine.self) private var player
 
     @State private var store: LibraryStore?
-    @State private var showCollection: AbsCollection?
+    @State private var playingItem: LibraryItem?
 
     private var theme: Theme { themeManager.current }
 
     var body: some View {
         NavigationStack {
-            ZStack {
+            ZStack(alignment: .bottom) {
                 theme.bg.ignoresSafeArea()
                 content
+                MiniPlayer {
+                    if let item = player.loadedItem { playingItem = item }
+                }
+                .padding(.bottom, 8)
             }
             .navigationDestination(for: AbsCollection.self) { collection in
-                CollectionDetailView(collection: collection, store: store)
+                CollectionDetailView(collection: collection, store: store, onTap: handleItemTap)
+            }
+            .fullScreenCover(item: $playingItem) { item in
+                NowPlayingView(item: item)
+                    .environment(player)
+                    .environment(themeManager)
             }
         }
         .task { await loadIfNeeded() }
@@ -75,7 +85,7 @@ struct LibraryHomeView: View {
                     collectionsSection(collections: store.collections)
                 }
 
-                Color.clear.frame(height: 40)
+                Color.clear.frame(height: 96)
             }
             .padding(.top, 70)
         }
@@ -94,8 +104,8 @@ struct LibraryHomeView: View {
                         .foregroundStyle(theme.text)
                 }
                 Spacer()
-                Button {
-                    auth.signOut()
+                Menu {
+                    Button("Sign Out", role: .destructive) { auth.signOut() }
                 } label: {
                     Image(systemName: "gear")
                         .font(.system(size: 22, weight: .semibold))
@@ -116,11 +126,16 @@ struct LibraryHomeView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 16) {
                     ForEach(items) { item in
-                        BookCard(
-                            item: item,
-                            coverURL: store.coverURL(for: item),
-                            progress: store.progressByItem[item.id]
-                        )
+                        Button {
+                            handleItemTap(item)
+                        } label: {
+                            BookCard(
+                                item: item,
+                                coverURL: store.coverURL(for: item),
+                                progress: store.progressByItem[item.id]
+                            )
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .padding(.horizontal, ABSSpacing.screenHorizontal)
@@ -137,12 +152,17 @@ struct LibraryHomeView: View {
 
             VStack(spacing: 0) {
                 ForEach(Array(items.prefix(30).enumerated()), id: \.element.id) { index, item in
-                    BookRow(
-                        item: item,
-                        coverURL: store.coverURL(for: item),
-                        progress: store.progressByItem[item.id],
-                        showSeparator: index < min(29, items.count - 1)
-                    )
+                    Button {
+                        handleItemTap(item)
+                    } label: {
+                        BookRow(
+                            item: item,
+                            coverURL: store.coverURL(for: item),
+                            progress: store.progressByItem[item.id],
+                            showSeparator: index < min(29, items.count - 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
             }
             .background(theme.card)
@@ -176,11 +196,23 @@ struct LibraryHomeView: View {
         }
     }
 
+    private func handleItemTap(_ item: LibraryItem) {
+        playingItem = item
+    }
+
     private func loadIfNeeded() async {
         if store == nil {
             let service = LibraryService(client: auth.client)
             store = LibraryStore(service: service, token: auth.token)
         }
         if case .idle = store?.state { await store?.load() }
+        #if DEBUG
+        if ProcessInfo.processInfo.environment["ABS_DEBUG_AUTOPLAY"] == "1",
+           let store, case .loaded = store.state,
+           let first = store.continueListening.first ?? store.allBooks.first {
+            handleItemTap(first)
+        }
+        #endif
     }
 }
+

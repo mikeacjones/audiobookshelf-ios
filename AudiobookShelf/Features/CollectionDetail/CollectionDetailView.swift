@@ -3,6 +3,7 @@ import SwiftUI
 struct CollectionDetailView: View {
     let collection: AbsCollection
     let store: LibraryStore?
+    var onTap: (LibraryItem) -> Void = { _ in }
 
     @Environment(ThemeManager.self) private var themeManager
     private var theme: Theme { themeManager.current }
@@ -93,7 +94,20 @@ struct CollectionDetailView: View {
     private var booksList: some View {
         VStack(spacing: 0) {
             ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
-                HStack(spacing: 14) {
+                Button {
+                    onTap(item)
+                } label: {
+                    row(for: item, index: index)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func row(for item: LibraryItem, index: Int) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
                     CoverImage(
                         url: store?.coverURL(for: item),
                         title: item.title,
@@ -127,11 +141,10 @@ struct CollectionDetailView: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.vertical, 12)
+            .padding(.vertical, 12)
 
-                if index < books.count - 1 {
-                    Rectangle().fill(theme.border).frame(height: 1)
-                }
+            if index < books.count - 1 {
+                Rectangle().fill(theme.border).frame(height: 1)
             }
         }
     }

@@ -37,6 +37,30 @@ struct LibraryService {
         try await client.get("/api/items/\(id)", query: expanded ? [URLQueryItem(name: "expanded", value: "1")] : [])
     }
 
+    func chapters(itemId: String) async throws -> [BookChapter] {
+        let resp: ExpandedItemResponse = try await client.get(
+            "/api/items/\(itemId)",
+            query: [URLQueryItem(name: "expanded", value: "1")]
+        )
+        return resp.media.chapters ?? []
+    }
+
+    func startPlaybackSession(itemId: String, deviceId: String) async throws -> PlaybackSession {
+        try await client.post("/api/items/\(itemId)/play", body: StartSessionRequest.ios(deviceId: deviceId))
+    }
+
+    func updateProgress(itemId: String, update: MediaProgressUpdate) async throws {
+        try await client.patch("/api/me/progress/\(itemId)", body: update) as EmptyResponse
+    }
+
+    func closeSession(sessionId: String, body: SessionCloseBody) async throws {
+        try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
+    }
+
+    func syncSession(sessionId: String, body: SessionSyncBody) async throws {
+        try await client.post("/api/session/\(sessionId)/sync", body: body) as EmptyResponse
+    }
+
     /// Builds the cover URL. Token is passed via query param because iOS
     /// image loaders (`AsyncImage`, `URLSession` image caching) don't let us
     /// easily attach auth headers to cache keys.
@@ -48,4 +72,16 @@ struct LibraryService {
         }
         return comps?.url
     }
+}
+
+struct SessionSyncBody: Encodable {
+    let currentTime: Double
+    let timeListened: Double
+    let duration: Double
+}
+
+struct SessionCloseBody: Encodable {
+    let currentTime: Double
+    let timeListened: Double
+    let duration: Double
 }

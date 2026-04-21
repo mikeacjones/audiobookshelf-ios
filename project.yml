@@ -63,13 +63,35 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AudiobookShelf.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AudiobookShelf"
+  AudiobookShelfUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: AudiobookShelfUITests
+    dependencies:
+      - target: AudiobookShelf
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.audiobookshelf.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: AudiobookShelf
 schemes:
   AudiobookShelf:
     build:
       targets:
         AudiobookShelf: all
         AudiobookShelfTests: [test]
+        AudiobookShelfUITests: [test]
     test:
       targets:
         - AudiobookShelfTests
       gatherCoverageData: true
+  AudiobookShelfUITests:
+    build:
+      targets:
+        AudiobookShelf: all
+        AudiobookShelfUITests: [test]
+    test:
+      targets:
+        - AudiobookShelfUITests
