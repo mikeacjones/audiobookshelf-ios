@@ -1,12 +1,21 @@
 import SwiftUI
 
-/// Library tab — full paginated browser with search + sort.
+/// Library tab — full paginated browser with a Books/Collections mode switch,
+/// search + sort for Books, and a list for Collections.
 struct LibraryView: View {
     let store: LibraryStore
-    let onTap: (LibraryItem) -> Void
+    let onPlay: (LibraryItem) -> Void
 
     @Environment(ThemeManager.self) private var themeManager
     private var theme: Theme { themeManager.current }
+
+    @State private var mode: Mode = .books
+
+    enum Mode: String, CaseIterable, Identifiable {
+        case books, collections
+        var id: String { rawValue }
+        var label: String { self == .books ? "Books" : "Collections" }
+    }
 
     private var bindableSearch: Binding<String> {
         Binding(
@@ -22,7 +31,10 @@ struct LibraryView: View {
                 content
             }
             .navigationDestination(for: AbsCollection.self) { collection in
-                CollectionDetailView(collection: collection, store: store, onTap: onTap)
+                CollectionDetailView(collection: collection, store: store)
+            }
+            .navigationDestination(for: LibraryItem.self) { item in
+                BookDetailView(item: item, store: store, onPlay: onPlay)
             }
         }
     }
@@ -38,22 +50,19 @@ struct LibraryView: View {
                 .foregroundStyle(theme.textSecondary)
                 .padding()
         case .loaded:
-            list
+            loadedList
         }
     }
 
-    private var list: some View {
+    private var loadedList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                searchBar
-                sortRow
-                booksList
-                if store.hasMoreItems {
-                    footer
-                        .onAppear {
-                            Task { await store.loadMoreItems() }
-                        }
+                modeSwitcher
+                if mode == .books {
+                    booksSection
+                } else {
+                    collectionsSection
                 }
                 Color.clear.frame(height: 40)
             }
@@ -70,11 +79,47 @@ struct LibraryView: View {
             Text(store.selectedLibrary?.name ?? "All Books")
                 .font(ABSFont.pageTitle)
                 .foregroundStyle(theme.text)
-            Text("\(store.totalItems) books")
+            Text(mode == .books ? "\(store.totalItems) books" : "\(store.collections.count) collections")
                 .font(ABSFont.listMeta)
                 .foregroundStyle(theme.textSecondary)
         }
         .padding(.horizontal, ABSSpacing.screenHorizontal)
+    }
+
+    private var modeSwitcher: some View {
+        HStack(spacing: 6) {
+            ForEach(Mode.allCases) { option in
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { mode = option }
+                } label: {
+                    Text(option.label)
+                        .font(.system(size: 13, weight: mode == option ? .semibold : .medium))
+                        .foregroundStyle(mode == option ? .white : theme.textSecondary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(mode == option ? theme.accent : theme.pill)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("library-mode-\(option.rawValue)")
+            }
+            Spacer()
+        }
+        .padding(.horizontal, ABSSpacing.screenHorizontal)
+    }
+
+    private var booksSection: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            searchBar
+            sortRow
+            booksList
+            if store.hasMoreItems {
+                footer
+                    .onAppear {
+                        Task { await store.loadMoreItems() }
+                    }
+            }
+        }
     }
 
     private var searchBar: some View {
@@ -144,9 +189,7 @@ struct LibraryView: View {
     private var booksList: some View {
         VStack(spacing: 0) {
             ForEach(Array(store.filteredBooks.enumerated()), id: \.element.id) { index, item in
-                Button {
-                    onTap(item)
-                } label: {
+                NavigationLink(value: item) {
                     BookRow(
                         item: item,
                         coverURL: store.coverURL(for: item),
@@ -166,6 +209,67 @@ struct LibraryView: View {
         .padding(.horizontal, ABSSpacing.screenHorizontal)
     }
 
+    private var collectionsSection: some View {
+        VStack(spacing: 10) {
+            if store.collections.isEmpty {
+                emptyCollections
+            } else {
+                ForEach(store.collections) { collection in
+                    NavigationLink(value: collection) {
+                        collectionRow(collection)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, ABSSpacing.screenHorizontal)
+    }
+
+    private func collectionRow(_ collection: AbsCollection) -> some View {
+        HStack(spacing: 12) {
+            CollectionCoverStack(collection: collection, store: store)
+                .frame(width: 72, height: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(collection.name)
+                    .font(ABSFont.listTitle)
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                Text("\(collection.bookCount) book\(collection.bookCount == 1 ? "" : "s")")
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.textSecondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.textTertiary)
+        }
+        .padding(12)
+        .background(theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(theme.border, lineWidth: 1)
+        )
+    }
+
+    private var emptyCollections: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "rectangle.stack")
+                .font(.system(size: 32))
+                .foregroundStyle(theme.textTertiary)
+            Text("No collections yet")
+                .font(ABSFont.listTitle)
+                .foregroundStyle(theme.textSecondary)
+            Text("Create collections on the server to group books here.")
+                .font(ABSFont.listMeta)
+                .foregroundStyle(theme.textTertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
     private var footer: some View {
         HStack {
             Spacer()
@@ -179,5 +283,32 @@ struct LibraryView: View {
             Spacer()
         }
         .padding(.vertical, 20)
+    }
+}
+
+private struct CollectionCoverStack: View {
+    let collection: AbsCollection
+    let store: LibraryStore
+
+    var body: some View {
+        ZStack {
+            let books = Array((collection.books ?? []).prefix(3))
+            ForEach(Array(books.enumerated()), id: \.element.id) { idx, item in
+                CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: 6, fallbackFontSize: 8)
+                    .frame(width: 48, height: 48)
+                    .offset(x: CGFloat(idx) * 12, y: 0)
+                    .zIndex(Double(3 - idx))
+            }
+            if books.isEmpty {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 48, height: 48)
+                    .overlay(
+                        Image(systemName: "rectangle.stack")
+                            .foregroundStyle(.white.opacity(0.3))
+                    )
+            }
+        }
+        .frame(width: 72, height: 52, alignment: .leading)
     }
 }

@@ -1,0 +1,202 @@
+import SwiftUI
+
+/// Book detail — reached by tapping any book card. Shows description,
+/// chapters, and an explicit Play button. Nothing auto-plays here.
+struct BookDetailView: View {
+    let item: LibraryItem
+    let store: LibraryStore
+    let onPlay: (LibraryItem) -> Void
+
+    @Environment(AuthStore.self) private var auth
+    @Environment(ThemeManager.self) private var themeManager
+    @Environment(PlayerEngine.self) private var player
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var expanded: ExpandedItemResponse?
+    @State private var loadError: String?
+    @State private var descriptionExpanded: Bool = false
+
+    private var theme: Theme { themeManager.current }
+
+    private var chapters: [BookChapter] { expanded?.media.chapters ?? [] }
+    private var progress: MediaProgress? { store.progressByItem[item.id] }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                hero
+                actionsRow
+                if let description = item.description, !description.isEmpty {
+                    descriptionBlock(description)
+                }
+                if !chapters.isEmpty {
+                    chaptersBlock
+                }
+                Color.clear.frame(height: 40)
+            }
+            .padding(.horizontal, ABSSpacing.screenHorizontal)
+            .padding(.top, 12)
+        }
+        .background(theme.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(theme.bg, for: .navigationBar)
+        .toolbarColorScheme(.dark, for: .navigationBar)
+        .task {
+            do {
+                let service = LibraryService(client: auth.client)
+                expanded = try await service.item(id: item.id, expanded: true) as? ExpandedItemResponse
+                if expanded == nil {
+                    // `service.item` returns LibraryItem; fetch the expanded
+                    // envelope directly for chapters.
+                    let resp: ExpandedItemResponse = try await auth.client.get(
+                        "/api/items/\(item.id)",
+                        query: [URLQueryItem(name: "expanded", value: "1")]
+                    )
+                    expanded = resp
+                }
+            } catch {
+                loadError = error.localizedDescription
+            }
+        }
+    }
+
+    private var hero: some View {
+        HStack(alignment: .top, spacing: 16) {
+            CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
+                .frame(width: 140, height: 140)
+                .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(item.title)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(theme.text)
+                    .lineLimit(4)
+                Text(item.authorName)
+                    .font(ABSFont.nowMetaPrimary)
+                    .foregroundStyle(theme.textSecondary)
+                    .lineLimit(2)
+                if let narrator = item.narratorName {
+                    Text("Narrated by \(narrator)")
+                        .font(ABSFont.listMeta)
+                        .foregroundStyle(theme.textTertiary)
+                        .lineLimit(2)
+                }
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 12) {
+                    if item.duration > 0 {
+                        Label(DurationFormatter.compact(seconds: item.duration), systemImage: "clock")
+                            .font(ABSFont.listMeta)
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    if item.numChapters > 0 {
+                        Label("\(item.numChapters)", systemImage: "list.bullet")
+                            .font(ABSFont.listMeta)
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                }
+
+                if let progress, progress.progress > 0 {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ProgressBar(progress: progress.progress, height: 3)
+                        Text("\(Int((progress.progress * 100).rounded()))% complete")
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textTertiary)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+        }
+    }
+
+    private var actionsRow: some View {
+        HStack(spacing: 12) {
+            Button {
+                onPlay(item)
+            } label: {
+                Label(playLabel, systemImage: "play.fill")
+                    .font(ABSFont.button)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(theme.accent)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            DownloadButton(item: item)
+                .frame(width: 48, height: 48)
+                .background(theme.pill)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+    }
+
+    private var playLabel: String {
+        if let progress, progress.progress > 0, !progress.isFinished {
+            return "Resume"
+        } else if let progress, progress.isFinished {
+            return "Play Again"
+        } else {
+            return "Play"
+        }
+    }
+
+    private func descriptionBlock(_ description: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("ABOUT")
+                .font(ABSFont.sectionLabel)
+                .foregroundStyle(theme.textSecondary)
+            Text(description)
+                .font(ABSFont.body)
+                .foregroundStyle(theme.text)
+                .lineLimit(descriptionExpanded ? nil : 6)
+                .fixedSize(horizontal: false, vertical: true)
+            Button { descriptionExpanded.toggle() } label: {
+                Text(descriptionExpanded ? "Show less" : "Show more")
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.accent)
+            }
+        }
+    }
+
+    private var chaptersBlock: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("CHAPTERS")
+                    .font(ABSFont.sectionLabel)
+                    .foregroundStyle(theme.textSecondary)
+                Spacer()
+                Text("\(chapters.count) · \(DurationFormatter.compact(seconds: chapters.reduce(0) { $0 + $1.duration }))")
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.textTertiary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(chapters.enumerated()), id: \.element.id) { index, chapter in
+                    HStack(spacing: 12) {
+                        Text("\(index + 1)")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(theme.textTertiary)
+                            .frame(width: 28, alignment: .leading)
+                        Text(chapter.title)
+                            .font(.system(size: 14))
+                            .foregroundStyle(theme.text)
+                            .lineLimit(1)
+                        Spacer()
+                        Text(DurationFormatter.compact(seconds: chapter.duration))
+                            .font(.system(size: 12))
+                            .foregroundStyle(theme.textTertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    if index < chapters.count - 1 {
+                        Rectangle().fill(theme.border).frame(height: 1)
+                    }
+                }
+            }
+            .background(theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: ABSSpacing.cardRadius))
+            .overlay(
+                RoundedRectangle(cornerRadius: ABSSpacing.cardRadius)
+                    .stroke(theme.border, lineWidth: 1)
+            )
+        }
+    }
+}

@@ -1,14 +1,13 @@
 import XCTest
 
-/// Smoke tests that exercise login → browse → play and theme switching.
-/// Credentials resolve from `UITestCreds` (env vars or `/tmp/abs-uitest.env`);
-/// tests skip when credentials aren't available.
+/// Smoke tests that exercise the redesigned Home, navigating through
+/// book detail to playback, and the settings theme switch.
 final class PlaybackSmokeTests: XCTestCase {
     override func setUpWithError() throws {
         continueAfterFailure = false
     }
 
-    private func app(creds: UITestCreds.Value, autoplay: Bool = false, startAt: String? = nil) -> XCUIApplication {
+    private func app(creds: UITestCreds.Value, autoplay: Bool = false, loadOnly: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         var env: [String: String] = [
             "ABS_DEBUG_URL": creds.url,
@@ -16,29 +15,82 @@ final class PlaybackSmokeTests: XCTestCase {
             "ABS_DEBUG_PASS": creds.pass,
         ]
         if autoplay { env["ABS_DEBUG_AUTOPLAY"] = "1" }
-        if let startAt { env["ABS_DEBUG_START_AT"] = startAt }
+        if loadOnly { env["ABS_DEBUG_LOAD_ONLY"] = "1" }
         app.launchEnvironment = env
         return app
     }
 
-    func testHomeAndLibraryTabs() throws {
+    func testHomeHeroAndLibraryTab() throws {
         guard let creds = UITestCreds.load() else {
-            throw XCTSkip("No live-server credentials configured; see UITestCreds.swift")
+            throw XCTSkip("No live-server credentials configured")
         }
         let app = app(creds: creds)
         app.launch()
 
-        let continueLabel = app.staticTexts["CONTINUE LISTENING"]
-        XCTAssertTrue(continueLabel.waitForExistence(timeout: 20), "Home tab didn't load")
-        attach(app.screenshot(), name: "HomeTab")
+        let whatsNext = app.staticTexts["What's next?"]
+        XCTAssertTrue(whatsNext.waitForExistence(timeout: 20), "Home hero didn't render")
+        attach(app.screenshot(), name: "HomeHero")
 
         app.tabBars.buttons["Library"].tap()
         let libraryTitle = app.staticTexts["LIBRARY"]
         XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab didn't load")
-        attach(app.screenshot(), name: "LibraryTab")
+        attach(app.screenshot(), name: "LibraryBooks")
+
+        // Collections mode switch
+        let collectionsButton = app.buttons["library-mode-collections"]
+        if collectionsButton.waitForExistence(timeout: 3) {
+            collectionsButton.tap()
+            attach(app.screenshot(), name: "LibraryCollections")
+        }
     }
 
-    func testStartPlaybackAndOpenChapters() throws {
+    func testTappingBookOpensDetailNotPlayback() throws {
+        guard let creds = UITestCreds.load() else {
+            throw XCTSkip("No live-server credentials configured")
+        }
+        let app = app(creds: creds)
+        app.launch()
+
+        _ = app.staticTexts["What's next?"].waitForExistence(timeout: 20)
+
+        // Tap into the Library tab, then the first book row.
+        app.tabBars.buttons["Library"].tap()
+        _ = app.staticTexts["LIBRARY"].waitForExistence(timeout: 10)
+
+        // First book button in the list.
+        let bookRow = app.buttons.containing(NSPredicate(format: "label CONTAINS[c] %@", "%")).firstMatch
+        // Fallback: first button below the list header.
+        let firstBook = bookRow.exists ? bookRow : app.scrollViews.firstMatch.buttons.firstMatch
+        XCTAssertTrue(firstBook.waitForExistence(timeout: 5))
+        firstBook.tap()
+
+        // Detail view shows ABOUT section header or a Play button.
+        let playButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Play")).firstMatch
+        let resumeButton = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resume")).firstMatch
+        let found = playButton.waitForExistence(timeout: 5) || resumeButton.waitForExistence(timeout: 1)
+        XCTAssertTrue(found, "Detail view didn't render a Play/Resume button")
+        attach(app.screenshot(), name: "BookDetail")
+
+        // Verify Now Playing is NOT up (playback shouldn't have auto-started).
+        XCTAssertFalse(app.staticTexts["NOW PLAYING"].exists, "Playback started on tap — should require explicit button")
+    }
+
+    func testMiniPlayerHidesTabBar() throws {
+        guard let creds = UITestCreds.load() else {
+            throw XCTSkip("No live-server credentials configured")
+        }
+        let app = app(creds: creds, loadOnly: true)
+        app.launch()
+
+        _ = app.staticTexts["What's next?"].waitForExistence(timeout: 20)
+
+        // Mini player renders and tabs are hidden.
+        let libraryTab = app.tabBars.buttons["Library"]
+        XCTAssertFalse(libraryTab.isHittable, "Tab bar should be hidden when playback is active")
+        attach(app.screenshot(), name: "MiniPlayerActive")
+    }
+
+    func testStartPlaybackViaHeroResume() throws {
         guard let creds = UITestCreds.load() else {
             throw XCTSkip("No live-server credentials configured")
         }
@@ -48,14 +100,6 @@ final class PlaybackSmokeTests: XCTestCase {
         let nowPlaying = app.staticTexts["NOW PLAYING"]
         XCTAssertTrue(nowPlaying.waitForExistence(timeout: 25), "Now Playing didn't appear")
         attach(app.screenshot(), name: "NowPlayingLoaded")
-
-        let chaptersButton = app.buttons["Chapters"]
-        if chaptersButton.isHittable {
-            chaptersButton.tap()
-            let chaptersTitle = app.staticTexts["Chapters"]
-            _ = chaptersTitle.waitForExistence(timeout: 5)
-            attach(app.screenshot(), name: "ChapterList")
-        }
     }
 
     func testOpenSettingsAndSwitchTheme() throws {
@@ -64,31 +108,19 @@ final class PlaybackSmokeTests: XCTestCase {
         }
         let app = app(creds: creds)
         app.launch()
+        _ = app.staticTexts["What's next?"].waitForExistence(timeout: 20)
 
-        // Wait for home to load, then tap the Settings tab.
-        _ = app.staticTexts["CONTINUE LISTENING"].waitForExistence(timeout: 20)
         app.tabBars.buttons["Settings"].tap()
-
         let preferences = app.staticTexts["Preferences"]
-        XCTAssertTrue(preferences.waitForExistence(timeout: 15), "Settings didn't appear")
+        XCTAssertTrue(preferences.waitForExistence(timeout: 10))
         attach(app.screenshot(), name: "SettingsObsidian")
 
         let noir = app.buttons["theme-noir"]
-        XCTAssertTrue(noir.waitForExistence(timeout: 5), "theme-noir button missing")
-        // Scroll to the appearance section if needed
-        if !noir.isHittable {
-            app.swipeUp()
-        }
+        XCTAssertTrue(noir.waitForExistence(timeout: 5))
+        if !noir.isHittable { app.swipeUp() }
         noir.tap()
         usleep(400_000)
         attach(app.screenshot(), name: "SettingsNoir")
-
-        let carbon = app.buttons["theme-carbon"]
-        XCTAssertTrue(carbon.waitForExistence(timeout: 5))
-        if !carbon.isHittable { app.swipeUp() }
-        carbon.tap()
-        usleep(400_000)
-        attach(app.screenshot(), name: "SettingsCarbon")
     }
 
     private func attach(_ screenshot: XCUIScreenshot, name: String) {

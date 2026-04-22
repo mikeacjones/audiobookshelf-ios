@@ -15,15 +15,19 @@ struct RootTabView: View {
 
     private var theme: Theme { themeManager.current }
 
+    private var hasActivePlayback: Bool {
+        player.loadedItem != nil && player.state != .idle
+    }
+
     var body: some View {
         TabView(selection: $tab) {
             Group {
                 if let store {
-                    HomeView(store: store, onTap: handleItemTap)
+                    HomeView(store: store, onSelect: startPlayback)
                         .tabItem { Label("Home", systemImage: "square.stack") }
                         .tag(RootTab.home)
 
-                    LibraryView(store: store, onTap: handleItemTap)
+                    LibraryView(store: store, onPlay: startPlayback)
                         .tabItem { Label("Library", systemImage: "books.vertical") }
                         .tag(RootTab.library)
                 } else {
@@ -38,16 +42,26 @@ struct RootTabView: View {
                     .tabItem { Label("Settings", systemImage: "gear") }
                     .tag(RootTab.settings)
             }
+            .toolbar(hasActivePlayback ? .hidden : .visible, for: .tabBar)
             .toolbarBackground(theme.card, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.dark, for: .tabBar)
         }
         .tint(theme.accent)
-        .safeAreaInset(edge: .bottom) {
-            MiniPlayer {
-                if let item = player.loadedItem { playingItem = item }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if hasActivePlayback {
+                MiniPlayer {
+                    if let item = player.loadedItem { playingItem = item }
+                }
+                .padding(.horizontal, ABSSpacing.screenHorizontal)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
+                .background(
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .ignoresSafeArea(edges: .bottom)
+                )
             }
-            .padding(.bottom, 4)
         }
         .fullScreenCover(item: $playingItem) { item in
             NowPlayingView(item: item)
@@ -62,7 +76,9 @@ struct RootTabView: View {
         }
     }
 
-    func handleItemTap(_ item: LibraryItem) {
+    /// Called when the user explicitly taps "Play" (hero button, detail Play,
+    /// series row, etc). Loads the item and opens Now Playing.
+    func startPlayback(_ item: LibraryItem) {
         playingItem = item
     }
 
@@ -77,8 +93,13 @@ struct RootTabView: View {
         let env = ProcessInfo.processInfo.environment
         if env["ABS_DEBUG_AUTOPLAY"] == "1",
            let store, case .loaded = store.state,
-           let first = store.bookShelves.first?.entities?.first ?? store.allBooks.first {
-            handleItemTap(first)
+           let first = store.continueListening.first ?? store.allBooks.first {
+            startPlayback(first)
+        }
+        if env["ABS_DEBUG_LOAD_ONLY"] == "1",
+           let store, case .loaded = store.state,
+           let first = store.continueListening.first ?? store.allBooks.first {
+            Task { await player.load(item: first) }
         }
         if let target = env["ABS_DEBUG_START_AT"] {
             switch target {
