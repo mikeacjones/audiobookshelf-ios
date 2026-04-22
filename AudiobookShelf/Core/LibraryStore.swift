@@ -177,7 +177,48 @@ final class LibraryStore {
         }
     }
 
-    func refresh() async { await load() }
+    /// Pull-to-refresh flow: re-fetch in the background and merge results
+    /// into the store without flipping `state` to `.loading`, so the UI
+    /// stays on-screen. SwiftUI's `.refreshable` already shows a
+    /// progress indicator for the gesture.
+    func refresh() async {
+        guard let libraryID = selectedLibraryID else {
+            await load()
+            return
+        }
+        do {
+            async let me = service.me()
+            async let shelvesTask = service.personalized(libraryId: libraryID)
+            async let itemsTask = service.items(
+                libraryId: libraryID,
+                limit: pageSize,
+                page: 0,
+                sort: sort.apiKey,
+                desc: sortDescending
+            )
+            async let collectionsTask = service.collections(libraryId: libraryID)
+            async let seriesTask = service.series(libraryId: libraryID)
+            let (meResp, shelves, paged, collections, series) = try await (me, shelvesTask, itemsTask, collectionsTask, seriesTask)
+
+            self.progressByItem = meResp.progressByItem
+            self.shelves = shelves
+            self.allBooks = paged.results
+            self.totalItems = paged.total
+            self.currentPage = 0
+            self.collections = collections
+            self.series = series.sorted { lhs, rhs in
+                (lhs.nameIgnorePrefix ?? lhs.name).localizedCaseInsensitiveCompare(rhs.nameIgnorePrefix ?? rhs.name) == .orderedAscending
+            }
+            self.locallyHiddenFromContinue.removeAll()
+            self.locallyHiddenSeries.removeAll()
+        } catch {
+            // Leave existing data in place on failure — refresh is
+            // best-effort; next interaction will retry.
+            #if DEBUG
+            print("[LibraryStore] refresh failed: \(error)")
+            #endif
+        }
+    }
 
     /// Hide a single item from the Continue Listening shelf.
     func hideFromContinueListening(_ item: LibraryItem) async {
