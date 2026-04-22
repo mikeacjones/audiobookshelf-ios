@@ -12,10 +12,15 @@ settings:
     SWIFT_VERSION: "5.10"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
-    DEVELOPMENT_TEAM: ""
+    DEVELOPMENT_TEAM: WN5AK2E86G
+    CODE_SIGN_STYLE: Automatic
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     SWIFT_STRICT_CONCURRENCY: minimal
     SWIFT_APPROACHABLE_CONCURRENCY: NO
+    TARGETED_DEVICE_FAMILY: "1"
+    SUPPORTS_MACCATALYST: NO
+    SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
+    SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
 targets:
   AudiobookShelf:
     type: application
@@ -63,6 +68,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.audiobookshelf.tests
         GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
         BUNDLE_LOADER: "$(TEST_HOST)"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AudiobookShelf.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/AudiobookShelf"
   AudiobookShelfUITests:
@@ -77,6 +83,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.audiobookshelf.uitests
         GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "1"
         TEST_TARGET_NAME: AudiobookShelf
 schemes:
   AudiobookShelf:
