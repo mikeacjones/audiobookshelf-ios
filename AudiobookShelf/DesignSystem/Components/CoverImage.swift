@@ -16,22 +16,30 @@ struct CoverImage: View {
     }
 
     var body: some View {
-        ZStack {
-            TitleCover(title: title, fontSize: fallbackFontSize)
-            if let url {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        Color.clear
+        // Use a Color.clear sizer so the frame proposed by the caller is
+        // authoritative; the AsyncImage fills it via overlay and is clipped
+        // to the container. Without this, `.aspectRatio(.fill)` lets the
+        // image overflow the frame in one axis (you see covers bleeding
+        // into their neighbors in horizontal strips).
+        Color.clear
+            .overlay(
+                ZStack {
+                    TitleCover(title: title, fontSize: fallbackFontSize)
+                    if let url {
+                        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
+                            switch phase {
+                            case .success(let image):
+                                image
+                                    .resizable()
+                                    .scaledToFill()
+                            default:
+                                Color.clear
+                            }
+                        }
                     }
                 }
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+            )
+            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
     }
 }
 
