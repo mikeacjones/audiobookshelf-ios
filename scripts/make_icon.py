@@ -1,145 +1,110 @@
 #!/usr/bin/env python3
 """Render the Earmark app icon at 1024x1024.
 
-A cream page with a turned-down top-right corner (an "earmark") holding
-an orange audio waveform across its center. Deep warm charcoal
-background to match the Obsidian theme.
+Full-bleed: the icon IS the cream page. The top-right corner is
+"earmarked" — folded down to reveal an orange triangular flap (the
+back of the page) — and an orange audio waveform runs across the
+middle. iOS applies its own rounded-corner mask, so we render a flat
+square and let the OS handle the home-screen shape.
 """
 from PIL import Image, ImageDraw, ImageFilter
 from pathlib import Path
-import math
 
 SIZE = 1024
 OUT = Path(__file__).resolve().parent.parent / "AudiobookShelf/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
 
 # Palette
-BG_NEAR = (36, 26, 20)       # warm near-center
-BG_FAR = (10, 7, 6)          # near-black corners
-PAGE = (246, 237, 222)       # warm cream
-PAGE_EDGE = (212, 196, 170)  # subtle page edge shadow
-FOLD_UNDER = (244, 166, 76)  # warm highlight under the fold
+PAGE_TOP = (250, 242, 228)   # warm cream (top edge)
+PAGE_BOTTOM = (238, 226, 205) # slightly aged cream (bottom edge)
 ACCENT = (232, 145, 58)      # signature orange #E8913A
-ACCENT_DEEP = (176, 94, 26)  # deeper orange for the flap shading
+ACCENT_DEEP = (176, 94, 26)  # shadow side of the fold
+CREASE = (196, 168, 128)     # subtle crease shadow on the page
 
 
-def radial_background() -> Image.Image:
-    img = Image.new("RGB", (SIZE, SIZE), BG_FAR)
-    cx, cy = SIZE * 0.42, SIZE * 0.35
-    max_r = SIZE * 0.85
+def cream_page() -> Image.Image:
+    """Full-bleed cream page with a subtle vertical gradient for warmth."""
+    img = Image.new("RGB", (SIZE, SIZE), PAGE_TOP)
     px = img.load()
     for y in range(SIZE):
+        t = y / (SIZE - 1)
+        t = t * t * (3 - 2 * t)  # smoothstep
+        r = int(PAGE_TOP[0] * (1 - t) + PAGE_BOTTOM[0] * t)
+        g = int(PAGE_TOP[1] * (1 - t) + PAGE_BOTTOM[1] * t)
+        b = int(PAGE_TOP[2] * (1 - t) + PAGE_BOTTOM[2] * t)
         for x in range(SIZE):
-            dx, dy = x - cx, y - cy
-            d = min(1.0, math.sqrt(dx * dx + dy * dy) / max_r)
-            # Smooth falloff
-            t = d * d * (3 - 2 * d)
-            r = int(BG_NEAR[0] * (1 - t) + BG_FAR[0] * t)
-            g = int(BG_NEAR[1] * (1 - t) + BG_FAR[1] * t)
-            b = int(BG_NEAR[2] * (1 - t) + BG_FAR[2] * t)
             px[x, y] = (r, g, b)
     return img
 
 
-def draw_page(base: Image.Image):
-    # Page geometry
-    w, h = 560, 720
-    x0 = (SIZE - w) // 2
-    y0 = (SIZE - h) // 2 + 20
-    x1, y1 = x0 + w, y0 + h
-    radius = 56
-    fold = 170  # size of the dog-ear
+def draw_dogear(base: Image.Image):
+    """Fold the top-right corner. Fills the triangular region with
+    orange to represent the back-of-page showing through."""
+    # Fold ratio of the icon width — a chunky fold reads well at small
+    # sizes.
+    fold = int(SIZE * 0.36)
+    tr_x, tr_y = SIZE, 0
 
-    # Drop shadow under the page
-    shadow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    sd.rounded_rectangle(
-        [x0 - 6, y0 + 24, x1 + 6, y1 + 40],
-        radius=radius + 8,
-        fill=(0, 0, 0, 130),
+    # A subtle soft shadow along the crease to suggest depth.
+    crease_shadow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    csd = ImageDraw.Draw(crease_shadow)
+    # Thick band following the crease diagonal from (tr_x - fold, tr_y) to
+    # (tr_x, tr_y + fold). Draw as a polygon offset inward.
+    pad = 26
+    csd.polygon(
+        [
+            (tr_x - fold - pad, tr_y + pad),
+            (tr_x - fold, tr_y),
+            (tr_x, tr_y + fold),
+            (tr_x - pad, tr_y + fold + pad),
+        ],
+        fill=(0, 0, 0, 80),
     )
-    base.alpha_composite(shadow.filter(ImageFilter.GaussianBlur(26)))
+    base.alpha_composite(crease_shadow.filter(ImageFilter.GaussianBlur(16)))
 
-    # The page: a rounded rect in cream, with the top-right corner cut
-    # so the page surface ends along the fold crease.
-    page_layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    pd = ImageDraw.Draw(page_layer)
-    pd.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=PAGE + (255,))
-
-    # Cut the top-right corner by painting that triangular slice with a
-    # "cutter" that's transparent. We mask it by rebuilding the page
-    # with a polygon that excludes the top-right corner instead.
-    page_mask = Image.new("L", (SIZE, SIZE), 0)
-    mdraw = ImageDraw.Draw(page_mask)
-    mdraw.rounded_rectangle([x0, y0, x1, y1], radius=radius, fill=255)
-    # Zero-out the top-right triangle on the mask.
-    mdraw.polygon(
-        [(x1 - fold, y0 - 2), (x1 + 4, y0 - 2), (x1 + 4, y0 + fold)],
-        fill=0,
-    )
-    cut_page = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    cut_page.paste(page_layer, (0, 0), page_mask)
-    base.alpha_composite(cut_page)
-
-    # The space where the corner was folded away shows the "under"
-    # surface — a warm orange triangle filling the cut region, bounded
-    # by the page's rounded corner.
-    under_layer = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    ud = ImageDraw.Draw(under_layer)
-    ud.polygon(
-        [(x1 - fold, y0), (x1, y0), (x1, y0 + fold)],
-        fill=FOLD_UNDER + (255,),
-    )
-    # Clip to the page's rounded corner mask so the corner stays rounded.
-    round_only = Image.new("L", (SIZE, SIZE), 0)
-    ImageDraw.Draw(round_only).rounded_rectangle(
-        [x0, y0, x1, y1], radius=radius, fill=255
-    )
-    under_clipped = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    under_clipped.paste(under_layer, (0, 0), round_only)
-    base.alpha_composite(under_clipped)
-
-    # The flap — the back of the folded-down corner, drawn as a
-    # triangle with two shading passes so it reads as a distinct layer.
-    flap_tri = [(x1 - fold, y0), (x1, y0 + fold), (x1 - fold, y0 + fold)]
-
-    # Drop shadow beneath the flap
-    flap_shadow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
-    fsd = ImageDraw.Draw(flap_shadow)
-    fsd.polygon(
-        [(p[0] - 6, p[1] + 14) for p in flap_tri],
-        fill=(0, 0, 0, 130),
-    )
-    base.alpha_composite(flap_shadow.filter(ImageFilter.GaussianBlur(10)))
-
-    # The flap itself in accent orange
+    # The folded-down flap: an orange triangle occupying the top-right
+    # corner, bounded by the crease line.
     flap = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     fd = ImageDraw.Draw(flap)
-    fd.polygon(flap_tri, fill=ACCENT + (255,))
-    # Shading on the crease side to hint at folded-page depth
-    crease_tri = [
-        flap_tri[0],
-        flap_tri[2],
-        (flap_tri[0][0] + fold * 0.25, flap_tri[2][1]),
-    ]
-    fd.polygon(crease_tri, fill=ACCENT_DEEP + (180,))
+    # Primary flap color (the "back" of the page showing through).
+    fd.polygon(
+        [(tr_x - fold, tr_y), (tr_x, tr_y), (tr_x, tr_y + fold)],
+        fill=ACCENT + (255,),
+    )
+    # A deeper-orange wedge along the crease edge to hint at the page
+    # back being slightly shadowed where it was folded.
+    fd.polygon(
+        [
+            (tr_x - fold, tr_y),
+            (tr_x, tr_y + fold),
+            (tr_x - fold * 0.35, tr_y + fold * 0.35),
+        ],
+        fill=ACCENT_DEEP + (140,),
+    )
     base.alpha_composite(flap)
 
-    return (x0, y0, x1, y1)
+    # A subtle hairline along the crease to give it a crisp edge.
+    line = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    ld = ImageDraw.Draw(line)
+    ld.line(
+        [(tr_x - fold, tr_y), (tr_x, tr_y + fold)],
+        fill=CREASE + (180,),
+        width=3,
+    )
+    base.alpha_composite(line)
 
 
-def draw_waveform(base: Image.Image, page_box):
-    x0, y0, x1, y1 = page_box
-    cx = (x0 + x1) / 2
-    cy = (y0 + y1) / 2 + 20
+def draw_waveform(base: Image.Image):
+    cx = SIZE / 2
+    cy = SIZE / 2 + 40  # nudged below true center to balance the fold
 
     bar_count = 9
-    bar_width = 30
-    bar_gap = 22
+    bar_width = 46
+    bar_gap = 34
     total_w = bar_count * bar_width + (bar_count - 1) * bar_gap
     start_x = cx - total_w / 2
 
-    envelope = [0.40, 0.70, 0.52, 0.88, 1.00, 0.80, 0.62, 0.46, 0.32]
-    max_height = 300
+    envelope = [0.38, 0.66, 0.50, 0.86, 1.00, 0.78, 0.60, 0.44, 0.30]
+    max_height = 420
 
     wave = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     wd = ImageDraw.Draw(wave)
@@ -157,9 +122,10 @@ def draw_waveform(base: Image.Image, page_box):
 
 
 def main():
-    bg = radial_background().convert("RGBA")
-    page_box = draw_page(bg)
-    draw_waveform(bg, page_box)
+    bg = cream_page().convert("RGBA")
+    draw_waveform(bg)
+    draw_dogear(bg)  # drawn last so the flap sits on top of the wave
+                     # if the fold dips into the waveform region
 
     OUT.parent.mkdir(parents=True, exist_ok=True)
     bg.convert("RGB").save(OUT, "PNG")

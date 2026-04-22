@@ -81,20 +81,13 @@ struct SettingsView: View {
             }
             SettingsRow(
                 title: "Disable Skip Buttons",
-                detail: "Hides ±30s buttons on lock screen"
+                detail: "Hides ±30s buttons on lock screen",
+                showsDivider: false
             ) {
                 Toggle("", isOn: settings.disableSkipButtons)
                     .labelsHidden()
                     .tint(theme.accent)
             }
-            NavigationLink {
-                LockScreenPreviewView()
-            } label: {
-                SettingsRow(title: "Preview Lock Screen", showsDivider: false) {
-                    DisclosureIcon()
-                }
-            }
-            .buttonStyle(.plain)
         }
     }
 
