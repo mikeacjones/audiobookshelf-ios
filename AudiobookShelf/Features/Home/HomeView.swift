@@ -197,11 +197,12 @@ struct HomeView: View {
                         Spacer(minLength: 8)
                         ProgressBar(progress: engineProgress, height: 3)
                         HStack {
-                            Text(DurationFormatter.compact(seconds: elapsed))
+                            Text(DurationFormatter.clock(seconds: elapsed))
                             Spacer()
-                            Text("-" + DurationFormatter.compact(seconds: remaining))
+                            Text("-" + DurationFormatter.clock(seconds: remaining))
                         }
                         .font(.system(size: 11))
+                        .monospacedDigit()
                         .foregroundStyle(theme.textTertiary)
                     }
                     .frame(height: ABSSpacing.posterCardHeight, alignment: .topLeading)
