@@ -82,19 +82,23 @@ final class PlaybackSmokeTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["NOW PLAYING"].exists, "Playback started on tap — should require explicit button")
     }
 
-    func testMiniPlayerHidesTabBar() throws {
+    func testActivePlayerHeroShowsOnHome() throws {
         guard let creds = UITestCreds.load() else {
             throw XCTSkip("No live-server credentials configured")
         }
         let app = app(creds: creds, loadOnly: true)
         app.launch()
 
-        _ = app.staticTexts["What's next?"].waitForExistence(timeout: 20)
+        // Home greeting swaps to "Now Playing" when player has a loaded item.
+        let nowPlayingHero = app.staticTexts["Now Playing"]
+        XCTAssertTrue(nowPlayingHero.waitForExistence(timeout: 20),
+                      "Home hero didn't switch to Now Playing state")
 
-        // Mini player renders and tabs are hidden.
+        // Tab bar stays visible — playback no longer hides tabs.
         let libraryTab = app.tabBars.buttons["Library"]
-        XCTAssertFalse(libraryTab.isHittable, "Tab bar should be hidden when playback is active")
-        attach(app.screenshot(), name: "MiniPlayerActive")
+        XCTAssertTrue(libraryTab.waitForExistence(timeout: 5))
+        XCTAssertTrue(libraryTab.isHittable, "Tab bar should remain visible with active playback")
+        attach(app.screenshot(), name: "HomeActivePlayer")
     }
 
     func testStartPlaybackViaHeroResume() throws {

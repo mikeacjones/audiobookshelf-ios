@@ -1,9 +1,10 @@
 import Foundation
 
 /// Shelves in `/api/libraries/:id/personalized`. The `type` field describes the
-/// `entities` payload (`book`, `series`, `authors`, etc.). We decode entities as
-/// `LibraryItem`s when the shelf is a book shelf; other shelf types expose their
-/// raw entity count via `total` and are rendered as empty in the UI for now.
+/// `entities` payload:
+///  - `book`  → `[LibraryItem]` in `bookEntities`
+///  - `series` → `[AbsSeries]` in `seriesEntities`
+///  - anything else (e.g. `authors`) → not decoded, rendered as empty
 struct PersonalizedShelf: Decodable, Identifiable {
     let id: String
     let label: String
@@ -11,9 +12,14 @@ struct PersonalizedShelf: Decodable, Identifiable {
     let type: String
     let category: String?
     let total: Int?
-    let entities: [LibraryItem]?
+    let bookEntities: [LibraryItem]?
+    let seriesEntities: [AbsSeries]?
 
     var isBookShelf: Bool { type == "book" }
+    var isSeriesShelf: Bool { type == "series" }
+
+    /// Legacy accessor used by existing views that only care about book shelves.
+    var entities: [LibraryItem]? { bookEntities }
 
     private enum CodingKeys: String, CodingKey {
         case id, label, labelStringKey, type, category, total, entities
@@ -27,10 +33,16 @@ struct PersonalizedShelf: Decodable, Identifiable {
         self.type = try c.decode(String.self, forKey: .type)
         self.category = try c.decodeIfPresent(String.self, forKey: .category)
         self.total = try c.decodeIfPresent(Int.self, forKey: .total)
-        if self.type == "book" {
-            self.entities = try c.decodeIfPresent([LibraryItem].self, forKey: .entities)
-        } else {
-            self.entities = nil
+        switch self.type {
+        case "book":
+            self.bookEntities = try c.decodeIfPresent([LibraryItem].self, forKey: .entities)
+            self.seriesEntities = nil
+        case "series":
+            self.bookEntities = nil
+            self.seriesEntities = try c.decodeIfPresent([AbsSeries].self, forKey: .entities)
+        default:
+            self.bookEntities = nil
+            self.seriesEntities = nil
         }
     }
 }

@@ -15,15 +15,11 @@ struct RootTabView: View {
 
     private var theme: Theme { themeManager.current }
 
-    private var hasActivePlayback: Bool {
-        player.loadedItem != nil && player.state != .idle
-    }
-
     var body: some View {
         TabView(selection: $tab) {
             Group {
                 if let store {
-                    HomeView(store: store, onSelect: startPlayback)
+                    HomeView(store: store, onSelect: startPlayback, onOpenNowPlaying: openNowPlaying)
                         .tabItem { Label("Home", systemImage: "square.stack") }
                         .tag(RootTab.home)
 
@@ -42,28 +38,12 @@ struct RootTabView: View {
                     .tabItem { Label("Settings", systemImage: "gear") }
                     .tag(RootTab.settings)
             }
-            .toolbar(hasActivePlayback ? .hidden : .visible, for: .tabBar)
             .toolbarBackground(theme.card, for: .tabBar)
             .toolbarBackground(.visible, for: .tabBar)
             .toolbarColorScheme(.dark, for: .tabBar)
         }
         .tint(theme.accent)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if hasActivePlayback {
-                MiniPlayer {
-                    if let item = player.loadedItem { playingItem = item }
-                }
-                .padding(.horizontal, ABSSpacing.screenHorizontal)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-                .background(
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .ignoresSafeArea(edges: .bottom)
-                )
-            }
-        }
-        .fullScreenCover(item: $playingItem) { item in
+        .fullScreenCover(item: $playingItem, onDismiss: { tab = .home }) { item in
             NowPlayingView(item: item)
                 .environment(player)
                 .environment(themeManager)
@@ -80,6 +60,12 @@ struct RootTabView: View {
     /// series row, etc). Loads the item and opens Now Playing.
     func startPlayback(_ item: LibraryItem) {
         playingItem = item
+    }
+
+    /// Re-opens the full-screen Now Playing view for the item the engine
+    /// already has loaded. No-op if nothing is loaded.
+    func openNowPlaying() {
+        if let item = player.loadedItem { playingItem = item }
     }
 
     private func loadIfNeeded() async {
