@@ -145,11 +145,12 @@ struct NowPlayingView: View {
 
     private var timeRow: some View {
         HStack {
-            Text(DurationFormatter.compact(seconds: player.currentTime))
+            Text(DurationFormatter.clock(seconds: player.currentTime))
             Spacer()
-            Text("−" + DurationFormatter.compact(seconds: max(player.duration - player.currentTime, 0)))
+            Text("-" + DurationFormatter.clock(seconds: max(player.duration - player.currentTime, 0)))
         }
         .font(ABSFont.listMeta)
+        .monospacedDigit()
         .foregroundStyle(theme.textTertiary)
         .padding(.horizontal, ABSSpacing.screenHorizontal)
         .padding(.top, 4)
