@@ -65,6 +65,7 @@ final class PlayerEngine {
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var interruptionObserver: NSObjectProtocol?
     private var progressSyncTask: Task<Void, Never>?
 
     init(
@@ -75,6 +76,51 @@ final class PlayerEngine {
         self.service = service
         self.tokenProvider = tokenProvider
         self.deviceID = deviceID
+        observeInterruptions()
+    }
+
+    /// Keep our state in sync with AVAudioSession interruptions (phone
+    /// calls, other apps taking the session). Without this, after a
+    /// declined call the system has already paused AVPlayer but our
+    /// state still says .playing, so the button shows "Pause" while no
+    /// audio is actually playing.
+    private func observeInterruptions() {
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            Task { @MainActor in
+                self?.handleInterruption(note)
+            }
+        }
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        guard let info = note.userInfo,
+              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        switch type {
+        case .began:
+            // System paused us. Reflect that in our state + Now Playing
+            // so the UI isn't lying about being in a "playing" state.
+            if state == .playing {
+                state = .paused
+                stopProgressSync()
+                nowPlaying?.refreshElapsed()
+            }
+        case .ended:
+            let rawOpts = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            let opts = AVAudioSession.InterruptionOptions(rawValue: rawOpts)
+            if opts.contains(.shouldResume), loadedItem != nil {
+                // Reactivate the session — the system deactivated it
+                // during the interruption — then kick playback back on.
+                AudioSession.configureForPlayback()
+                play()
+            }
+        @unknown default:
+            break
+        }
     }
 
     func attach(nowPlaying: NowPlayingController) {
