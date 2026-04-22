@@ -93,10 +93,15 @@ struct CollectionDetailView: View {
     private var booksList: some View {
         VStack(spacing: 0) {
             ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
-                NavigationLink(value: item) {
+                let link = NavigationLink(value: item) {
                     row(for: item, index: index)
                 }
                 .buttonStyle(.plain)
+                if let store {
+                    link.bookContextMenu(item: item, store: store)
+                } else {
+                    link
+                }
             }
         }
     }

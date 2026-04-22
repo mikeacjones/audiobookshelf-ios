@@ -215,6 +215,7 @@ struct LibraryView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .bookContextMenu(item: item, store: store)
             }
         }
         .background(theme.card)

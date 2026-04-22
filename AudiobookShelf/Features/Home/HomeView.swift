@@ -31,6 +31,15 @@ struct HomeView: View {
         return all.filter { $0.id != hero.id }
     }
 
+    /// Identify which shelf a given shelf ID maps onto for context menus.
+    private func shelfContext(for shelfID: String) -> BookShelfContext {
+        switch shelfID {
+        case "continue-listening": return .continueListening
+        case "continue-series": return .continueSeries
+        default: return .none
+        }
+    }
+
     /// Non-hero shelves in server order, filtered by user preferences and
     /// the "continue listening" shelf (already the hero + strip).
     private var orderedShelves: [PersonalizedShelf] {
@@ -152,11 +161,10 @@ struct HomeView: View {
 
     @ViewBuilder
     private func heroCard(for item: LibraryItem) -> some View {
-        if player.loadedItem?.id == item.id {
-            activePlayerHero(for: item)
-        } else {
-            resumeHero(for: item)
-        }
+        let content: AnyView = player.loadedItem?.id == item.id
+            ? AnyView(activePlayerHero(for: item))
+            : AnyView(resumeHero(for: item))
+        content.bookContextMenu(item: item, store: store, context: .continueListening)
     }
 
     /// Hero when the player has this item loaded. Acts as the "small player":
@@ -319,15 +327,20 @@ struct HomeView: View {
 
     private var continueListeningStrip: some View {
         shelfHeader(title: "CONTINUE LISTENING", count: continueStrip.count) {
-            bookHStrip(items: continueStrip)
+            bookHStrip(items: continueStrip, context: .continueListening)
         }
     }
 
     @ViewBuilder
     private func shelfSection(for shelf: PersonalizedShelf) -> some View {
-        if shelf.isBookShelf, let books = shelf.bookEntities, !books.isEmpty {
-            shelfHeader(title: shelf.label.uppercased(), count: books.count) {
-                bookHStrip(items: books)
+        if shelf.isBookShelf {
+            // Continue Series goes through the store so optimistic
+            // "remove series" filters apply without a round-trip.
+            let books = shelf.id == "continue-series" ? store.continueSeries : (shelf.bookEntities ?? [])
+            if !books.isEmpty {
+                shelfHeader(title: shelf.label.uppercased(), count: books.count) {
+                    bookHStrip(items: books, context: shelfContext(for: shelf.id))
+                }
             }
         } else if shelf.isSeriesShelf, let series = shelf.seriesEntities, !series.isEmpty {
             shelfHeader(title: shelf.label.uppercased(), count: series.count) {
@@ -353,7 +366,7 @@ struct HomeView: View {
         }
     }
 
-    private func bookHStrip(items: [LibraryItem]) -> some View {
+    private func bookHStrip(items: [LibraryItem], context: BookShelfContext = .none) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(alignment: .top, spacing: 14) {
                 ForEach(items) { item in
@@ -361,6 +374,7 @@ struct HomeView: View {
                         bookPoster(item)
                     }
                     .buttonStyle(.plain)
+                    .bookContextMenu(item: item, store: store, context: context)
                 }
             }
             .padding(.horizontal, ABSSpacing.screenHorizontal)
