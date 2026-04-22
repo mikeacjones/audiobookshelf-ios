@@ -12,9 +12,32 @@ struct ChapterListView: View {
         VStack(spacing: 0) {
             header
             Divider().background(theme.border)
-            list
+            if player.chapters.isEmpty {
+                empty
+            } else {
+                list
+            }
         }
         .background(theme.bg)
+    }
+
+    private var empty: some View {
+        VStack(spacing: 10) {
+            Spacer(minLength: 40)
+            Image(systemName: "list.bullet")
+                .font(.system(size: 34))
+                .foregroundStyle(theme.textTertiary)
+            Text("No chapters")
+                .font(ABSFont.listTitle)
+                .foregroundStyle(theme.textSecondary)
+            Text("This book doesn't have chapter markers.")
+                .font(ABSFont.listMeta)
+                .foregroundStyle(theme.textTertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var header: some View {

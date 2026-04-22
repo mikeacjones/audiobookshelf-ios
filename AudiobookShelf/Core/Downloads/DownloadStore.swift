@@ -12,14 +12,37 @@ final class DownloadStore {
         self.directory = directory
         self.metadataURL = directory.appendingPathComponent("downloads.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.migrateLegacyIfNeeded(to: directory)
         load()
     }
 
+    /// Downloads live under `Documents/Downloads` so they show up in the
+    /// iOS Files app under "On My iPhone → Earmark". This matches the
+    /// `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` Info.plist
+    /// flags that actually make the folder user-visible.
     nonisolated static func defaultDirectory() -> URL {
         let fm = FileManager.default
-        let support = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+        let docs = (try? fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
-        return support.appendingPathComponent("Downloads", isDirectory: true)
+        return docs.appendingPathComponent("Downloads", isDirectory: true)
+    }
+
+    /// Earlier builds stored downloads under Application Support; move any
+    /// leftover files + metadata into the user-visible Documents location
+    /// so existing downloads survive the relocation.
+    nonisolated static func migrateLegacyIfNeeded(to newDir: URL) {
+        let fm = FileManager.default
+        guard let support = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else { return }
+        let legacy = support.appendingPathComponent("Downloads", isDirectory: true)
+        guard fm.fileExists(atPath: legacy.path) else { return }
+        let items = (try? fm.contentsOfDirectory(atPath: legacy.path)) ?? []
+        for name in items {
+            let src = legacy.appendingPathComponent(name)
+            let dst = newDir.appendingPathComponent(name)
+            if fm.fileExists(atPath: dst.path) { continue }
+            try? fm.moveItem(at: src, to: dst)
+        }
+        try? fm.removeItem(at: legacy)
     }
 
     var completed: [DownloadRecord] {

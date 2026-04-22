@@ -7,8 +7,16 @@ struct NowPlayingView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showChapters = false
+    @State private var showSleep = false
 
     private var theme: Theme { themeManager.current }
+
+    private var sleepLabel: String {
+        guard let deadline = player.sleepTimerDeadline else { return "Sleep" }
+        let remaining = max(0, deadline.timeIntervalSinceNow)
+        let mins = Int((remaining / 60).rounded(.up))
+        return mins > 0 ? "\(mins) min" : "—"
+    }
 
     var body: some View {
         ZStack {
@@ -40,6 +48,13 @@ struct NowPlayingView: View {
                 .environment(player)
                 .environment(themeManager)
                 .presentationDetents([.large])
+                .presentationBackground(theme.bg)
+        }
+        .sheet(isPresented: $showSleep) {
+            SleepTimerSheet(isPresented: $showSleep)
+                .environment(player)
+                .environment(themeManager)
+                .presentationDetents([.medium])
                 .presentationBackground(theme.bg)
         }
     }
@@ -185,17 +200,13 @@ struct NowPlayingView: View {
                     .font(ABSFont.chip)
                     .foregroundStyle(theme.text)
             }
-            .disabled(player.chapters.isEmpty)
-            .opacity(player.chapters.isEmpty ? 0.4 : 1)
             Spacer()
-            Button {} label: {
-                Label("Sleep", systemImage: "moon")
+            Button { showSleep = true } label: {
+                Label(sleepLabel, systemImage: player.sleepTimerDeadline == nil ? "moon" : "moon.fill")
                     .labelStyle(.iconLabelledOrNone)
                     .font(ABSFont.chip)
-                    .foregroundStyle(theme.text)
+                    .foregroundStyle(player.sleepTimerDeadline == nil ? theme.text : theme.accent)
             }
-            .disabled(true)
-            .opacity(0.4)
         }
         .padding(.horizontal, 42)
     }
