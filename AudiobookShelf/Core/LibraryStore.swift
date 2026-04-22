@@ -45,6 +45,14 @@ final class LibraryStore {
     var series: [AbsSeries] = []
     var progressByItem: [String: MediaProgress] = [:]
 
+    /// Items the user has explicitly removed from the Continue Listening
+    /// shelf since the last load. Reconciled on refresh.
+    private var locallyHiddenFromContinue: Set<String> = []
+    /// Series the user has explicitly removed from Continue Series. We
+    /// hide all of their books from the Continue Series shelf locally
+    /// until the next refresh reflects server state.
+    private var locallyHiddenSeries: Set<String> = []
+
     var sort: Sort = .addedAt
     var sortDescending: Bool = true
     var searchTerm: String = ""
@@ -82,19 +90,45 @@ final class LibraryStore {
     }
 
     /// Continue Listening shelf items — from the personalized API when available,
-    /// otherwise derived locally from `progressByItem`.
+    /// otherwise derived locally from `progressByItem`. Items the user has
+    /// explicitly removed via context menu are filtered out.
     var continueListening: [LibraryItem] {
+        let raw: [LibraryItem]
         if let shelf = shelves.first(where: { $0.labelStringKey == "LabelContinueListening" || $0.label == "Continue Listening" }),
            let entities = shelf.entities {
-            return entities
+            raw = entities
+        } else {
+            raw = allBooks
+                .compactMap { item -> (LibraryItem, Int64)? in
+                    guard let p = progressByItem[item.id], !p.isFinished, p.progress > 0 else { return nil }
+                    return (item, p.lastUpdate ?? 0)
+                }
+                .sorted { $0.1 > $1.1 }
+                .map { $0.0 }
         }
-        return allBooks
-            .compactMap { item -> (LibraryItem, Int64)? in
-                guard let p = progressByItem[item.id], !p.isFinished, p.progress > 0 else { return nil }
-                return (item, p.lastUpdate ?? 0)
-            }
-            .sorted { $0.1 > $1.1 }
-            .map { $0.0 }
+        return raw.filter { !locallyHiddenFromContinue.contains($0.id) }
+    }
+
+    /// Continue Series shelf items, with any series the user locally
+    /// removed (pending refresh) filtered out.
+    var continueSeries: [LibraryItem] {
+        let shelf = shelves.first(where: {
+            $0.labelStringKey == "LabelContinueSeries" || $0.label == "Continue Series"
+        })
+        let entities = shelf?.entities ?? []
+        guard !locallyHiddenSeries.isEmpty else { return entities }
+        let hiddenBookIDs = Set(
+            series
+                .filter { locallyHiddenSeries.contains($0.id) }
+                .flatMap { ($0.books ?? []).map(\.id) }
+        )
+        return entities.filter { !hiddenBookIDs.contains($0.id) }
+    }
+
+    /// Which series (if any) contains this library item. Used by the
+    /// "Remove from Continue Series" action.
+    func seriesID(containing itemID: String) -> String? {
+        series.first(where: { ($0.books ?? []).contains(where: { $0.id == itemID }) })?.id
     }
 
     func load() async {
@@ -134,12 +168,41 @@ final class LibraryStore {
                 (lhs.nameIgnorePrefix ?? lhs.name).localizedCaseInsensitiveCompare(rhs.nameIgnorePrefix ?? rhs.name) == .orderedAscending
             }
             self.state = .loaded
+            // Server state is authoritative after a load — clear any
+            // optimistic hides we were carrying.
+            self.locallyHiddenFromContinue.removeAll()
+            self.locallyHiddenSeries.removeAll()
         } catch {
             self.state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
     }
 
     func refresh() async { await load() }
+
+    /// Hide a single item from the Continue Listening shelf.
+    func hideFromContinueListening(_ item: LibraryItem) async {
+        locallyHiddenFromContinue.insert(item.id)
+        let update = MediaProgressUpdate(hideFromContinueListening: true)
+        do {
+            try await service.updateProgress(itemId: item.id, update: update)
+        } catch {
+            #if DEBUG
+            print("[LibraryStore] hide from continue failed: \(error)")
+            #endif
+        }
+    }
+
+    /// Hide a whole series from the Continue Series shelf.
+    func removeSeriesFromContinue(_ seriesID: String) async {
+        locallyHiddenSeries.insert(seriesID)
+        do {
+            try await service.removeSeriesFromContinueListening(seriesId: seriesID)
+        } catch {
+            #if DEBUG
+            print("[LibraryStore] remove series from continue failed: \(error)")
+            #endif
+        }
+    }
 
     func loadMoreItems() async {
         guard !isLoadingMore, hasMoreItems, let libraryID = selectedLibraryID else { return }

@@ -61,6 +61,12 @@ struct LibraryService {
         try await client.patch("/api/me/progress/\(itemId)", body: update) as EmptyResponse
     }
 
+    /// Hides an entire series from the Continue Series shelf for the current
+    /// user. Returns the updated user (we ignore the body).
+    func removeSeriesFromContinueListening(seriesId: String) async throws {
+        try await client.get("/api/me/series/\(seriesId)/remove-from-continue-listening") as EmptyResponse
+    }
+
     func closeSession(sessionId: String, body: SessionCloseBody) async throws {
         try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
     }

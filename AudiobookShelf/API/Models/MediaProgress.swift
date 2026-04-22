@@ -20,4 +20,5 @@ struct MediaProgressUpdate: Encodable {
     var currentTime: Double?
     var progress: Double?
     var isFinished: Bool?
+    var hideFromContinueListening: Bool?
 }
