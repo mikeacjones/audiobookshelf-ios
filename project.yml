@@ -28,7 +28,7 @@ targets:
     info:
       path: AudiobookShelf/Info.plist
       properties:
-        CFBundleDisplayName: AudiobookShelf
+        CFBundleDisplayName: Earmark
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen:
