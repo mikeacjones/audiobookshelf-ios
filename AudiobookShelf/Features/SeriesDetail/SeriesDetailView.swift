@@ -77,7 +77,7 @@ struct SeriesDetailView: View {
                     .font(ABSFont.nowMetaPrimary)
                     .foregroundStyle(theme.textSecondary)
             }
-            if let description = series.description, !description.isEmpty {
+            if let description = series.description?.htmlStripped, !description.isEmpty {
                 Text(description)
                     .font(ABSFont.body)
                     .foregroundStyle(theme.textSecondary)
