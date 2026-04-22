@@ -21,7 +21,7 @@ final class PlaybackSmokeTests: XCTestCase {
         return app
     }
 
-    func testLoginAndBrowse() throws {
+    func testHomeAndLibraryTabs() throws {
         guard let creds = UITestCreds.load() else {
             throw XCTSkip("No live-server credentials configured; see UITestCreds.swift")
         }
@@ -29,12 +29,13 @@ final class PlaybackSmokeTests: XCTestCase {
         app.launch()
 
         let continueLabel = app.staticTexts["CONTINUE LISTENING"]
-        XCTAssertTrue(continueLabel.waitForExistence(timeout: 20), "Library didn't load")
+        XCTAssertTrue(continueLabel.waitForExistence(timeout: 20), "Home tab didn't load")
+        attach(app.screenshot(), name: "HomeTab")
 
-        let allBooks = app.staticTexts["ALL BOOKS"]
-        XCTAssertTrue(allBooks.waitForExistence(timeout: 5))
-
-        attach(app.screenshot(), name: "LibraryHome")
+        app.tabBars.buttons["Library"].tap()
+        let libraryTitle = app.staticTexts["LIBRARY"]
+        XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab didn't load")
+        attach(app.screenshot(), name: "LibraryTab")
     }
 
     func testStartPlaybackAndOpenChapters() throws {
@@ -61,8 +62,12 @@ final class PlaybackSmokeTests: XCTestCase {
         guard let creds = UITestCreds.load() else {
             throw XCTSkip("No live-server credentials configured")
         }
-        let app = app(creds: creds, startAt: "settings")
+        let app = app(creds: creds)
         app.launch()
+
+        // Wait for home to load, then tap the Settings tab.
+        _ = app.staticTexts["CONTINUE LISTENING"].waitForExistence(timeout: 20)
+        app.tabBars.buttons["Settings"].tap()
 
         let preferences = app.staticTexts["Preferences"]
         XCTAssertTrue(preferences.waitForExistence(timeout: 15), "Settings didn't appear")
