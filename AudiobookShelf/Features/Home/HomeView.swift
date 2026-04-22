@@ -171,7 +171,7 @@ struct HomeView: View {
             } label: {
                 HStack(alignment: .top, spacing: 14) {
                     CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
-                        .frame(width: 120, height: 120)
+                        .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
                         .shadow(color: .black.opacity(0.6), radius: 12, x: 0, y: 6)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(statusLabel.uppercased())
@@ -195,7 +195,7 @@ struct HomeView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(theme.textTertiary)
                     }
-                    .frame(height: 120, alignment: .topLeading)
+                    .frame(height: ABSSpacing.posterCardHeight, alignment: .topLeading)
                 }
                 .padding(16)
             }
@@ -259,7 +259,7 @@ struct HomeView: View {
             NavigationLink(value: item) {
                 HStack(alignment: .top, spacing: 14) {
                     CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
-                        .frame(width: 120, height: 120)
+                        .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
                         .shadow(color: .black.opacity(0.6), radius: 12, x: 0, y: 6)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(progress == nil ? "START LISTENING" : "JUMP BACK IN")
@@ -285,7 +285,7 @@ struct HomeView: View {
                                 .foregroundStyle(theme.textTertiary)
                         }
                     }
-                    .frame(height: 120, alignment: .topLeading)
+                    .frame(height: ABSSpacing.posterCardHeight, alignment: .topLeading)
                 }
                 .padding(16)
             }
@@ -371,11 +371,11 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .bottom) {
                 CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 12)
-                    .frame(width: 124, height: 124)
+                    .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
                     .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
                 if let p = store.progressByItem[item.id], p.progress > 0, !p.isFinished {
                     ProgressBar(progress: p.progress, height: 2)
-                        .frame(width: 124)
+                        .frame(width: ABSSpacing.posterCardWidth)
                         .padding(.bottom, 4)
                 }
             }
@@ -383,12 +383,12 @@ struct HomeView: View {
                 .font(ABSFont.listTitle)
                 .foregroundStyle(theme.text)
                 .lineLimit(2)
-                .frame(width: 124, alignment: .leading)
+                .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
             Text(item.authorName)
                 .font(ABSFont.listMeta)
                 .foregroundStyle(theme.textSecondary)
                 .lineLimit(1)
-                .frame(width: 124, alignment: .leading)
+                .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
         }
     }
 
@@ -407,28 +407,39 @@ struct HomeView: View {
     }
 
     private func seriesPoster(_ series: AbsSeries) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: -20) {
-                ForEach(Array((series.books ?? []).prefix(3).enumerated()), id: \.element.id) { idx, book in
-                    CoverImage(url: store.coverURL(for: book), title: book.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 10)
-                        .frame(width: 92, height: 92)
+        let primary = (series.books ?? []).first
+        return VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .topTrailing) {
+                if let primary {
+                    CoverImage(url: store.coverURL(for: primary), title: primary.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 12)
+                        .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
+                        .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
+                } else {
+                    RoundedRectangle(cornerRadius: ABSSpacing.coverRadiusMedium)
+                        .fill(theme.card)
+                        .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
                         .overlay(
-                            RoundedRectangle(cornerRadius: ABSSpacing.coverRadiusMedium)
-                                .stroke(theme.bg, lineWidth: 2)
+                            Image(systemName: "books.vertical")
+                                .foregroundStyle(theme.textTertiary)
                         )
-                        .zIndex(Double(3 - idx))
                 }
+                Text("\(series.bookCount)")
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .padding(6)
             }
-            .frame(width: 132, height: 92, alignment: .leading)
             Text(series.name)
                 .font(ABSFont.listTitle)
                 .foregroundStyle(theme.text)
                 .lineLimit(2)
-                .frame(width: 140, alignment: .leading)
+                .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
             Text("\(series.bookCount) book\(series.bookCount == 1 ? "" : "s")")
                 .font(ABSFont.listMeta)
                 .foregroundStyle(theme.textSecondary)
-                .frame(width: 140, alignment: .leading)
+                .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
         }
     }
 
