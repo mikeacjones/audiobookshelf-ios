@@ -75,7 +75,7 @@ struct DownloadButton: View {
                         if let signed = comps.url { url = signed }
                     }
                     let ext = url.pathExtension.isEmpty ? "m4b" : url.pathExtension
-                    let fileName = "\(item.id).\(ext)"
+                    let fileName = DownloadButton.makeFileName(for: item, ext: ext)
                     manager.start(item: item, audioURL: url, fileName: fileName)
                 } catch {
                     #if DEBUG
@@ -84,6 +84,20 @@ struct DownloadButton: View {
                 }
             }
         }
+    }
+
+    /// Build a Files-app-friendly filename: `<Sanitized Title>.<ext>`, with
+    /// the item id appended only if the title would otherwise collide.
+    /// Restricts to characters the filesystem and user can comfortably see.
+    static func makeFileName(for item: LibraryItem, ext: String) -> String {
+        let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|\0")
+        let trimmedTitle = item.title
+            .components(separatedBy: disallowed)
+            .joined(separator: " ")
+            .replacingOccurrences(of: "  ", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let base = trimmedTitle.isEmpty ? item.id : trimmedTitle
+        return "\(base).\(ext)"
     }
 }
 

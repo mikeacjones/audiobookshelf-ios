@@ -27,6 +27,10 @@ final class PlayerEngine {
     private(set) var coverURL: URL?
     private(set) var lastError: String?
 
+    /// When set, the player auto-pauses at this instant. Nil = no timer.
+    private(set) var sleepTimerDeadline: Date?
+    private var sleepTimerTask: Task<Void, Never>?
+
     var isPlaying: Bool { state == .playing }
     var progress: Double {
         guard duration > 0 else { return 0 }
@@ -264,8 +268,37 @@ final class PlayerEngine {
         }
     }
 
+    // MARK: - Sleep timer
+
+    /// Start (or replace) a sleep timer that will pause playback after
+    /// `minutes` minutes. Passing a non-positive value cancels the timer.
+    func startSleepTimer(minutes: Int) {
+        cancelSleepTimer()
+        guard minutes > 0 else { return }
+        let deadline = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTimerDeadline = deadline
+        sleepTimerTask = Task { [weak self] in
+            let interval = UInt64(minutes) * 60 * 1_000_000_000
+            try? await Task.sleep(nanoseconds: interval)
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                guard let self else { return }
+                self.pause()
+                self.sleepTimerDeadline = nil
+                self.sleepTimerTask = nil
+            }
+        }
+    }
+
+    func cancelSleepTimer() {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerDeadline = nil
+    }
+
     func teardown() {
         stopProgressSync()
+        cancelSleepTimer()
         cleanUpPlayer()
         AudioSession.deactivate()
         state = .idle
