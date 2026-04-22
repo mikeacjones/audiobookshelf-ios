@@ -5,6 +5,7 @@ struct AudiobookShelfApp: App {
     @State private var auth: AuthStore
     @State private var theme = ThemeManager()
     @State private var settings = SettingsStore()
+    @State private var homePrefs = HomePreferences()
     @State private var player: PlayerEngine
     @State private var downloadStore = DownloadStore()
     @State private var downloadHolder: DownloadManagerHolder
@@ -32,6 +33,7 @@ struct AudiobookShelfApp: App {
                 .environment(auth)
                 .environment(theme)
                 .environment(settings)
+                .environment(homePrefs)
                 .environment(player)
                 .environment(downloadStore)
                 .environment(downloadHolder)

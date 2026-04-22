@@ -1,24 +1,46 @@
 import SwiftUI
 
-/// Home — focused, editorial layout. A hero card for the book you should
-/// resume, a compact Continue Series row when there are series to advance,
-/// and nothing else. The Library tab is one tab away for the full browser.
+/// Home — greeting + a single hero that doubles as the "small player" when
+/// something is loaded, a Continue Listening strip, and the personalized
+/// shelves the server exposes (user-configurable).
 struct HomeView: View {
     let store: LibraryStore
     let onSelect: (LibraryItem) -> Void
+    let onOpenNowPlaying: () -> Void
 
     @Environment(ThemeManager.self) private var themeManager
     @Environment(PlayerEngine.self) private var player
+    @Environment(HomePreferences.self) private var homePrefs
+
+    @State private var showingCustomize = false
 
     private var theme: Theme { themeManager.current }
 
-    private var resumeItem: LibraryItem? {
-        store.continueListening.first ?? store.allBooks.first
+    /// The player is the hero source whenever an item is loaded (even if
+    /// paused), so dismissing the full-screen player lands on a Home that
+    /// still knows what you were on. Falls back to Continue Listening.
+    private var heroItem: LibraryItem? {
+        if let loaded = player.loadedItem { return loaded }
+        return store.continueListening.first ?? store.allBooks.first
     }
 
-    private var continueSeries: [LibraryItem] {
-        store.shelves.first(where: { $0.labelStringKey == "LabelContinueSeries" || $0.label == "Continue Series" })?
-            .entities ?? []
+    /// Continue-listening queue excluding whatever's shown in the hero.
+    private var continueStrip: [LibraryItem] {
+        let all = store.continueListening
+        guard let hero = heroItem else { return all }
+        return all.filter { $0.id != hero.id }
+    }
+
+    /// Non-hero shelves in server order, filtered by user preferences and
+    /// the "continue listening" shelf (already the hero + strip).
+    private var orderedShelves: [PersonalizedShelf] {
+        store.shelves.filter { shelf in
+            guard !HomePreferences.heroShelfIDs.contains(shelf.id) else { return false }
+            guard homePrefs.isVisible(shelf.id) else { return false }
+            if shelf.isBookShelf { return !(shelf.bookEntities?.isEmpty ?? true) }
+            if shelf.isSeriesShelf { return !(shelf.seriesEntities?.isEmpty ?? true) }
+            return false
+        }
     }
 
     var body: some View {
@@ -29,6 +51,12 @@ struct HomeView: View {
             }
             .navigationDestination(for: LibraryItem.self) { item in
                 BookDetailView(item: item, store: store, onPlay: onSelect)
+            }
+            .navigationDestination(for: AbsSeries.self) { series in
+                SeriesDetailView(series: series, store: store, onPlay: onSelect)
+            }
+            .sheet(isPresented: $showingCustomize) {
+                HomeCustomizeSheet()
             }
         }
     }
@@ -67,38 +95,170 @@ struct HomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 greeting
-                if let item = resumeItem {
+                    .padding(.horizontal, ABSSpacing.screenHorizontal)
+
+                if let item = heroItem {
                     heroCard(for: item)
+                        .padding(.horizontal, ABSSpacing.screenHorizontal)
                 }
-                if !continueSeries.isEmpty {
-                    seriesRow
+
+                if !continueStrip.isEmpty {
+                    continueListeningStrip
                 }
+
+                ForEach(orderedShelves) { shelf in
+                    shelfSection(for: shelf)
+                }
+
                 Color.clear.frame(height: 40)
             }
-            .padding(.horizontal, ABSSpacing.screenHorizontal)
             .padding(.top, 24)
         }
         .refreshable { await store.refresh() }
     }
 
     private var greeting: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Self.timeOfDayGreeting().uppercased())
-                .font(ABSFont.sectionLabel)
-                .foregroundStyle(theme.accent)
-            Text("What's next?")
-                .font(.system(size: 32, weight: .bold, design: .rounded))
-                .foregroundStyle(theme.text)
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.timeOfDayGreeting().uppercased())
+                    .font(ABSFont.sectionLabel)
+                    .foregroundStyle(theme.accent)
+                Text(greetingTitle)
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .foregroundStyle(theme.text)
+            }
+            Spacer()
+            Button {
+                showingCustomize = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .padding(10)
+                    .background(theme.pill)
+                    .clipShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Customize Home")
+            .accessibilityIdentifier("home-customize")
         }
     }
 
+    private var greetingTitle: String {
+        player.loadedItem != nil ? "Now Playing" : "What's next?"
+    }
+
+    // MARK: - Hero
+
+    @ViewBuilder
     private func heroCard(for item: LibraryItem) -> some View {
+        if player.loadedItem?.id == item.id {
+            activePlayerHero(for: item)
+        } else {
+            resumeHero(for: item)
+        }
+    }
+
+    /// Hero when the player has this item loaded. Acts as the "small player":
+    /// shows live progress, play/pause, and opens full-screen on tap.
+    private func activePlayerHero(for item: LibraryItem) -> some View {
+        let engineProgress = player.progress
+        let elapsed = player.currentTime
+        let remaining = max(0, player.duration - elapsed)
+        return VStack(spacing: 0) {
+            Button {
+                onOpenNowPlaying()
+            } label: {
+                HStack(alignment: .top, spacing: 14) {
+                    CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
+                        .frame(width: 120, height: 120)
+                        .shadow(color: .black.opacity(0.6), radius: 12, x: 0, y: 6)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(statusLabel.uppercased())
+                            .font(ABSFont.sectionLabel)
+                            .foregroundStyle(theme.accent)
+                        Text(item.title)
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(theme.text)
+                            .lineLimit(3)
+                        Text(item.authorName)
+                            .font(ABSFont.nowMetaSecondary)
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        ProgressBar(progress: engineProgress, height: 3)
+                        HStack {
+                            Text(DurationFormatter.compact(seconds: elapsed))
+                            Spacer()
+                            Text("-" + DurationFormatter.compact(seconds: remaining))
+                        }
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.textTertiary)
+                    }
+                    .frame(height: 120, alignment: .topLeading)
+                }
+                .padding(16)
+            }
+            .buttonStyle(.plain)
+
+            HStack(spacing: 0) {
+                transportButton(systemName: "gobackward.30") { player.skipBackward() }
+                Divider().frame(width: 1).background(theme.border)
+                Button {
+                    player.togglePlay()
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                        Text(player.isPlaying ? "Pause" : (player.currentTime > 0 ? "Resume" : "Play"))
+                            .font(ABSFont.button)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, minHeight: 48)
+                    .background(theme.accent)
+                }
+                .buttonStyle(.plain)
+                Divider().frame(width: 1).background(theme.border)
+                transportButton(systemName: "goforward.30") { player.skipForward() }
+            }
+        }
+        .background(theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: ABSSpacing.largeCardRadius))
+        .overlay(
+            RoundedRectangle(cornerRadius: ABSSpacing.largeCardRadius)
+                .stroke(theme.border, lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.3), radius: 18, x: 0, y: 10)
+    }
+
+    private var statusLabel: String {
+        switch player.state {
+        case .playing: return "Now Playing"
+        case .loading: return "Loading"
+        case .failed: return "Error"
+        default: return "Paused"
+        }
+    }
+
+    private func transportButton(systemName: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(theme.text)
+                .frame(width: 64, height: 48)
+                .background(theme.card)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Hero when no playback is active — tap card goes to detail, Play button
+    /// starts playback.
+    private func resumeHero(for item: LibraryItem) -> some View {
         let progress = store.progressByItem[item.id]
-        let url = store.coverURL(for: item)
         return VStack(spacing: 0) {
             NavigationLink(value: item) {
                 HStack(alignment: .top, spacing: 14) {
-                    CoverImage(url: url, title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
+                    CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
                         .frame(width: 120, height: 120)
                         .shadow(color: .black.opacity(0.6), radius: 12, x: 0, y: 6)
                     VStack(alignment: .leading, spacing: 4) {
@@ -155,62 +315,121 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.3), radius: 18, x: 0, y: 10)
     }
 
-    private var seriesRow: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .lastTextBaseline) {
-                Text("CONTINUE SERIES")
-                    .font(ABSFont.sectionLabel)
-                    .foregroundStyle(theme.textSecondary)
-                Spacer()
-                Text("\(continueSeries.count) waiting")
-                    .font(.system(size: 11))
-                    .foregroundStyle(theme.textTertiary)
-            }
+    // MARK: - Strips
 
-            VStack(spacing: 10) {
-                ForEach(continueSeries.prefix(4)) { item in
-                    NavigationLink(value: item) {
-                        seriesRowContent(item)
-                    }
-                    .buttonStyle(.plain)
-                }
+    private var continueListeningStrip: some View {
+        shelfHeader(title: "CONTINUE LISTENING", count: continueStrip.count) {
+            bookHStrip(items: continueStrip)
+        }
+    }
+
+    @ViewBuilder
+    private func shelfSection(for shelf: PersonalizedShelf) -> some View {
+        if shelf.isBookShelf, let books = shelf.bookEntities, !books.isEmpty {
+            shelfHeader(title: shelf.label.uppercased(), count: books.count) {
+                bookHStrip(items: books)
+            }
+        } else if shelf.isSeriesShelf, let series = shelf.seriesEntities, !series.isEmpty {
+            shelfHeader(title: shelf.label.uppercased(), count: series.count) {
+                seriesHStrip(items: series)
             }
         }
     }
 
-    private func seriesRowContent(_ item: LibraryItem) -> some View {
-        HStack(spacing: 12) {
-            CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusSmall, fallbackFontSize: 10)
-                .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                if let series = item.seriesName {
-                    Text(series)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(theme.accent)
-                        .textCase(.uppercase)
-                        .lineLimit(1)
-                }
-                Text(item.title)
-                    .font(ABSFont.listTitle)
-                    .foregroundStyle(theme.text)
-                    .lineLimit(1)
-                Text(item.authorName)
-                    .font(ABSFont.listMeta)
+    @ViewBuilder
+    private func shelfHeader<Content: View>(title: String, count: Int, @ViewBuilder _ content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .lastTextBaseline) {
+                Text(title)
+                    .font(ABSFont.sectionLabel)
                     .foregroundStyle(theme.textSecondary)
-                    .lineLimit(1)
+                Spacer()
+                Text("\(count)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textTertiary)
             }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(theme.textTertiary)
+            .padding(.horizontal, ABSSpacing.screenHorizontal)
+            content()
         }
-        .padding(12)
-        .background(theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(theme.border, lineWidth: 1)
-        )
+    }
+
+    private func bookHStrip(items: [LibraryItem]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(items) { item in
+                    NavigationLink(value: item) {
+                        bookPoster(item)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, ABSSpacing.screenHorizontal)
+        }
+    }
+
+    private func bookPoster(_ item: LibraryItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ZStack(alignment: .bottom) {
+                CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 12)
+                    .frame(width: 124, height: 124)
+                    .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
+                if let p = store.progressByItem[item.id], p.progress > 0, !p.isFinished {
+                    ProgressBar(progress: p.progress, height: 2)
+                        .frame(width: 124)
+                        .padding(.bottom, 4)
+                }
+            }
+            Text(item.title)
+                .font(ABSFont.listTitle)
+                .foregroundStyle(theme.text)
+                .lineLimit(2)
+                .frame(width: 124, alignment: .leading)
+            Text(item.authorName)
+                .font(ABSFont.listMeta)
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(1)
+                .frame(width: 124, alignment: .leading)
+        }
+    }
+
+    private func seriesHStrip(items: [AbsSeries]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 14) {
+                ForEach(items) { series in
+                    NavigationLink(value: series) {
+                        seriesPoster(series)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, ABSSpacing.screenHorizontal)
+        }
+    }
+
+    private func seriesPoster(_ series: AbsSeries) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: -20) {
+                ForEach(Array((series.books ?? []).prefix(3).enumerated()), id: \.element.id) { idx, book in
+                    CoverImage(url: store.coverURL(for: book), title: book.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 10)
+                        .frame(width: 92, height: 92)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: ABSSpacing.coverRadiusMedium)
+                                .stroke(theme.bg, lineWidth: 2)
+                        )
+                        .zIndex(Double(3 - idx))
+                }
+            }
+            .frame(width: 132, height: 92, alignment: .leading)
+            Text(series.name)
+                .font(ABSFont.listTitle)
+                .foregroundStyle(theme.text)
+                .lineLimit(2)
+                .frame(width: 140, alignment: .leading)
+            Text("\(series.bookCount) book\(series.bookCount == 1 ? "" : "s")")
+                .font(ABSFont.listMeta)
+                .foregroundStyle(theme.textSecondary)
+                .frame(width: 140, alignment: .leading)
+        }
     }
 
     private static func timeOfDayGreeting() -> String {
@@ -221,5 +440,87 @@ struct HomeView: View {
         case 17..<22: return "Good evening"
         default: return "Late night"
         }
+    }
+}
+
+/// Sheet for toggling which personalized shelves appear on Home.
+private struct HomeCustomizeSheet: View {
+    @Environment(HomePreferences.self) private var homePrefs
+    @Environment(ThemeManager.self) private var themeManager
+    @Environment(\.dismiss) private var dismiss
+
+    private var theme: Theme { themeManager.current }
+
+    fileprivate struct Row: Identifiable {
+        let id: String
+        let label: String
+        let subtitle: String
+        let editable: Bool
+    }
+
+    private var rows: [Row] {
+        [
+            Row(id: "continue-listening", label: "Continue Listening", subtitle: "Hero card + strip (always on)", editable: false),
+            Row(id: "continue-series", label: "Continue Series", subtitle: "Next books in series you're reading", editable: true),
+            Row(id: "recently-added", label: "Recently Added", subtitle: "Latest additions to your library", editable: true),
+            Row(id: "recent-series", label: "Recent Series", subtitle: "Series recently updated", editable: true),
+            Row(id: "discover", label: "Discover", subtitle: "Books you haven't started", editable: true),
+            Row(id: "listen-again", label: "Listen Again", subtitle: "Books you've finished", editable: true),
+        ]
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(rows) { row in
+                        row.view(theme: theme, homePrefs: homePrefs)
+                    }
+                } footer: {
+                    Text("Shelves appear in the order your server provides them.")
+                        .font(ABSFont.listMeta)
+                        .foregroundStyle(theme.textTertiary)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(theme.bg.ignoresSafeArea())
+            .navigationTitle("Customize Home")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Done") { dismiss() }
+                        .foregroundStyle(theme.accent)
+                }
+            }
+        }
+    }
+}
+
+private extension HomeCustomizeSheet.Row {
+    func view(theme: Theme, homePrefs: HomePreferences) -> some View {
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(ABSFont.listTitle)
+                    .foregroundStyle(theme.text)
+                Text(subtitle)
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.textSecondary)
+            }
+            Spacer()
+            if editable {
+                Toggle("", isOn: Binding(
+                    get: { homePrefs.isVisible(id) },
+                    set: { homePrefs.setVisible(id, $0) }
+                ))
+                .labelsHidden()
+                .tint(theme.accent)
+            } else {
+                Text("ON")
+                    .font(ABSFont.sectionLabel)
+                    .foregroundStyle(theme.textTertiary)
+            }
+        }
+        .listRowBackground(theme.card)
     }
 }
