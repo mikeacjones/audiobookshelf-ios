@@ -144,7 +144,7 @@ struct BookDetailView: View {
             Text("ABOUT")
                 .font(ABSFont.sectionLabel)
                 .foregroundStyle(theme.textSecondary)
-            Text(description)
+            Text(description.htmlStripped)
                 .font(ABSFont.body)
                 .foregroundStyle(theme.text)
                 .lineLimit(descriptionExpanded ? nil : 6)
