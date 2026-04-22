@@ -42,6 +42,7 @@ final class LibraryStore {
     var shelves: [PersonalizedShelf] = []
     var allBooks: [LibraryItem] = []
     var collections: [AbsCollection] = []
+    var series: [AbsSeries] = []
     var progressByItem: [String: MediaProgress] = [:]
 
     var sort: Sort = .addedAt
@@ -122,12 +123,16 @@ final class LibraryStore {
                 desc: sortDescending
             )
             async let collectionsTask = service.collections(libraryId: primary.id)
+            async let seriesTask = service.series(libraryId: primary.id)
 
-            let (shelves, paged, collections) = try await (shelvesTask, itemsTask, collectionsTask)
+            let (shelves, paged, collections, series) = try await (shelvesTask, itemsTask, collectionsTask, seriesTask)
             self.shelves = shelves
             self.allBooks = paged.results
             self.totalItems = paged.total
             self.collections = collections
+            self.series = series.sorted { lhs, rhs in
+                (lhs.nameIgnorePrefix ?? lhs.name).localizedCaseInsensitiveCompare(rhs.nameIgnorePrefix ?? rhs.name) == .orderedAscending
+            }
             self.state = .loaded
         } catch {
             self.state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)

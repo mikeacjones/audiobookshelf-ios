@@ -12,9 +12,15 @@ struct LibraryView: View {
     @State private var mode: Mode = .books
 
     enum Mode: String, CaseIterable, Identifiable {
-        case books, collections
+        case books, series, collections
         var id: String { rawValue }
-        var label: String { self == .books ? "Books" : "Collections" }
+        var label: String {
+            switch self {
+            case .books: return "Books"
+            case .series: return "Series"
+            case .collections: return "Collections"
+            }
+        }
     }
 
     private var bindableSearch: Binding<String> {
@@ -32,6 +38,9 @@ struct LibraryView: View {
             }
             .navigationDestination(for: AbsCollection.self) { collection in
                 CollectionDetailView(collection: collection, store: store)
+            }
+            .navigationDestination(for: AbsSeries.self) { series in
+                SeriesDetailView(series: series, store: store, onPlay: onPlay)
             }
             .navigationDestination(for: LibraryItem.self) { item in
                 BookDetailView(item: item, store: store, onPlay: onPlay)
@@ -59,16 +68,24 @@ struct LibraryView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header
                 modeSwitcher
-                if mode == .books {
-                    booksSection
-                } else {
-                    collectionsSection
+                switch mode {
+                case .books: booksSection
+                case .series: seriesSection
+                case .collections: collectionsSection
                 }
                 Color.clear.frame(height: 40)
             }
             .padding(.top, 20)
         }
         .refreshable { await store.refresh() }
+    }
+
+    private var countLabel: String {
+        switch mode {
+        case .books: return "\(store.totalItems) books"
+        case .series: return "\(store.series.count) series"
+        case .collections: return "\(store.collections.count) collections"
+        }
     }
 
     private var header: some View {
@@ -79,7 +96,7 @@ struct LibraryView: View {
             Text(store.selectedLibrary?.name ?? "All Books")
                 .font(ABSFont.pageTitle)
                 .foregroundStyle(theme.text)
-            Text(mode == .books ? "\(store.totalItems) books" : "\(store.collections.count) collections")
+            Text(countLabel)
                 .font(ABSFont.listMeta)
                 .foregroundStyle(theme.textSecondary)
         }
@@ -209,6 +226,78 @@ struct LibraryView: View {
         .padding(.horizontal, ABSSpacing.screenHorizontal)
     }
 
+    private var seriesSection: some View {
+        VStack(spacing: 10) {
+            if store.series.isEmpty {
+                emptySeries
+            } else {
+                ForEach(store.series) { series in
+                    NavigationLink(value: series) {
+                        seriesCard(series)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.horizontal, ABSSpacing.screenHorizontal)
+    }
+
+    private func seriesCard(_ series: AbsSeries) -> some View {
+        HStack(spacing: 12) {
+            SeriesCoverStack(series: series, store: store)
+                .frame(width: 72, height: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(series.name)
+                    .font(ABSFont.listTitle)
+                    .foregroundStyle(theme.text)
+                    .lineLimit(1)
+                Text(seriesMeta(series))
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.textSecondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.textTertiary)
+        }
+        .padding(12)
+        .background(theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(theme.border, lineWidth: 1)
+        )
+    }
+
+    private func seriesMeta(_ series: AbsSeries) -> String {
+        let n = series.bookCount
+        let booksLabel = "\(n) book\(n == 1 ? "" : "s")"
+        guard let books = series.books else { return booksLabel }
+        let finished = books.filter { store.progressByItem[$0.id]?.isFinished == true }.count
+        if finished > 0 {
+            return "\(booksLabel) · \(finished) finished"
+        }
+        return booksLabel
+    }
+
+    private var emptySeries: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "books.vertical")
+                .font(.system(size: 32))
+                .foregroundStyle(theme.textTertiary)
+            Text("No series")
+                .font(ABSFont.listTitle)
+                .foregroundStyle(theme.textSecondary)
+            Text("Books grouped by series metadata will appear here.")
+                .font(ABSFont.listMeta)
+                .foregroundStyle(theme.textTertiary)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 32)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 40)
+    }
+
     private var collectionsSection: some View {
         VStack(spacing: 10) {
             if store.collections.isEmpty {
@@ -283,6 +372,33 @@ struct LibraryView: View {
             Spacer()
         }
         .padding(.vertical, 20)
+    }
+}
+
+private struct SeriesCoverStack: View {
+    let series: AbsSeries
+    let store: LibraryStore
+
+    var body: some View {
+        ZStack {
+            let books = Array((series.books ?? []).prefix(3))
+            ForEach(Array(books.enumerated()), id: \.element.id) { idx, item in
+                CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: 6, fallbackFontSize: 8)
+                    .frame(width: 48, height: 48)
+                    .offset(x: CGFloat(idx) * 12, y: 0)
+                    .zIndex(Double(3 - idx))
+            }
+            if books.isEmpty {
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(Color.white.opacity(0.08))
+                    .frame(width: 48, height: 48)
+                    .overlay(
+                        Image(systemName: "books.vertical")
+                            .foregroundStyle(.white.opacity(0.3))
+                    )
+            }
+        }
+        .frame(width: 72, height: 52, alignment: .leading)
     }
 }
 
