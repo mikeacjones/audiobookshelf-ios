@@ -355,7 +355,7 @@ struct HomeView: View {
 
     private func bookHStrip(items: [LibraryItem]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 ForEach(items) { item in
                     NavigationLink(value: item) {
                         bookPoster(item)
@@ -382,7 +382,7 @@ struct HomeView: View {
             Text(item.title)
                 .font(ABSFont.listTitle)
                 .foregroundStyle(theme.text)
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
             Text(item.authorName)
                 .font(ABSFont.listMeta)
@@ -394,7 +394,7 @@ struct HomeView: View {
 
     private func seriesHStrip(items: [AbsSeries]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 ForEach(items) { series in
                     NavigationLink(value: series) {
                         seriesPoster(series)
@@ -434,7 +434,7 @@ struct HomeView: View {
             Text(series.name)
                 .font(ABSFont.listTitle)
                 .foregroundStyle(theme.text)
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .frame(width: ABSSpacing.posterCardWidth, alignment: .leading)
             Text("\(series.bookCount) book\(series.bookCount == 1 ? "" : "s")")
                 .font(ABSFont.listMeta)
