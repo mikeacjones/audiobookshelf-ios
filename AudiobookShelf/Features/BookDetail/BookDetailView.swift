@@ -63,7 +63,7 @@ struct BookDetailView: View {
     private var hero: some View {
         HStack(alignment: .top, spacing: 16) {
             CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
-                .frame(width: 140, height: 140)
+                .frame(width: ABSSpacing.posterLargeWidth, height: ABSSpacing.posterLargeHeight)
                 .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
 
             VStack(alignment: .leading, spacing: 8) {

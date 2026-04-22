@@ -14,7 +14,7 @@ struct BookRow: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 CoverImage(url: coverURL, title: item.title, cornerRadius: ABSSpacing.coverRadiusSmall)
-                    .frame(width: 50, height: 50)
+                    .frame(width: ABSSpacing.posterThumbWidth, height: ABSSpacing.posterThumbHeight)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title)

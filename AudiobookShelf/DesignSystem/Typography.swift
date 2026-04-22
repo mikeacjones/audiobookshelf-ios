@@ -31,4 +31,15 @@ enum ABSSpacing {
     static let coverRadiusMedium: CGFloat = 10
     static let coverRadiusLarge: CGFloat = 20
     static let progressHeight: CGFloat = 3
+
+    /// Audiobook covers are 2:3 portrait. Using these consistently keeps
+    /// posters aligned across Home strips, Library rows, and detail hero
+    /// art so nothing crops differently at different sizes.
+    static let posterAspect: CGFloat = 2.0 / 3.0
+    static let posterThumbWidth: CGFloat = 50     // list rows, chapter header
+    static let posterThumbHeight: CGFloat = 75
+    static let posterCardWidth: CGFloat = 120     // horizontal strips, hero
+    static let posterCardHeight: CGFloat = 180
+    static let posterLargeWidth: CGFloat = 150    // book/series detail hero
+    static let posterLargeHeight: CGFloat = 225
 }

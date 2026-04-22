@@ -157,7 +157,7 @@ struct SeriesDetailView: View {
                     title: item.title,
                     cornerRadius: ABSSpacing.coverRadiusMedium
                 )
-                .frame(width: 74, height: 74)
+                .frame(width: ABSSpacing.posterThumbWidth, height: ABSSpacing.posterThumbHeight)
 
                 VStack(alignment: .leading, spacing: 4) {
                     if let seq = sequenceNumber(for: item) {
