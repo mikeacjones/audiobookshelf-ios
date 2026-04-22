@@ -126,7 +126,7 @@ struct SeriesDetailView: View {
     private func nextUpLabel(for item: LibraryItem) -> String {
         let p = store?.progressByItem[item.id]
         if p == nil { return "Start \(sequenceLabel(for: item))" }
-        if p?.progress ?? 0 > 0 { return "Resume \(sequenceLabel(for: item))" }
+        if p?.effectiveProgress ?? 0 > 0 { return "Resume \(sequenceLabel(for: item))" }
         return "Play \(sequenceLabel(for: item))"
     }
 
@@ -179,7 +179,7 @@ struct SeriesDetailView: View {
                         .foregroundStyle(theme.textSecondary)
                         .lineLimit(1)
                     HStack(spacing: 8) {
-                        ProgressBar(progress: store?.progressByItem[item.id]?.progress ?? 0, height: 3)
+                        ProgressBar(progress: store?.progressByItem[item.id]?.effectiveProgress ?? 0, height: 3)
                         Text(remainingText(for: item))
                             .font(.system(size: 11))
                             .foregroundStyle(theme.textTertiary)

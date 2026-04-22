@@ -97,10 +97,10 @@ struct BookDetailView: View {
                     }
                 }
 
-                if let progress, progress.progress > 0 {
+                if let progress, progress.effectiveProgress > 0 {
                     VStack(alignment: .leading, spacing: 4) {
-                        ProgressBar(progress: progress.progress, height: 3)
-                        Text("\(Int((progress.progress * 100).rounded()))% complete")
+                        ProgressBar(progress: progress.effectiveProgress, height: 3)
+                        Text("\(Int((progress.effectiveProgress * 100).rounded()))% complete")
                             .font(.system(size: 11))
                             .foregroundStyle(theme.textTertiary)
                     }
@@ -148,7 +148,7 @@ struct BookDetailView: View {
     }
 
     private var playLabel: String {
-        if let progress, progress.progress > 0, !progress.isFinished {
+        if let progress, progress.effectiveProgress > 0, !progress.isFinished {
             return "Resume"
         } else if let progress, progress.isFinished {
             return "Play Again"

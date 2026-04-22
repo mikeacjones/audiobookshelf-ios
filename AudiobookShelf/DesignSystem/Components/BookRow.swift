@@ -27,7 +27,7 @@ struct BookRow: View {
                         .lineLimit(1)
 
                     HStack(spacing: 8) {
-                        ProgressBar(progress: progress?.progress ?? 0, height: 3)
+                        ProgressBar(progress: progress?.effectiveProgress ?? 0, height: 3)
                             .frame(width: nil)
                         Text(percentageLabel)
                             .font(.system(size: 11))
@@ -48,7 +48,7 @@ struct BookRow: View {
 
     private var percentageLabel: String {
         guard let progress else { return "" }
-        let pct = Int((progress.progress * 100).rounded())
+        let pct = Int((progress.effectiveProgress * 100).rounded())
         return "\(pct)%"
     }
 }
