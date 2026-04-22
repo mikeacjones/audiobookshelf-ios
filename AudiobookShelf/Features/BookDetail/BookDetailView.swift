@@ -122,11 +122,29 @@ struct BookDetailView: View {
                     .background(theme.accent)
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }
+            finishedToggle
             DownloadButton(item: item)
                 .frame(width: 48, height: 48)
                 .background(theme.pill)
                 .clipShape(RoundedRectangle(cornerRadius: 14))
         }
+    }
+
+    private var finishedToggle: some View {
+        let isFinished = progress?.isFinished == true
+        return Button {
+            Task { await store.setFinished(item, !isFinished) }
+        } label: {
+            Image(systemName: isFinished ? "checkmark.circle.fill" : "checkmark.circle")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(isFinished ? theme.accent : theme.textSecondary)
+                .frame(width: 48, height: 48)
+                .background(theme.pill)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isFinished ? "Mark as not finished" : "Mark as finished")
+        .accessibilityIdentifier("book-finished-toggle")
     }
 
     private var playLabel: String {

@@ -162,6 +162,41 @@ final class LibraryStore {
         }
     }
 
+    /// Marks a library item as finished (or un-finished) on the server and
+    /// updates the local progress cache so the UI reflects the change
+    /// immediately. Ignores server errors — a later refresh reconciles.
+    func setFinished(_ item: LibraryItem, _ finished: Bool) async {
+        let update = MediaProgressUpdate(
+            duration: item.duration > 0 ? item.duration : nil,
+            currentTime: finished ? item.duration : 0,
+            progress: finished ? 1.0 : 0.0,
+            isFinished: finished
+        )
+        do {
+            try await service.updateProgress(itemId: item.id, update: update)
+        } catch {
+            #if DEBUG
+            print("[LibraryStore] setFinished sync failed: \(error)")
+            #endif
+        }
+
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let existing = progressByItem[item.id]
+        progressByItem[item.id] = MediaProgress(
+            id: existing?.id ?? item.id,
+            libraryItemId: item.id,
+            episodeId: nil,
+            duration: item.duration,
+            progress: finished ? 1.0 : 0.0,
+            currentTime: finished ? item.duration : 0,
+            isFinished: finished,
+            hideFromContinueListening: existing?.hideFromContinueListening,
+            lastUpdate: now,
+            startedAt: existing?.startedAt ?? now,
+            finishedAt: finished ? now : nil
+        )
+    }
+
     func changeSort(to newSort: Sort, descending: Bool) async {
         sort = newSort
         sortDescending = descending
