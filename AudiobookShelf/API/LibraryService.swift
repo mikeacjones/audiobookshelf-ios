@@ -33,6 +33,14 @@ struct LibraryService {
         return resp.results
     }
 
+    func series(libraryId: String) async throws -> [AbsSeries] {
+        let resp: SeriesResponse = try await client.get(
+            "/api/libraries/\(libraryId)/series",
+            query: [URLQueryItem(name: "limit", value: "500")]
+        )
+        return resp.results
+    }
+
     func item(id: String, expanded: Bool = true) async throws -> LibraryItem {
         try await client.get("/api/items/\(id)", query: expanded ? [URLQueryItem(name: "expanded", value: "1")] : [])
     }

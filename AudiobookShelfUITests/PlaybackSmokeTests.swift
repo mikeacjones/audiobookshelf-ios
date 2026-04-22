@@ -36,6 +36,13 @@ final class PlaybackSmokeTests: XCTestCase {
         XCTAssertTrue(libraryTitle.waitForExistence(timeout: 10), "Library tab didn't load")
         attach(app.screenshot(), name: "LibraryBooks")
 
+        // Series mode switch
+        let seriesButton = app.buttons["library-mode-series"]
+        if seriesButton.waitForExistence(timeout: 3) {
+            seriesButton.tap()
+            attach(app.screenshot(), name: "LibrarySeries")
+        }
+
         // Collections mode switch
         let collectionsButton = app.buttons["library-mode-collections"]
         if collectionsButton.waitForExistence(timeout: 3) {
