@@ -1,0 +1,179 @@
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class LibraryStore {
+    enum LoadState: Equatable {
+        case idle
+        case loading
+        case loaded
+        case failed(String)
+    }
+
+    enum Sort: String, CaseIterable, Identifiable {
+        case title, addedAt, author, updatedAt
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .title: return "Title"
+            case .addedAt: return "Date Added"
+            case .author: return "Author"
+            case .updatedAt: return "Last Updated"
+            }
+        }
+        var apiKey: String {
+            switch self {
+            case .title: return "media.metadata.title"
+            case .addedAt: return "addedAt"
+            case .author: return "media.metadata.authorName"
+            case .updatedAt: return "updatedAt"
+            }
+        }
+    }
+
+    private let service: LibraryService
+    private let token: String?
+    private let pageSize = 60
+
+    var state: LoadState = .idle
+    var libraries: [Library] = []
+    var selectedLibraryID: String?
+    var shelves: [PersonalizedShelf] = []
+    var allBooks: [LibraryItem] = []
+    var collections: [AbsCollection] = []
+    var progressByItem: [String: MediaProgress] = [:]
+
+    var sort: Sort = .addedAt
+    var sortDescending: Bool = true
+    var searchTerm: String = ""
+
+    private(set) var currentPage: Int = 0
+    private(set) var totalItems: Int = 0
+    private(set) var isLoadingMore: Bool = false
+
+    var hasMoreItems: Bool { allBooks.count < totalItems }
+
+    init(service: LibraryService, token: String?) {
+        self.service = service
+        self.token = token
+    }
+
+    var selectedLibrary: Library? {
+        libraries.first(where: { $0.id == selectedLibraryID }) ?? libraries.first
+    }
+
+    func coverURL(for item: LibraryItem) -> URL? {
+        service.coverURL(itemId: item.id, token: token)
+    }
+
+    var bookShelves: [PersonalizedShelf] {
+        shelves.filter { $0.isBookShelf && !($0.entities?.isEmpty ?? true) }
+    }
+
+    var filteredBooks: [LibraryItem] {
+        let term = searchTerm.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !term.isEmpty else { return allBooks }
+        return allBooks.filter {
+            $0.title.lowercased().contains(term)
+                || $0.authorName.lowercased().contains(term)
+        }
+    }
+
+    /// Continue Listening shelf items — from the personalized API when available,
+    /// otherwise derived locally from `progressByItem`.
+    var continueListening: [LibraryItem] {
+        if let shelf = shelves.first(where: { $0.labelStringKey == "LabelContinueListening" || $0.label == "Continue Listening" }),
+           let entities = shelf.entities {
+            return entities
+        }
+        return allBooks
+            .compactMap { item -> (LibraryItem, Int64)? in
+                guard let p = progressByItem[item.id], !p.isFinished, p.progress > 0 else { return nil }
+                return (item, p.lastUpdate ?? 0)
+            }
+            .sorted { $0.1 > $1.1 }
+            .map { $0.0 }
+    }
+
+    func load() async {
+        state = .loading
+        currentPage = 0
+        do {
+            async let me = service.me()
+            async let libs = service.libraries()
+            let (meResp, libraries) = try await (me, libs)
+
+            self.libraries = libraries
+            self.progressByItem = meResp.progressByItem
+
+            guard let primary = libraries.first else {
+                self.state = .loaded
+                return
+            }
+            self.selectedLibraryID = primary.id
+
+            async let shelvesTask = service.personalized(libraryId: primary.id)
+            async let itemsTask = service.items(
+                libraryId: primary.id,
+                limit: pageSize,
+                page: 0,
+                sort: sort.apiKey,
+                desc: sortDescending
+            )
+            async let collectionsTask = service.collections(libraryId: primary.id)
+
+            let (shelves, paged, collections) = try await (shelvesTask, itemsTask, collectionsTask)
+            self.shelves = shelves
+            self.allBooks = paged.results
+            self.totalItems = paged.total
+            self.collections = collections
+            self.state = .loaded
+        } catch {
+            self.state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+        }
+    }
+
+    func refresh() async { await load() }
+
+    func loadMoreItems() async {
+        guard !isLoadingMore, hasMoreItems, let libraryID = selectedLibraryID else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        do {
+            let nextPage = currentPage + 1
+            let paged = try await service.items(
+                libraryId: libraryID,
+                limit: pageSize,
+                page: nextPage,
+                sort: sort.apiKey,
+                desc: sortDescending
+            )
+            self.allBooks.append(contentsOf: paged.results)
+            self.currentPage = nextPage
+            self.totalItems = paged.total
+        } catch {
+            // Silent — the current list is still valid.
+        }
+    }
+
+    func changeSort(to newSort: Sort, descending: Bool) async {
+        sort = newSort
+        sortDescending = descending
+        guard let libraryID = selectedLibraryID else { return }
+        do {
+            let paged = try await service.items(
+                libraryId: libraryID,
+                limit: pageSize,
+                page: 0,
+                sort: sort.apiKey,
+                desc: descending
+            )
+            allBooks = paged.results
+            totalItems = paged.total
+            currentPage = 0
+        } catch {
+            // keep previous list
+        }
+    }
+}

@@ -14,7 +14,7 @@ struct RootView: View {
                 case .signedOut:
                     LoginView()
                 case .signedIn:
-                    LibraryHomeView()
+                    RootTabView()
                 }
             }
         }
