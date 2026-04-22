@@ -27,7 +27,7 @@ struct BookCard: View {
                     .lineLimit(1)
 
                 if let progress {
-                    ProgressBar(progress: progress.progress)
+                    ProgressBar(progress: progress.effectiveProgress)
                         .padding(.top, 6)
                     Text(remainingLabel(for: progress, duration: item.duration))
                         .font(ABSFont.remaining)

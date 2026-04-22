@@ -19,7 +19,7 @@ struct RootTabView: View {
         TabView(selection: $tab) {
             Group {
                 if let store {
-                    HomeView(store: store, onSelect: startPlayback, onOpenNowPlaying: openNowPlaying)
+                    HomeView(store: store, onSelect: startPlayback, onResumeInline: resumeInline, onOpenNowPlaying: openNowPlaying)
                         .tabItem { Label("Home", systemImage: "square.stack") }
                         .tag(RootTab.home)
 
@@ -66,6 +66,18 @@ struct RootTabView: View {
     /// already has loaded. No-op if nothing is loaded.
     func openNowPlaying() {
         if let item = player.loadedItem { playingItem = item }
+    }
+
+    /// Loads the item and starts playback without presenting the full-screen
+    /// player — used by the Home hero's Resume button so the user stays on
+    /// Home and the hero flips to the active-player layout inline.
+    func resumeInline(_ item: LibraryItem) {
+        Task {
+            if player.loadedItem?.id != item.id {
+                await player.load(item: item)
+            }
+            player.play()
+        }
     }
 
     private func loadIfNeeded() async {

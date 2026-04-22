@@ -22,7 +22,7 @@ struct CollectionDetailView: View {
     private var aggregateProgress: Double {
         let items = books
         guard !items.isEmpty, let progress = store?.progressByItem else { return 0 }
-        let sum = items.reduce(0.0) { acc, item in acc + (progress[item.id]?.progress ?? 0) }
+        let sum = items.reduce(0.0) { acc, item in acc + (progress[item.id]?.effectiveProgress ?? 0) }
         return sum / Double(items.count)
     }
 
@@ -133,7 +133,7 @@ struct CollectionDetailView: View {
                                 .lineLimit(1)
                         }
                         HStack(spacing: 8) {
-                            ProgressBar(progress: store?.progressByItem[item.id]?.progress ?? 0, height: 3)
+                            ProgressBar(progress: store?.progressByItem[item.id]?.effectiveProgress ?? 0, height: 3)
                             let remaining = remainingText(for: item)
                             Text(remaining)
                                 .font(.system(size: 11))

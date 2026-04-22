@@ -100,7 +100,7 @@ final class LibraryStore {
         } else {
             raw = allBooks
                 .compactMap { item -> (LibraryItem, Int64)? in
-                    guard let p = progressByItem[item.id], !p.isFinished, p.progress > 0 else { return nil }
+                    guard let p = progressByItem[item.id], !p.isFinished, p.effectiveProgress > 0 else { return nil }
                     return (item, p.lastUpdate ?? 0)
                 }
                 .sorted { $0.1 > $1.1 }

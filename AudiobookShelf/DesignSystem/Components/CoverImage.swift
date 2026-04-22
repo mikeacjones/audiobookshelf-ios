@@ -16,30 +16,45 @@ struct CoverImage: View {
     }
 
     var body: some View {
-        // Use a Color.clear sizer so the frame proposed by the caller is
-        // authoritative; the AsyncImage fills it via overlay and is clipped
-        // to the container. Without this, `.aspectRatio(.fill)` lets the
-        // image overflow the frame in one axis (you see covers bleeding
-        // into their neighbors in horizontal strips).
         Color.clear
             .overlay(
-                ZStack {
-                    TitleCover(title: title, fontSize: fallbackFontSize)
-                    if let url {
-                        AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                            default:
-                                Color.clear
-                            }
-                        }
-                    }
-                }
+                CachedCoverImage(url: url, fallbackTitle: title, fallbackFontSize: fallbackFontSize)
             )
             .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+    }
+}
+
+/// Cover image backed by CoverImageCache. Returns a cached image
+/// synchronously on the initial render pass so repeated appearances of the
+/// same cover (e.g. a book moving from hero → strip when you switch
+/// playback) don't flash the title-fallback while URLCache hits async.
+private struct CachedCoverImage: View {
+    let url: URL?
+    let fallbackTitle: String
+    let fallbackFontSize: CGFloat?
+
+    @State private var image: UIImage?
+
+    var body: some View {
+        ZStack {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                TitleCover(title: fallbackTitle, fontSize: fallbackFontSize)
+            }
+        }
+        .task(id: url) {
+            guard let url else { image = nil; return }
+            // Synchronous cache hit — no loading flash.
+            if let hit = CoverImageCache.shared.cached(url) {
+                if image !== hit { image = hit }
+                return
+            }
+            let loaded = await CoverImageCache.shared.load(url)
+            if !Task.isCancelled { image = loaded }
+        }
     }
 }
 

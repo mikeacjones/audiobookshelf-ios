@@ -6,6 +6,7 @@ import SwiftUI
 struct HomeView: View {
     let store: LibraryStore
     let onSelect: (LibraryItem) -> Void
+    let onResumeInline: (LibraryItem) -> Void
     let onOpenNowPlaying: () -> Void
 
     @Environment(ThemeManager.self) private var themeManager
@@ -283,7 +284,7 @@ struct HomeView: View {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         if let progress {
-                            ProgressBar(progress: progress.progress, height: 3)
+                            ProgressBar(progress: progress.effectiveProgress, height: 3)
                             Text(DurationFormatter.shortRemaining(seconds: max(0, item.duration - progress.currentTime)))
                                 .font(.system(size: 11))
                                 .foregroundStyle(theme.textTertiary)
@@ -300,7 +301,7 @@ struct HomeView: View {
             .buttonStyle(.plain)
 
             Button {
-                onSelect(item)
+                onResumeInline(item)
             } label: {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
@@ -387,8 +388,8 @@ struct HomeView: View {
                 CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 12)
                     .frame(width: ABSSpacing.posterCardWidth, height: ABSSpacing.posterCardHeight)
                     .shadow(color: .black.opacity(0.4), radius: 8, x: 0, y: 4)
-                if let p = store.progressByItem[item.id], p.progress > 0, !p.isFinished {
-                    ProgressBar(progress: p.progress, height: 2)
+                if let p = store.progressByItem[item.id], p.effectiveProgress > 0, !p.isFinished {
+                    ProgressBar(progress: p.effectiveProgress, height: 2)
                         .frame(width: ABSSpacing.posterCardWidth)
                         .padding(.bottom, 4)
                 }
