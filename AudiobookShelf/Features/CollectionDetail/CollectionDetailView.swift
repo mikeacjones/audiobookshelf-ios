@@ -3,7 +3,6 @@ import SwiftUI
 struct CollectionDetailView: View {
     let collection: AbsCollection
     let store: LibraryStore?
-    var onTap: (LibraryItem) -> Void = { _ in }
 
     @Environment(ThemeManager.self) private var themeManager
     private var theme: Theme { themeManager.current }
@@ -94,9 +93,7 @@ struct CollectionDetailView: View {
     private var booksList: some View {
         VStack(spacing: 0) {
             ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
-                Button {
-                    onTap(item)
-                } label: {
+                NavigationLink(value: item) {
                     row(for: item, index: index)
                 }
                 .buttonStyle(.plain)
