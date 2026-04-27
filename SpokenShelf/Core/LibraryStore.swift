@@ -35,6 +35,7 @@ final class LibraryStore {
     private let service: LibraryService
     private let token: String?
     private let downloadStore: DownloadStore?
+    private let progressStore: PlaybackProgressStore?
     private let pageSize = 60
 
     var state: LoadState = .idle
@@ -64,10 +65,16 @@ final class LibraryStore {
 
     var hasMoreItems: Bool { allBooks.count < totalItems }
 
-    init(service: LibraryService, token: String?, downloadStore: DownloadStore? = nil) {
+    init(
+        service: LibraryService,
+        token: String?,
+        downloadStore: DownloadStore? = nil,
+        progressStore: PlaybackProgressStore? = nil
+    ) {
         self.service = service
         self.token = token
         self.downloadStore = downloadStore
+        self.progressStore = progressStore
     }
 
     var selectedLibrary: Library? {
@@ -142,7 +149,7 @@ final class LibraryStore {
             let (meResp, libraries) = try await (me, libs)
 
             self.libraries = libraries
-            self.progressByItem = meResp.progressByItem
+            self.progressByItem = mergedProgress(with: meResp.progressByItem)
 
             guard let primary = libraries.first else {
                 self.state = .loaded
@@ -201,6 +208,7 @@ final class LibraryStore {
         self.allBooks = records.map(Self.offlineItem(from:))
         self.collections = []
         self.series = []
+        self.progressByItem = offlineProgress(for: records)
         self.totalItems = allBooks.count
         self.currentPage = 0
         self.locallyHiddenFromContinue.removeAll()
@@ -243,6 +251,28 @@ final class LibraryStore {
             ),
             numFiles: 1,
             size: record.totalBytes
+        )
+    }
+
+    private func mergedProgress(with serverProgress: [String: MediaProgress]) -> [String: MediaProgress] {
+        guard let progressStore else { return serverProgress }
+        var merged = serverProgress
+        for local in progressStore.records.values {
+            let serverUpdatedAt = serverProgress[local.itemId]?.lastUpdate ?? 0
+            if local.pendingSync || local.updatedAt > serverUpdatedAt {
+                merged[local.itemId] = local.mediaProgress
+            }
+        }
+        return merged
+    }
+
+    private func offlineProgress(for records: [DownloadRecord]) -> [String: MediaProgress] {
+        guard let progressStore else { return [:] }
+        let downloadedIDs = Set(records.map(\.id))
+        return Dictionary(
+            uniqueKeysWithValues: progressStore.records.values
+                .filter { downloadedIDs.contains($0.itemId) }
+                .map { ($0.itemId, $0.mediaProgress) }
         )
     }
 

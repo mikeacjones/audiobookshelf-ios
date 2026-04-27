@@ -106,4 +106,49 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertNil(store.record(for: "abc"))
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.localURL(for: record).path))
     }
+
+    func test_download_file_name_includes_item_id_to_avoid_title_collisions() {
+        let first = Self.makeItem(id: "abcdef123456", title: "Same/Title")
+        let second = Self.makeItem(id: "123456abcdef", title: "Same/Title")
+
+        XCTAssertEqual(DownloadButton.makeFileName(for: first, ext: "m4b"), "Same Title - abcdef12.m4b")
+        XCTAssertEqual(DownloadButton.makeFileName(for: second, ext: "m4b"), "Same Title - 123456ab.m4b")
+    }
+
+    private static func makeItem(id: String, title: String) -> SpokenShelf.LibraryItem {
+        SpokenShelf.LibraryItem(
+            id: id,
+            libraryId: "library",
+            mediaType: "book",
+            addedAt: 0,
+            updatedAt: nil,
+            media: SpokenShelf.Media(
+                id: id,
+                metadata: SpokenShelf.MediaMetadata(
+                    title: title,
+                    subtitle: nil,
+                    authorName: nil,
+                    narratorName: nil,
+                    seriesName: nil,
+                    genres: nil,
+                    publishedYear: nil,
+                    description: nil,
+                    isbn: nil,
+                    asin: nil,
+                    language: nil,
+                    explicit: nil,
+                    abridged: nil
+                ),
+                coverPath: nil,
+                tags: nil,
+                numTracks: nil,
+                numAudioFiles: nil,
+                numChapters: nil,
+                duration: nil,
+                size: nil
+            ),
+            numFiles: nil,
+            size: nil
+        )
+    }
 }

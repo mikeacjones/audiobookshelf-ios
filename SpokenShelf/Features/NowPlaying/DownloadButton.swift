@@ -86,9 +86,8 @@ struct DownloadButton: View {
         }
     }
 
-    /// Build a Files-app-friendly filename: `<Sanitized Title>.<ext>`, with
-    /// the item id appended only if the title would otherwise collide.
-    /// Restricts to characters the filesystem and user can comfortably see.
+    /// Build a Files-app-friendly filename and include a short item id so
+    /// same-title books cannot overwrite each other's downloaded audio.
     static func makeFileName(for item: LibraryItem, ext: String) -> String {
         let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|\0")
         let trimmedTitle = item.title
@@ -97,7 +96,8 @@ struct DownloadButton: View {
             .replacingOccurrences(of: "  ", with: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let base = trimmedTitle.isEmpty ? item.id : trimmedTitle
-        return "\(base).\(ext)"
+        let suffix = String(item.id.prefix(8))
+        return "\(base) - \(suffix).\(ext)"
     }
 }
 

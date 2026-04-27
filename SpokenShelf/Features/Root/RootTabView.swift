@@ -84,8 +84,14 @@ struct RootTabView: View {
     private func loadIfNeeded() async {
         if store == nil {
             let service = LibraryService(client: auth.client)
-            store = LibraryStore(service: service, token: auth.token, downloadStore: downloadStore)
+            store = LibraryStore(
+                service: service,
+                token: auth.token,
+                downloadStore: downloadStore,
+                progressStore: player.progressStore
+            )
         }
+        await player.syncPendingProgress()
         if case .idle = store?.state { await store?.load() }
 
         #if DEBUG

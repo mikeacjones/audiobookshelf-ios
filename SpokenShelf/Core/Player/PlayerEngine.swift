@@ -62,6 +62,7 @@ final class PlayerEngine {
     private let tokenProvider: () -> String?
     private let deviceID: String
     var downloadStore: DownloadStore?
+    var progressStore = PlaybackProgressStore()
     private(set) weak var nowPlaying: NowPlayingController?
 
     // MARK: - AVFoundation
@@ -182,18 +183,13 @@ final class PlayerEngine {
         chapters = []
         session = nil
         duration = item.duration
-        currentTime = 0
+        currentTime = progressStore.record(for: item.id)?.currentTime ?? 0
         coverURL = service().coverURL(itemId: item.id, token: tokenProvider())
         nowPlaying?.refreshMetadata()
         do {
             AudioSession.configureForPlayback()
-            if let local = downloadStore?.localURL(for: item.id) {
-                try configureLocalPlayer(url: local, startTime: nil)
-                state = .ready
-                nowPlaying?.refreshMetadata()
-                return
-            }
-
+            let hadPendingLocalProgress = progressStore.record(for: item.id)?.pendingSync == true
+            await syncPendingProgress()
             let svc = service()
             async let chaptersCall = svc.chapters(itemId: item.id)
             async let sessionCall = svc.startPlaybackSession(itemId: item.id, deviceId: deviceID)
@@ -201,19 +197,42 @@ final class PlayerEngine {
             self.session = sess
             self.chapters = chs.isEmpty ? (sess.chapters ?? []) : chs
             self.duration = sess.duration > 0 ? sess.duration : item.duration
-            self.currentTime = sess.currentTime ?? 0
+            self.currentTime = startTime(
+                serverTime: sess.currentTime,
+                local: progressStore.record(for: item.id),
+                preferLocal: hadPendingLocalProgress
+            )
             self.coverURL = svc.coverURL(itemId: item.id, token: tokenProvider())
 
-            try configurePlayer(session: sess, service: svc)
+            try configurePlayer(session: sess, service: svc, startTime: currentTime)
             state = .ready
             nowPlaying?.refreshMetadata()
         } catch {
+            if let local = downloadStore?.localURL(for: item.id) {
+                do {
+                    let startTime = progressStore.record(for: item.id)?.currentTime
+                    self.currentTime = startTime ?? 0
+                    try configureLocalPlayer(url: local, startTime: startTime)
+                    state = .ready
+                    nowPlaying?.refreshMetadata()
+                    return
+                } catch {
+                    state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
+                    lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                    return
+                }
+            }
             state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
     }
 
-    private func configurePlayer(session: PlaybackSession, service: LibraryService) throws {
+    private func startTime(serverTime: Double?, local: PlaybackProgressRecord?, preferLocal: Bool) -> Double {
+        guard let local else { return serverTime ?? 0 }
+        return (preferLocal || local.pendingSync) ? local.currentTime : (serverTime ?? local.currentTime)
+    }
+
+    private func configurePlayer(session: PlaybackSession, service: LibraryService, startTime: Double?) throws {
         guard let track = session.audioTracks.first else {
             throw PlayerError.noAudioTracks
         }
@@ -233,7 +252,7 @@ final class PlayerEngine {
             }
             asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
-        configurePlayer(asset: asset, startTime: session.currentTime)
+        configurePlayer(asset: asset, startTime: startTime)
     }
 
     private func configureLocalPlayer(url: URL, startTime: Double?) throws {
@@ -308,6 +327,7 @@ final class PlayerEngine {
         player.rate = rate
         state = .playing
         startProgressSync()
+        Task { await syncPendingProgress() }
         nowPlaying?.refreshMetadata()
     }
 
@@ -368,18 +388,53 @@ final class PlayerEngine {
 
     private func syncProgress(finished: Bool) async {
         guard let item = loadedItem, duration > 0 else { return }
-        let update = MediaProgressUpdate(
+        let record = progressStore.save(
+            itemId: item.id,
             duration: duration,
             currentTime: currentTime,
-            progress: min(max(currentTime / duration, 0), 1),
-            isFinished: finished
+            isFinished: finished,
+            pendingSync: true
         )
         do {
-            try await service().updateProgress(itemId: item.id, update: update)
+            try await service().updateProgress(itemId: item.id, update: record.update)
+            progressStore.markSynced(itemId: item.id)
         } catch {
             #if DEBUG
             print("[PlayerEngine] progress sync failed: \(error)")
             #endif
+        }
+    }
+
+    func syncPendingProgress() async {
+        let pending = progressStore.pendingRecords
+        guard !pending.isEmpty else { return }
+
+        let serverProgress: [String: MediaProgress]
+        do {
+            serverProgress = (try await service().me()).progressByItem
+        } catch {
+            #if DEBUG
+            print("[PlayerEngine] pending progress lookup failed: \(error)")
+            #endif
+            return
+        }
+
+        for record in pending {
+            if let server = serverProgress[record.itemId],
+               let serverUpdatedAt = server.lastUpdate,
+               serverUpdatedAt > record.updatedAt {
+                progressStore.save(serverProgress: server)
+                continue
+            }
+            do {
+                try await service().updateProgress(itemId: record.itemId, update: record.update)
+                progressStore.markSynced(itemId: record.itemId)
+            } catch {
+                #if DEBUG
+                print("[PlayerEngine] pending progress sync failed: \(error)")
+                #endif
+                return
+            }
         }
     }
 
