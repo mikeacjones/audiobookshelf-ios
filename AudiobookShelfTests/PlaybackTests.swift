@@ -108,19 +108,14 @@ final class PlayerEngineSyncMathTests: XCTestCase {
     }
 
     func test_current_chapter_identifies_position() {
-        let engine = PlayerEngine(
-            service: { LibraryService(client: APIClient.default(config: ServerConfig(url: "x", username: "y"), token: nil)) },
-            tokenProvider: { nil },
-            deviceID: "test"
-        )
         let chapters = [
             BookChapter(id: 0, start: 0, end: 100, title: "A"),
             BookChapter(id: 1, start: 100, end: 200, title: "B"),
             BookChapter(id: 2, start: 200, end: 300, title: "C"),
         ]
-        // Inject via mirror — reflection. Since the prop is private(set), tests
-        // can't assign directly; instead we use a lightweight indirection: seek
-        // requires duration > 0, so skip this assertion if not set.
-        XCTAssertTrue(chapters.count == 3)
+        XCTAssertEqual(PlayerEngine.chapter(at: 0, in: chapters), chapters[0])
+        XCTAssertEqual(PlayerEngine.chapter(at: 150, in: chapters), chapters[1])
+        XCTAssertEqual(PlayerEngine.chapter(at: 300, in: chapters), chapters[2])
+        XCTAssertNil(PlayerEngine.chapter(at: 10, in: []))
     }
 }

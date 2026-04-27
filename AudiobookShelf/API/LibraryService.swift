@@ -45,11 +45,15 @@ struct LibraryService {
         try await client.get("/api/items/\(id)", query: expanded ? [URLQueryItem(name: "expanded", value: "1")] : [])
     }
 
-    func chapters(itemId: String) async throws -> [BookChapter] {
-        let resp: ExpandedItemResponse = try await client.get(
-            "/api/items/\(itemId)",
+    func expandedItem(id: String) async throws -> ExpandedItemResponse {
+        try await client.get(
+            "/api/items/\(id)",
             query: [URLQueryItem(name: "expanded", value: "1")]
         )
+    }
+
+    func chapters(itemId: String) async throws -> [BookChapter] {
+        let resp = try await expandedItem(id: itemId)
         return resp.media.chapters ?? []
     }
 
@@ -58,21 +62,21 @@ struct LibraryService {
     }
 
     func updateProgress(itemId: String, update: MediaProgressUpdate) async throws {
-        try await client.patch("/api/me/progress/\(itemId)", body: update) as EmptyResponse
+        _ = try await client.patch("/api/me/progress/\(itemId)", body: update) as EmptyResponse
     }
 
     /// Hides an entire series from the Continue Series shelf for the current
     /// user. Returns the updated user (we ignore the body).
     func removeSeriesFromContinueListening(seriesId: String) async throws {
-        try await client.get("/api/me/series/\(seriesId)/remove-from-continue-listening") as EmptyResponse
+        _ = try await client.get("/api/me/series/\(seriesId)/remove-from-continue-listening") as EmptyResponse
     }
 
     func closeSession(sessionId: String, body: SessionCloseBody) async throws {
-        try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
+        _ = try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
     }
 
     func syncSession(sessionId: String, body: SessionSyncBody) async throws {
-        try await client.post("/api/session/\(sessionId)/sync", body: body) as EmptyResponse
+        _ = try await client.post("/api/session/\(sessionId)/sync", body: body) as EmptyResponse
     }
 
     /// Builds the cover URL. Token is passed via query param because iOS

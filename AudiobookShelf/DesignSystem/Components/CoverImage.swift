@@ -52,6 +52,7 @@ private struct CachedCoverImage: View {
                 if image !== hit { image = hit }
                 return
             }
+            image = nil
             let loaded = await CoverImageCache.shared.load(url)
             if !Task.isCancelled { image = loaded }
         }

@@ -38,18 +38,22 @@ final class PlayerEngine {
     }
 
     var currentChapter: BookChapter? {
-        if let hit = chapters.first(where: { currentTime >= $0.start && currentTime < $0.end }) {
-            return hit
-        }
-        if let last = chapters.last, currentTime >= last.start {
-            return last
-        }
-        return nil
+        Self.chapter(at: currentTime, in: chapters)
     }
 
     var currentChapterIndex: Int? {
         guard let current = currentChapter else { return nil }
         return chapters.firstIndex(of: current)
+    }
+
+    static func chapter(at time: Double, in chapters: [BookChapter]) -> BookChapter? {
+        if let hit = chapters.first(where: { time >= $0.start && time < $0.end }) {
+            return hit
+        }
+        if let last = chapters.last, time >= last.start {
+            return last
+        }
+        return nil
     }
 
     // MARK: - Dependencies
@@ -66,6 +70,8 @@ final class PlayerEngine {
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
     private var interruptionObserver: NSObjectProtocol?
+    private var mediaServicesResetObserver: NSObjectProtocol?
+    private var becameActiveObserver: NSObjectProtocol?
     private var progressSyncTask: Task<Void, Never>?
 
     init(
@@ -77,6 +83,7 @@ final class PlayerEngine {
         self.tokenProvider = tokenProvider
         self.deviceID = deviceID
         observeInterruptions()
+        observePlaybackRecovery()
     }
 
     /// Keep our state in sync with AVAudioSession interruptions (phone
@@ -94,6 +101,36 @@ final class PlayerEngine {
                 self?.handleInterruption(note)
             }
         }
+    }
+
+    private func observePlaybackRecovery() {
+        mediaServicesResetObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recoverPlaybackPresentation(reactivateSession: true)
+            }
+        }
+
+        becameActiveObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.recoverPlaybackPresentation(reactivateSession: false)
+            }
+        }
+    }
+
+    private func recoverPlaybackPresentation(reactivateSession: Bool) {
+        guard loadedItem != nil else { return }
+        if reactivateSession || isPlaying {
+            AudioSession.configureForPlayback()
+        }
+        nowPlaying?.refreshMetadata()
     }
 
     private func handleInterruption(_ note: Notification) {
@@ -131,13 +168,23 @@ final class PlayerEngine {
     // MARK: - Loading
 
     func load(item: LibraryItem) async {
-        if loadedItem?.id == item.id, state != .idle, state != .failed("") {
-            return
+        if loadedItem?.id == item.id {
+            switch state {
+            case .idle, .failed:
+                break
+            default:
+                return
+            }
         }
         state = .loading
         loadedItem = item
         lastError = nil
         chapters = []
+        session = nil
+        duration = item.duration
+        currentTime = 0
+        coverURL = service().coverURL(itemId: item.id, token: tokenProvider())
+        nowPlaying?.refreshMetadata()
         do {
             AudioSession.configureForPlayback()
             let svc = service()
@@ -215,6 +262,8 @@ final class PlayerEngine {
                 guard let self else { return }
                 self.state = .paused
                 self.currentTime = self.duration
+                self.stopProgressSync()
+                self.nowPlaying?.refreshElapsed()
                 await self.syncProgress(finished: true)
             }
         }
@@ -237,10 +286,11 @@ final class PlayerEngine {
 
     func play() {
         guard let player else { return }
+        AudioSession.configureForPlayback()
         player.rate = rate
         state = .playing
         startProgressSync()
-        nowPlaying?.refreshElapsed()
+        nowPlaying?.refreshMetadata()
     }
 
     func pause() {
@@ -277,6 +327,7 @@ final class PlayerEngine {
     func setRate(_ newRate: Float) {
         rate = newRate
         if isPlaying { player?.rate = newRate }
+        nowPlaying?.refreshElapsed()
     }
 
     // MARK: - Progress sync
@@ -346,6 +397,7 @@ final class PlayerEngine {
         stopProgressSync()
         cancelSleepTimer()
         cleanUpPlayer()
+        nowPlaying?.clear()
         AudioSession.deactivate()
         state = .idle
         loadedItem = nil

@@ -44,16 +44,7 @@ struct BookDetailView: View {
         .task {
             do {
                 let service = LibraryService(client: auth.client)
-                expanded = try await service.item(id: item.id, expanded: true) as? ExpandedItemResponse
-                if expanded == nil {
-                    // `service.item` returns LibraryItem; fetch the expanded
-                    // envelope directly for chapters.
-                    let resp: ExpandedItemResponse = try await auth.client.get(
-                        "/api/items/\(item.id)",
-                        query: [URLQueryItem(name: "expanded", value: "1")]
-                    )
-                    expanded = resp
-                }
+                expanded = try await service.expandedItem(id: item.id)
             } catch {
                 loadError = error.localizedDescription
             }

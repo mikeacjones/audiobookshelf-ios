@@ -523,6 +523,7 @@ private struct HomeCustomizeSheet: View {
     }
 }
 
+@MainActor
 private extension HomeCustomizeSheet.Row {
     func view(theme: Theme, homePrefs: HomePreferences) -> some View {
         HStack(alignment: .center, spacing: 12) {

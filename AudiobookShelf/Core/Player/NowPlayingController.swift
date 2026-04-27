@@ -9,6 +9,7 @@ import UIKit
 final class NowPlayingController {
     private weak var player: PlayerEngine?
     private var coverImage: UIImage?
+    private var coverImageURL: URL?
     private var coverLoadTask: Task<Void, Never>?
 
     var allowScrubbing: Bool = true {
@@ -68,6 +69,9 @@ final class NowPlayingController {
 
     private func updateCommandAvailability() {
         let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
+        center.pauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.isEnabled = true
         center.skipForwardCommand.isEnabled = allowSkip
         center.skipBackwardCommand.isEnabled = allowSkip
         center.changePlaybackPositionCommand.isEnabled = allowScrubbing
@@ -75,6 +79,18 @@ final class NowPlayingController {
 
     func refreshMetadata() {
         guard let player else { return }
+        let currentCoverURL = player.coverURL
+        if coverImageURL != currentCoverURL {
+            coverLoadTask?.cancel()
+            coverImage = nil
+            coverImageURL = currentCoverURL
+            if let currentCoverURL {
+                loadCoverImage(from: currentCoverURL)
+            }
+        } else if coverImage == nil, coverLoadTask == nil, let currentCoverURL {
+            loadCoverImage(from: currentCoverURL)
+        }
+
         var info: [String: Any] = [:]
         info[MPMediaItemPropertyTitle] = player.loadedItem?.title ?? player.session?.displayTitle ?? ""
         info[MPMediaItemPropertyArtist] = player.loadedItem?.authorName ?? player.session?.displayAuthor ?? ""
@@ -86,35 +102,50 @@ final class NowPlayingController {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-
-        if coverImage == nil, let url = player.coverURL {
-            loadCoverImage(from: url)
-        }
+        MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
     }
 
     func refreshElapsed() {
         guard let player else { return }
+        guard MPNowPlayingInfoCenter.default().nowPlayingInfo != nil else {
+            refreshMetadata()
+            return
+        }
         var info = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+        if info[MPMediaItemPropertyTitle] == nil || info[MPMediaItemPropertyPlaybackDuration] == nil {
+            refreshMetadata()
+            return
+        }
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.isPlaying ? Double(player.rate) : 0.0
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
     }
 
     private func loadCoverImage(from url: URL) {
         coverLoadTask?.cancel()
         coverLoadTask = Task { [weak self] in
-            guard let data = try? Data(contentsOf: url),
-                  let image = UIImage(data: data) else { return }
+            let image: UIImage?
+            if let (data, _) = try? await URLSession.shared.data(from: url), !Task.isCancelled {
+                image = UIImage(data: data)
+            } else {
+                image = nil
+            }
             await MainActor.run {
-                self?.coverImage = image
-                self?.refreshMetadata()
+                guard let self, self.coverImageURL == url else { return }
+                self.coverLoadTask = nil
+                guard let image else { return }
+                self.coverImage = image
+                self.refreshMetadata()
             }
         }
     }
 
     func clear() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        MPNowPlayingInfoCenter.default().playbackState = .stopped
         coverImage = nil
+        coverImageURL = nil
         coverLoadTask?.cancel()
     }
 }
