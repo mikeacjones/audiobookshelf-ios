@@ -41,10 +41,19 @@ final class AuthStore {
         do {
             let user: AuthUser = try await client.get("/api/me")
             state = .signedIn(user: user)
+        } catch APIError.http(let status, _) where status == 401 || status == 403 {
+            state = .signedOut
+        } catch APIError.transport {
+            state = .signedIn(user: offlineUser)
         } catch {
-            // Token invalid or network — land on login but keep the server/username pre-filled.
+            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             state = .signedOut
         }
+    }
+
+    private var offlineUser: AuthUser {
+        let username = serverStore.config.username.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AuthUser(id: "offline", username: username.isEmpty ? "Offline" : username, type: nil)
     }
 
     @MainActor

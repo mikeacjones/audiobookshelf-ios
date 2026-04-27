@@ -34,6 +34,7 @@ final class LibraryStore {
 
     private let service: LibraryService
     private let token: String?
+    private let downloadStore: DownloadStore?
     private let pageSize = 60
 
     var state: LoadState = .idle
@@ -63,9 +64,10 @@ final class LibraryStore {
 
     var hasMoreItems: Bool { allBooks.count < totalItems }
 
-    init(service: LibraryService, token: String?) {
+    init(service: LibraryService, token: String?, downloadStore: DownloadStore? = nil) {
         self.service = service
         self.token = token
+        self.downloadStore = downloadStore
     }
 
     var selectedLibrary: Library? {
@@ -173,8 +175,75 @@ final class LibraryStore {
             self.locallyHiddenFromContinue.removeAll()
             self.locallyHiddenSeries.removeAll()
         } catch {
+            if loadOfflineDownloads() { return }
             self.state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
         }
+    }
+
+    @discardableResult
+    private func loadOfflineDownloads() -> Bool {
+        guard let downloadStore else { return false }
+        let records = downloadStore.completed.filter { downloadStore.localURL(for: $0.id) != nil }
+        guard !records.isEmpty else { return false }
+
+        let library = Library(
+            id: "offline-downloads",
+            name: "Downloaded Books",
+            mediaType: "book",
+            icon: "books",
+            displayOrder: 0,
+            settings: nil,
+            createdAt: nil
+        )
+        self.libraries = [library]
+        self.selectedLibraryID = library.id
+        self.shelves = []
+        self.allBooks = records.map(Self.offlineItem(from:))
+        self.collections = []
+        self.series = []
+        self.totalItems = allBooks.count
+        self.currentPage = 0
+        self.locallyHiddenFromContinue.removeAll()
+        self.locallyHiddenSeries.removeAll()
+        self.state = .loaded
+        return true
+    }
+
+    private static func offlineItem(from record: DownloadRecord) -> LibraryItem {
+        LibraryItem(
+            id: record.id,
+            libraryId: "offline-downloads",
+            mediaType: "book",
+            addedAt: Int64(record.startedAt.timeIntervalSince1970 * 1000),
+            updatedAt: record.completedAt.map { Int64($0.timeIntervalSince1970 * 1000) },
+            media: Media(
+                id: record.id,
+                metadata: MediaMetadata(
+                    title: record.title,
+                    subtitle: nil,
+                    authorName: record.author,
+                    narratorName: nil,
+                    seriesName: nil,
+                    genres: nil,
+                    publishedYear: nil,
+                    description: "Downloaded for offline playback.",
+                    isbn: nil,
+                    asin: nil,
+                    language: nil,
+                    explicit: nil,
+                    abridged: nil
+                ),
+                coverPath: nil,
+                tags: nil,
+                numTracks: 1,
+                numAudioFiles: 1,
+                numChapters: nil,
+                duration: record.duration,
+                size: record.totalBytes
+            ),
+            numFiles: 1,
+            size: record.totalBytes
+        )
     }
 
     /// Pull-to-refresh flow: re-fetch in the background and merge results

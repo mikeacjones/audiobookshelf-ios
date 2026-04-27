@@ -187,6 +187,13 @@ final class PlayerEngine {
         nowPlaying?.refreshMetadata()
         do {
             AudioSession.configureForPlayback()
+            if let local = downloadStore?.localURL(for: item.id) {
+                try configureLocalPlayer(url: local, startTime: nil)
+                state = .ready
+                nowPlaying?.refreshMetadata()
+                return
+            }
+
             let svc = service()
             async let chaptersCall = svc.chapters(itemId: item.id)
             async let sessionCall = svc.startPlaybackSession(itemId: item.id, deviceId: deviceID)
@@ -226,6 +233,17 @@ final class PlayerEngine {
             }
             asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
         }
+        configurePlayer(asset: asset, startTime: session.currentTime)
+    }
+
+    private func configureLocalPlayer(url: URL, startTime: Double?) throws {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            throw PlayerError.localFileMissing
+        }
+        configurePlayer(asset: AVURLAsset(url: url), startTime: startTime)
+    }
+
+    private func configurePlayer(asset: AVURLAsset, startTime: Double?) {
         let playerItem = AVPlayerItem(asset: asset)
         let newPlayer = AVPlayer(playerItem: playerItem)
         newPlayer.automaticallyWaitsToMinimizeStalling = true
@@ -233,7 +251,7 @@ final class PlayerEngine {
         cleanUpPlayer()
         self.player = newPlayer
 
-        if let start = session.currentTime, start > 0 {
+        if let start = startTime, start > 0 {
             newPlayer.seek(to: CMTime(seconds: start, preferredTimescale: 600))
         }
 
@@ -411,11 +429,13 @@ final class PlayerEngine {
 enum PlayerError: LocalizedError {
     case noAudioTracks
     case invalidTrackURL
+    case localFileMissing
 
     var errorDescription: String? {
         switch self {
         case .noAudioTracks: return "No audio tracks in playback session"
         case .invalidTrackURL: return "Audio track URL is invalid"
+        case .localFileMissing: return "Downloaded audio file is missing"
         }
     }
 }

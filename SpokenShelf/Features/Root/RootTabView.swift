@@ -8,6 +8,7 @@ struct RootTabView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(ThemeManager.self) private var themeManager
     @Environment(PlayerEngine.self) private var player
+    @Environment(DownloadStore.self) private var downloadStore
 
     @State private var tab: RootTab = .home
     @State private var store: LibraryStore?
@@ -83,7 +84,7 @@ struct RootTabView: View {
     private func loadIfNeeded() async {
         if store == nil {
             let service = LibraryService(client: auth.client)
-            store = LibraryStore(service: service, token: auth.token)
+            store = LibraryStore(service: service, token: auth.token, downloadStore: downloadStore)
         }
         if case .idle = store?.state { await store?.load() }
 
