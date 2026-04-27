@@ -1,10 +1,10 @@
-# AudiobookShelf iOS
+# SpokenShelf
 
-A native SwiftUI client for [AudiobookShelf](https://www.audiobookshelf.org/) — the self-hosted audiobook/podcast server.
+SpokenShelf is a native SwiftUI client for [AudiobookShelf](https://www.audiobookshelf.org/) — the self-hosted audiobook/podcast server.
 
 ## Status
 
-Early development. Built from the design handoff in [`design_handoff_audiobookshelf_ios/`](./design_handoff_audiobookshelf_ios/) against the AudiobookShelf OpenAPI spec.
+Early development. Built from the design handoff in [`design_handoff_spokenshelf_ios/`](./design_handoff_spokenshelf_ios/) against the AudiobookShelf OpenAPI spec.
 
 ## Requirements
 
@@ -19,7 +19,7 @@ The Xcode project is generated from `project.yml` via [XcodeGen](https://github.
 ```sh
 brew install xcodegen        # one time
 xcodegen generate            # regenerate .xcodeproj from project.yml
-open AudiobookShelf.xcodeproj
+open SpokenShelf.xcodeproj
 ```
 
 Then run on the iPhone simulator (tested on iPhone 17 Pro, iOS 26.4).
@@ -30,36 +30,36 @@ Server URL, username, and password are configured in-app at first launch. Passwo
 
 ```sh
 # Unit tests
-xcodebuild -project AudiobookShelf.xcodeproj \
-  -scheme AudiobookShelf \
+xcodebuild -project SpokenShelf.xcodeproj \
+  -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   test
 
 # UI smoke tests (login -> browse -> play -> settings -> theme switch)
 # Write live-server credentials first (gitignored):
-cat > /tmp/abs-uitest.env <<EOF
-ABS_UITEST_URL=audiobooks.example.com
-ABS_UITEST_USER=you
-ABS_UITEST_PASS=secret
+cat > /tmp/spokenshelf-uitest.env <<EOF
+SPOKENSHELF_UITEST_URL=audiobooks.example.com
+SPOKENSHELF_UITEST_USER=you
+SPOKENSHELF_UITEST_PASS=secret
 EOF
-xcodebuild -project AudiobookShelf.xcodeproj \
-  -scheme AudiobookShelfUITests \
+xcodebuild -project SpokenShelf.xcodeproj \
+  -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
   test
 ```
 
-UI tests self-skip when `/tmp/abs-uitest.env` isn't present or doesn't contain all three keys.
+UI tests self-skip when `/tmp/spokenshelf-uitest.env` isn't present or doesn't contain all three keys.
 
 ## Project layout
 
-- `AudiobookShelf/` — app source
+- `SpokenShelf/` — app source
   - `API/` — networking layer and Codable models
   - `Features/` — one folder per screen/feature
   - `Core/` — shared models, player engine, persistence, keychain
   - `DesignSystem/` — theme tokens, typography, reusable components
-- `AudiobookShelfTests/` — unit tests
-- `AudiobookShelfUITests/` — UI smoke tests
-- `design_handoff_audiobookshelf_ios/` — design reference (do not ship)
+- `SpokenShelfTests/` — unit tests
+- `SpokenShelfUITests/` — UI smoke tests
+- `design_handoff_spokenshelf_ios/` — design reference (do not ship)
 
 ## Contribution flow
 

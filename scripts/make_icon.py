@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Render the Earmark app icon at 1024x1024.
+"""Render the SpokenShelf app icon at 1024x1024.
 
 Full-bleed: the icon IS the cream page. The top-right corner is
-"earmarked" — folded down to reveal an orange triangular flap (the
-back of the page) — and an orange audio waveform runs across the
+"folded" down to reveal an orange triangular flap (the
+back of the page), and an orange audio waveform runs across the
 middle. iOS applies its own rounded-corner mask, so we render a flat
 square and let the OS handle the home-screen shape.
 """
@@ -11,7 +11,7 @@ from PIL import Image, ImageDraw, ImageFilter
 from pathlib import Path
 
 SIZE = 1024
-OUT = Path(__file__).resolve().parent.parent / "AudiobookShelf/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+OUT = Path(__file__).resolve().parent.parent / "SpokenShelf/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
 
 # Palette
 PAGE_TOP = (250, 242, 228)   # warm cream (top edge)
