@@ -226,6 +226,34 @@ final class OfflineLibraryStoreTests: XCTestCase {
         XCTAssertEqual(downloads.chapters(for: "book-1").first?.title, "Cached Chapter")
     }
 
+    func test_offlineFallbackWithoutCachedMetadataDoesNotShowPlaceholderDescription() async throws {
+        let downloads = DownloadStore(directory: tempDir)
+        let record = DownloadRecord(
+            id: "legacy-book",
+            title: "Legacy Download",
+            author: "Author",
+            duration: 100,
+            fileName: "legacy-book.m4b",
+            remoteURL: "https://offline.example.com/audio/legacy-book",
+            totalBytes: 42,
+            downloadedBytes: 42,
+            status: .completed,
+            lastError: nil,
+            startedAt: Date(timeIntervalSince1970: 1),
+            completedAt: Date(timeIntervalSince1970: 2)
+        )
+        downloads.upsert(record)
+        try Data("audio".utf8).write(to: downloads.localURL(for: record))
+        let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "mjones"), token: "token"))
+        let store = LibraryStore(service: service, token: "token", downloadStore: downloads)
+
+        await store.load()
+
+        XCTAssertEqual(store.state, .loaded)
+        XCTAssertTrue(store.isOfflineMode)
+        XCTAssertNil(store.allBooks.first?.description)
+    }
+
     func test_onlineLoadCachesServerProgressForLaterOfflineResume() async throws {
         OfflineURLProtocol.handler = { request in
             switch request.url?.path {

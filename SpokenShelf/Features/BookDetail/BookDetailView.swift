@@ -14,11 +14,15 @@ struct BookDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var expanded: ExpandedItemResponse?
+    @State private var detailedItem: LibraryItem?
     @State private var loadError: String?
     @State private var descriptionExpanded: Bool = false
 
     private var theme: Theme { themeManager.current }
 
+    private var displayItem: LibraryItem {
+        detailedItem ?? downloads.cachedItem(for: item.id) ?? item
+    }
     private var chapters: [BookChapter] { expanded?.media.chapters ?? downloads.chapters(for: item.id) }
     private var progress: MediaProgress? { store.progressByItem[item.id] }
 
@@ -27,7 +31,7 @@ struct BookDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 hero
                 actionsRow
-                if let description = item.description, !description.isEmpty {
+                if let description = displayItem.description, !description.isEmpty {
                     descriptionBlock(description)
                 }
                 if !chapters.isEmpty {
@@ -45,9 +49,13 @@ struct BookDetailView: View {
         .task {
             do {
                 let service = LibraryService(client: auth.client)
-                expanded = try await service.expandedItem(id: item.id)
-                if let chapters = expanded?.media.chapters {
-                    downloads.cacheMetadata(for: item, chapters: chapters)
+                async let expandedTask = service.expandedItem(id: item.id)
+                async let fullItemTask = service.item(id: item.id, expanded: true)
+                let (expandedItem, fullItem) = try await (expandedTask, fullItemTask)
+                expanded = expandedItem
+                detailedItem = fullItem
+                if let chapters = expandedItem.media.chapters {
+                    downloads.cacheMetadata(for: fullItem, chapters: chapters)
                 }
             } catch {
                 loadError = error.localizedDescription
@@ -57,20 +65,20 @@ struct BookDetailView: View {
 
     private var hero: some View {
         HStack(alignment: .top, spacing: 16) {
-            CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
+            CoverImage(url: store.coverURL(for: displayItem), title: displayItem.title, cornerRadius: ABSSpacing.coverRadiusMedium, fallbackFontSize: 14)
                 .frame(width: ABSSpacing.posterLargeWidth, height: ABSSpacing.posterLargeHeight)
                 .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 10)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text(item.title)
+                Text(displayItem.title)
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(theme.text)
                     .lineLimit(4)
-                Text(item.authorName)
+                Text(displayItem.authorName)
                     .font(ABSFont.nowMetaPrimary)
                     .foregroundStyle(theme.textSecondary)
                     .lineLimit(2)
-                if let narrator = item.narratorName {
+                if let narrator = displayItem.narratorName {
                     Text("Narrated by \(narrator)")
                         .font(ABSFont.listMeta)
                         .foregroundStyle(theme.textTertiary)
@@ -80,13 +88,13 @@ struct BookDetailView: View {
                 Spacer(minLength: 0)
 
                 HStack(spacing: 12) {
-                    if item.duration > 0 {
-                        Label(DurationFormatter.compact(seconds: item.duration), systemImage: "clock")
+                    if displayItem.duration > 0 {
+                        Label(DurationFormatter.compact(seconds: displayItem.duration), systemImage: "clock")
                             .font(ABSFont.listMeta)
                             .foregroundStyle(theme.textSecondary)
                     }
-                    if item.numChapters > 0 {
-                        Label("\(item.numChapters)", systemImage: "list.bullet")
+                    if displayItem.numChapters > 0 {
+                        Label("\(displayItem.numChapters)", systemImage: "list.bullet")
                             .font(ABSFont.listMeta)
                             .foregroundStyle(theme.textSecondary)
                     }
@@ -108,7 +116,7 @@ struct BookDetailView: View {
     private var actionsRow: some View {
         HStack(spacing: 12) {
             Button {
-                onPlay(item)
+                onPlay(displayItem)
             } label: {
                 Label(playLabel, systemImage: "play.fill")
                     .font(ABSFont.button)
@@ -118,7 +126,7 @@ struct BookDetailView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }
             finishedToggle
-            DownloadButton(item: item)
+            DownloadButton(item: displayItem)
                 .frame(width: 48, height: 48)
                 .background(theme.pill)
                 .clipShape(RoundedRectangle(cornerRadius: 14))

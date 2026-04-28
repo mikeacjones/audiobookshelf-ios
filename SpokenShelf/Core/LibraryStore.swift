@@ -185,6 +185,7 @@ final class LibraryStore {
             // optimistic hides we were carrying.
             self.locallyHiddenFromContinue.removeAll()
             self.locallyHiddenSeries.removeAll()
+            await backfillDownloadedMetadataIfNeeded()
         } catch {
             if loadOfflineDownloads() { return }
             self.state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
@@ -242,7 +243,7 @@ final class LibraryStore {
                     seriesName: nil,
                     genres: nil,
                     publishedYear: nil,
-                    description: "Downloaded for offline playback.",
+                    description: nil,
                     isbn: nil,
                     asin: nil,
                     language: nil,
@@ -321,6 +322,7 @@ final class LibraryStore {
             self.isOfflineMode = false
             self.locallyHiddenFromContinue.removeAll()
             self.locallyHiddenSeries.removeAll()
+            await backfillDownloadedMetadataIfNeeded()
         } catch {
             if loadOfflineDownloads() { return }
             #if DEBUG
@@ -454,6 +456,30 @@ final class LibraryStore {
                 return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
             }
             return sortDescending ? comparison == .orderedDescending : comparison == .orderedAscending
+        }
+    }
+
+    private func backfillDownloadedMetadataIfNeeded() async {
+        guard let downloadStore, !isOfflineMode else { return }
+        let records = downloadStore.completed.filter { record in
+            guard downloadStore.localURL(for: record.id) != nil else { return false }
+            guard let cached = record.cachedItem else { return true }
+            return cached.description?.isEmpty != false || cached.coverAvailable == false || (record.chapters?.isEmpty ?? true)
+        }
+        for record in records.prefix(20) {
+            do {
+                async let itemTask = service.item(id: record.id, expanded: true)
+                async let chaptersTask = service.chapters(itemId: record.id)
+                let (item, chapters) = try await (itemTask, chaptersTask)
+                downloadStore.cacheMetadata(for: item, chapters: chapters)
+                if let coverURL = coverURL(for: item) {
+                    _ = await CoverImageCache.shared.load(coverURL)
+                }
+            } catch {
+                #if DEBUG
+                print("[LibraryStore] downloaded metadata backfill failed for \(record.id): \(error)")
+                #endif
+            }
         }
     }
 }
