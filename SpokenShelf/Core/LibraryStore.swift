@@ -46,6 +46,7 @@ final class LibraryStore {
     var collections: [AbsCollection] = []
     var series: [AbsSeries] = []
     var progressByItem: [String: MediaProgress] = [:]
+    private(set) var isOfflineMode = false
 
     /// Items the user has explicitly removed from the Continue Listening
     /// shelf since the last load. Reconciled on refresh.
@@ -148,8 +149,10 @@ final class LibraryStore {
             async let libs = service.libraries()
             let (meResp, libraries) = try await (me, libs)
 
+            progressStore?.merge(serverProgress: meResp.progressByItem)
             self.libraries = libraries
             self.progressByItem = mergedProgress(with: meResp.progressByItem)
+            self.isOfflineMode = false
 
             guard let primary = libraries.first else {
                 self.state = .loaded
@@ -211,6 +214,7 @@ final class LibraryStore {
         self.progressByItem = offlineProgress(for: records)
         self.totalItems = allBooks.count
         self.currentPage = 0
+        self.isOfflineMode = true
         self.locallyHiddenFromContinue.removeAll()
         self.locallyHiddenSeries.removeAll()
         self.state = .loaded
@@ -299,7 +303,8 @@ final class LibraryStore {
             async let seriesTask = service.series(libraryId: libraryID)
             let (meResp, shelves, paged, collections, series) = try await (me, shelvesTask, itemsTask, collectionsTask, seriesTask)
 
-            self.progressByItem = meResp.progressByItem
+            progressStore?.merge(serverProgress: meResp.progressByItem)
+            self.progressByItem = mergedProgress(with: meResp.progressByItem)
             self.shelves = shelves
             self.allBooks = paged.results
             self.totalItems = paged.total
@@ -308,11 +313,11 @@ final class LibraryStore {
             self.series = series.sorted { lhs, rhs in
                 (lhs.nameIgnorePrefix ?? lhs.name).localizedCaseInsensitiveCompare(rhs.nameIgnorePrefix ?? rhs.name) == .orderedAscending
             }
+            self.isOfflineMode = false
             self.locallyHiddenFromContinue.removeAll()
             self.locallyHiddenSeries.removeAll()
         } catch {
-            // Leave existing data in place on failure — refresh is
-            // best-effort; next interaction will retry.
+            if loadOfflineDownloads() { return }
             #if DEBUG
             print("[LibraryStore] refresh failed: \(error)")
             #endif
@@ -345,6 +350,7 @@ final class LibraryStore {
     }
 
     func loadMoreItems() async {
+        guard !isOfflineMode else { return }
         guard !isLoadingMore, hasMoreItems, let libraryID = selectedLibraryID else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
@@ -403,6 +409,10 @@ final class LibraryStore {
     func changeSort(to newSort: Sort, descending: Bool) async {
         sort = newSort
         sortDescending = descending
+        if isOfflineMode {
+            sortOfflineBooks()
+            return
+        }
         guard let libraryID = selectedLibraryID else { return }
         do {
             let paged = try await service.items(
@@ -417,6 +427,28 @@ final class LibraryStore {
             currentPage = 0
         } catch {
             // keep previous list
+        }
+    }
+
+    private func sortOfflineBooks() {
+        allBooks.sort { lhs, rhs in
+            let comparison: ComparisonResult
+            switch sort {
+            case .title:
+                comparison = lhs.title.localizedCaseInsensitiveCompare(rhs.title)
+            case .addedAt:
+                comparison = lhs.addedAt == rhs.addedAt ? .orderedSame : (lhs.addedAt < rhs.addedAt ? .orderedAscending : .orderedDescending)
+            case .author:
+                comparison = lhs.authorName.localizedCaseInsensitiveCompare(rhs.authorName)
+            case .updatedAt:
+                let lhsDate = lhs.updatedAt ?? lhs.addedAt
+                let rhsDate = rhs.updatedAt ?? rhs.addedAt
+                comparison = lhsDate == rhsDate ? .orderedSame : (lhsDate < rhsDate ? .orderedAscending : .orderedDescending)
+            }
+            if comparison == .orderedSame {
+                return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+            }
+            return sortDescending ? comparison == .orderedDescending : comparison == .orderedAscending
         }
     }
 }

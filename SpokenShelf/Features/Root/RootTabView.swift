@@ -9,6 +9,7 @@ struct RootTabView: View {
     @Environment(ThemeManager.self) private var themeManager
     @Environment(PlayerEngine.self) private var player
     @Environment(DownloadStore.self) private var downloadStore
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var tab: RootTab = .home
     @State private var store: LibraryStore?
@@ -53,6 +54,13 @@ struct RootTabView: View {
         .onChange(of: auth.state) { _, newValue in
             if case .signedIn = newValue {
                 Task { await loadIfNeeded() }
+            }
+        }
+        .onChange(of: scenePhase) { _, newValue in
+            guard newValue == .active, let store else { return }
+            Task {
+                await player.syncPendingProgress()
+                await store.refresh()
             }
         }
     }

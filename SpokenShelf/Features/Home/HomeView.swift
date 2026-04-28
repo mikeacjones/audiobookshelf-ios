@@ -44,7 +44,8 @@ struct HomeView: View {
     /// Non-hero shelves in server order, filtered by user preferences and
     /// the "continue listening" shelf (already the hero + strip).
     private var orderedShelves: [PersonalizedShelf] {
-        store.shelves.filter { shelf in
+        guard !store.isOfflineMode else { return [] }
+        return store.shelves.filter { shelf in
             guard !HomePreferences.heroShelfIDs.contains(shelf.id) else { return false }
             guard homePrefs.isVisible(shelf.id) else { return false }
             if shelf.isBookShelf { return !(shelf.bookEntities?.isEmpty ?? true) }
@@ -130,32 +131,41 @@ struct HomeView: View {
     private var greeting: some View {
         HStack(alignment: .top) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(Self.timeOfDayGreeting().uppercased())
+                Text(store.isOfflineMode ? "OFFLINE MODE" : Self.timeOfDayGreeting().uppercased())
                     .font(ABSFont.sectionLabel)
                     .foregroundStyle(theme.accent)
                 Text(greetingTitle)
                     .font(.system(size: 32, weight: .bold, design: .rounded))
                     .foregroundStyle(theme.text)
+                if store.isOfflineMode {
+                    Text("Showing downloaded audiobooks only.")
+                        .font(ABSFont.listMeta)
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.top, 4)
+                }
             }
             Spacer()
-            Button {
-                showingCustomize = true
-            } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(10)
-                    .background(theme.pill)
-                    .clipShape(Circle())
+            if !store.isOfflineMode {
+                Button {
+                    showingCustomize = true
+                } label: {
+                    Image(systemName: "slider.horizontal.3")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(10)
+                        .background(theme.pill)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Customize Home")
+                .accessibilityIdentifier("home-customize")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Customize Home")
-            .accessibilityIdentifier("home-customize")
         }
     }
 
     private var greetingTitle: String {
-        player.loadedItem != nil ? "Now Playing" : "What's next?"
+        if store.isOfflineMode { return "Downloaded Books" }
+        return player.loadedItem != nil ? "Now Playing" : "What's next?"
     }
 
     // MARK: - Hero

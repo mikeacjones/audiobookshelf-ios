@@ -67,8 +67,10 @@ struct LibraryView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
-                modeSwitcher
-                switch mode {
+                if !store.isOfflineMode {
+                    modeSwitcher
+                }
+                switch effectiveMode {
                 case .books: booksSection
                 case .series: seriesSection
                 case .collections: collectionsSection
@@ -81,11 +83,15 @@ struct LibraryView: View {
     }
 
     private var countLabel: String {
-        switch mode {
+        switch effectiveMode {
         case .books: return "\(store.totalItems) books"
         case .series: return "\(store.series.count) series"
         case .collections: return "\(store.collections.count) collections"
         }
+    }
+
+    private var effectiveMode: Mode {
+        store.isOfflineMode ? .books : mode
     }
 
     private var header: some View {
@@ -93,12 +99,18 @@ struct LibraryView: View {
             Text("LIBRARY")
                 .font(ABSFont.sectionLabel)
                 .foregroundStyle(theme.accent)
-            Text(store.selectedLibrary?.name ?? "All Books")
+            Text(store.isOfflineMode ? "Downloaded Books" : (store.selectedLibrary?.name ?? "All Books"))
                 .font(ABSFont.pageTitle)
                 .foregroundStyle(theme.text)
             Text(countLabel)
                 .font(ABSFont.listMeta)
                 .foregroundStyle(theme.textSecondary)
+            if store.isOfflineMode {
+                Text("Offline Mode: only downloaded audiobooks are shown.")
+                    .font(ABSFont.listMeta)
+                    .foregroundStyle(theme.textTertiary)
+                    .padding(.top, 2)
+            }
         }
         .padding(.horizontal, ABSSpacing.screenHorizontal)
     }

@@ -12,6 +12,7 @@ struct NowPlayingView: View {
     private var theme: Theme { themeManager.current }
 
     private var sleepLabel: String {
+        if player.sleepTimerChapterEnd != nil { return "Chapter" }
         guard let deadline = player.sleepTimerDeadline else { return "Sleep" }
         let remaining = max(0, deadline.timeIntervalSinceNow)
         let mins = Int((remaining / 60).rounded(.up))
@@ -203,10 +204,10 @@ struct NowPlayingView: View {
             }
             Spacer()
             Button { showSleep = true } label: {
-                Label(sleepLabel, systemImage: player.sleepTimerDeadline == nil ? "moon" : "moon.fill")
+                Label(sleepLabel, systemImage: player.sleepTimerDeadline == nil && player.sleepTimerChapterEnd == nil ? "moon" : "moon.fill")
                     .labelStyle(.iconLabelledOrNone)
                     .font(ABSFont.chip)
-                    .foregroundStyle(player.sleepTimerDeadline == nil ? theme.text : theme.accent)
+                    .foregroundStyle(player.sleepTimerDeadline == nil && player.sleepTimerChapterEnd == nil ? theme.text : theme.accent)
             }
         }
         .padding(.horizontal, 42)

@@ -103,6 +103,28 @@ final class PlaybackProgressStore {
         persist()
     }
 
+    func merge(serverProgress: [String: MediaProgress]) {
+        var changed = false
+        for progress in serverProgress.values {
+            let serverUpdatedAt = progress.lastUpdate ?? PlaybackProgressStore.nowMillis()
+            if let local = records[progress.libraryItemId],
+               local.pendingSync || local.updatedAt > serverUpdatedAt {
+                continue
+            }
+            records[progress.libraryItemId] = PlaybackProgressRecord(
+                itemId: progress.libraryItemId,
+                duration: progress.duration,
+                currentTime: progress.currentTime,
+                progress: progress.effectiveProgress,
+                isFinished: progress.isFinished,
+                updatedAt: serverUpdatedAt,
+                pendingSync: false
+            )
+            changed = true
+        }
+        if changed { persist() }
+    }
+
     func markSynced(itemId: String) {
         guard var record = records[itemId] else { return }
         record.pendingSync = false

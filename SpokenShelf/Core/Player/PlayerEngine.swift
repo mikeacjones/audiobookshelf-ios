@@ -29,6 +29,7 @@ final class PlayerEngine {
 
     /// When set, the player auto-pauses at this instant. Nil = no timer.
     private(set) var sleepTimerDeadline: Date?
+    private(set) var sleepTimerChapterEnd: Double?
     private var sleepTimerTask: Task<Void, Never>?
 
     var isPlaying: Bool { state == .playing }
@@ -284,9 +285,16 @@ final class PlayerEngine {
             guard let self else { return }
             Task { @MainActor in
                 self.currentTime = time.seconds.isFinite ? time.seconds : self.currentTime
+                self.pauseIfChapterSleepTimerReached()
                 self.nowPlaying?.refreshElapsed()
             }
         }
+    }
+
+    private func pauseIfChapterSleepTimerReached() {
+        guard let end = sleepTimerChapterEnd, currentTime >= max(end - 0.25, 0) else { return }
+        pause()
+        sleepTimerChapterEnd = nil
     }
 
     private func observeEnd(on item: AVPlayerItem) {
@@ -460,10 +468,17 @@ final class PlayerEngine {
         }
     }
 
+    func startSleepTimerAtEndOfChapter() {
+        cancelSleepTimer()
+        guard let chapter = currentChapter else { return }
+        sleepTimerChapterEnd = chapter.end
+    }
+
     func cancelSleepTimer() {
         sleepTimerTask?.cancel()
         sleepTimerTask = nil
         sleepTimerDeadline = nil
+        sleepTimerChapterEnd = nil
     }
 
     func teardown() {

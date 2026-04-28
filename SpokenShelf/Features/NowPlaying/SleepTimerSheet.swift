@@ -43,6 +43,15 @@ struct SleepTimerSheet: View {
 
     private var list: some View {
         VStack(spacing: 0) {
+            if player.currentChapter != nil {
+                Button {
+                    player.startSleepTimerAtEndOfChapter()
+                    isPresented = false
+                } label: {
+                    row("End of current chapter", isOn: player.sleepTimerChapterEnd != nil)
+                }
+                Rectangle().fill(theme.border).frame(height: 1)
+            }
             ForEach(Array(options.enumerated()), id: \.offset) { idx, opt in
                 Button {
                     player.startSleepTimer(minutes: opt.minutes)
@@ -54,7 +63,7 @@ struct SleepTimerSheet: View {
                     Rectangle().fill(theme.border).frame(height: 1)
                 }
             }
-            if player.sleepTimerDeadline != nil {
+            if player.sleepTimerDeadline != nil || player.sleepTimerChapterEnd != nil {
                 Rectangle().fill(theme.border).frame(height: 1)
                 Button {
                     player.cancelSleepTimer()

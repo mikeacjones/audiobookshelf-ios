@@ -179,10 +179,105 @@ final class OfflineLibraryStoreTests: XCTestCase {
         await store.load()
 
         XCTAssertEqual(store.state, .loaded)
+        XCTAssertTrue(store.isOfflineMode)
         XCTAssertEqual(store.selectedLibrary?.name, "Downloaded Books")
         XCTAssertEqual(store.allBooks.map(\.title), ["Offline Book"])
         XCTAssertEqual(store.allBooks.first?.duration, 123)
         XCTAssertEqual(store.progressByItem["book-1"]?.currentTime, 55)
+    }
+
+    func test_onlineLoadCachesServerProgressForLaterOfflineResume() async throws {
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/me":
+                return (200, Data("""
+                {
+                  "id": "user-1",
+                  "username": "mjones",
+                  "type": "root",
+                  "mediaProgress": [
+                    {
+                      "id": "progress-1",
+                      "libraryItemId": "book-1",
+                      "episodeId": null,
+                      "duration": 28800,
+                      "progress": 0.5,
+                      "currentTime": 14400,
+                      "isFinished": false,
+                      "hideFromContinueListening": null,
+                      "lastUpdate": 4000,
+                      "startedAt": 1000,
+                      "finishedAt": null
+                    }
+                  ]
+                }
+                """.utf8))
+            case "/api/libraries":
+                return (200, Data("""
+                {"libraries": [{"id": "lib1", "name": "Audiobooks", "mediaType": "book", "icon": "books", "displayOrder": 0, "settings": null, "createdAt": 1}]}
+                """.utf8))
+            case "/api/libraries/lib1/personalized":
+                return (200, Data("[]".utf8))
+            case "/api/libraries/lib1/items":
+                return (200, Data("""
+                {
+                  "results": [{
+                    "id": "book-1",
+                    "libraryId": "lib1",
+                    "mediaType": "book",
+                    "addedAt": 1,
+                    "updatedAt": 2,
+                    "media": {
+                      "id": "media-1",
+                      "metadata": {
+                        "title": "Long Book",
+                        "subtitle": null,
+                        "authorName": "Author",
+                        "narratorName": null,
+                        "seriesName": null,
+                        "genres": null,
+                        "publishedYear": null,
+                        "description": null,
+                        "isbn": null,
+                        "asin": null,
+                        "language": null,
+                        "explicit": null,
+                        "abridged": null
+                      },
+                      "coverPath": null,
+                      "tags": null,
+                      "numTracks": 1,
+                      "numAudioFiles": 1,
+                      "numChapters": 0,
+                      "duration": 28800,
+                      "size": 42
+                    },
+                    "numFiles": 1,
+                    "size": 42
+                  }],
+                  "total": 1,
+                  "limit": 60,
+                  "page": 0
+                }
+                """.utf8))
+            case "/api/libraries/lib1/collections":
+                return (200, Data("{\"results\": [], \"total\": 0, \"limit\": 100, \"page\": 0}".utf8))
+            case "/api/libraries/lib1/series":
+                return (200, Data("{\"results\": [], \"total\": 0, \"limit\": 500, \"page\": 0}".utf8))
+            default:
+                return (404, Data("Not found".utf8))
+            }
+        }
+        let progress = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress-online"))
+        let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "mjones"), token: "token"))
+        let store = LibraryStore(service: service, token: "token", progressStore: progress)
+
+        await store.load()
+
+        XCTAssertFalse(store.isOfflineMode)
+        XCTAssertEqual(progress.record(for: "book-1")?.currentTime, 14_400)
+        XCTAssertEqual(progress.record(for: "book-1")?.pendingSync, false)
+        XCTAssertEqual(store.progressByItem["book-1"]?.currentTime, 14_400)
     }
 }
 
@@ -207,6 +302,29 @@ final class PlaybackProgressStoreTests: XCTestCase {
 
         XCTAssertEqual(reloaded.record(for: "book-1")?.currentTime, 40)
         XCTAssertEqual(reloaded.pendingRecords.map(\.itemId), ["book-1"])
+    }
+
+    func test_mergeServerProgressDoesNotReplaceNewerPendingLocalProgress() {
+        let store = PlaybackProgressStore(directory: tempDir)
+        store.save(itemId: "book-1", duration: 100, currentTime: 80, isFinished: false, pendingSync: true, updatedAt: 20)
+        let olderServer = MediaProgress(
+            id: "server",
+            libraryItemId: "book-1",
+            episodeId: nil,
+            duration: 100,
+            progress: 0.4,
+            currentTime: 40,
+            isFinished: false,
+            hideFromContinueListening: nil,
+            lastUpdate: 10,
+            startedAt: nil,
+            finishedAt: nil
+        )
+
+        store.merge(serverProgress: ["book-1": olderServer])
+
+        XCTAssertEqual(store.record(for: "book-1")?.currentTime, 80)
+        XCTAssertEqual(store.record(for: "book-1")?.pendingSync, true)
     }
 }
 
