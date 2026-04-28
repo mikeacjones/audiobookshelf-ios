@@ -94,7 +94,14 @@ private struct BookContextMenu: ViewModifier {
             }
             let ext = url.pathExtension.isEmpty ? "m4b" : url.pathExtension
             let fileName = DownloadButton.makeFileName(for: item, ext: ext)
-            holder.manager.start(item: item, audioURL: url, fileName: fileName)
+            let coverURL = LibraryService(client: auth.client).coverURL(itemId: item.id, token: auth.token)
+            holder.manager.start(
+                item: item,
+                audioURL: url,
+                fileName: fileName,
+                coverURL: coverURL,
+                chapters: session.chapters
+            )
         } catch {
             #if DEBUG
             print("[BookContextMenu] download start failed: \(error)")

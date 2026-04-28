@@ -1,6 +1,6 @@
 import Foundation
 
-struct LibraryItem: Decodable, Identifiable, Hashable {
+struct LibraryItem: Codable, Identifiable, Hashable {
     let id: String
     let libraryId: String
     let mediaType: String
@@ -21,7 +21,7 @@ struct LibraryItem: Decodable, Identifiable, Hashable {
     var coverAvailable: Bool { media.coverPath?.isEmpty == false }
 }
 
-struct Media: Decodable, Hashable {
+struct Media: Codable, Hashable {
     let id: String
     let metadata: MediaMetadata
     let coverPath: String?
@@ -33,7 +33,7 @@ struct Media: Decodable, Hashable {
     let size: Int64?
 }
 
-struct MediaMetadata: Decodable, Hashable {
+struct MediaMetadata: Codable, Hashable {
     let title: String?
     let subtitle: String?
     let authorName: String?

@@ -172,6 +172,7 @@ final class LibraryStore {
             async let seriesTask = service.series(libraryId: primary.id)
 
             let (shelves, paged, collections, series) = try await (shelvesTask, itemsTask, collectionsTask, seriesTask)
+            downloadStore?.cacheMetadata(for: paged.results)
             self.shelves = shelves
             self.allBooks = paged.results
             self.totalItems = paged.total
@@ -222,7 +223,10 @@ final class LibraryStore {
     }
 
     private static func offlineItem(from record: DownloadRecord) -> LibraryItem {
-        LibraryItem(
+        if let cached = record.cachedItem {
+            return cached
+        }
+        return LibraryItem(
             id: record.id,
             libraryId: "offline-downloads",
             mediaType: "book",
@@ -304,6 +308,7 @@ final class LibraryStore {
             let (meResp, shelves, paged, collections, series) = try await (me, shelvesTask, itemsTask, collectionsTask, seriesTask)
 
             progressStore?.merge(serverProgress: meResp.progressByItem)
+            downloadStore?.cacheMetadata(for: paged.results)
             self.progressByItem = mergedProgress(with: meResp.progressByItem)
             self.shelves = shelves
             self.allBooks = paged.results

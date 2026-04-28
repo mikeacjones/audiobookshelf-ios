@@ -76,7 +76,14 @@ struct DownloadButton: View {
                     }
                     let ext = url.pathExtension.isEmpty ? "m4b" : url.pathExtension
                     let fileName = DownloadButton.makeFileName(for: item, ext: ext)
-                    manager.start(item: item, audioURL: url, fileName: fileName)
+                    let coverURL = LibraryService(client: auth.client).coverURL(itemId: item.id, token: auth.token)
+                    manager.start(
+                        item: item,
+                        audioURL: url,
+                        fileName: fileName,
+                        coverURL: coverURL,
+                        chapters: session.chapters
+                    )
                 } catch {
                     #if DEBUG
                     print("[DownloadButton] failed to start: \(error)")

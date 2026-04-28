@@ -21,7 +21,7 @@ final class DownloadManager: NSObject {
         self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
-    func start(item: LibraryItem, audioURL: URL, fileName: String) {
+    func start(item: LibraryItem, audioURL: URL, fileName: String, coverURL: URL? = nil, chapters: [BookChapter]? = nil) {
         let record = DownloadRecord(
             id: item.id,
             title: item.title,
@@ -34,9 +34,14 @@ final class DownloadManager: NSObject {
             status: .queued,
             lastError: nil,
             startedAt: .now,
-            completedAt: nil
+            completedAt: nil,
+            cachedItem: item,
+            chapters: chapters
         )
         store.upsert(record)
+        if let coverURL {
+            Task { _ = await CoverImageCache.shared.load(coverURL) }
+        }
 
         let task = session.downloadTask(with: audioURL)
         tasks[item.id] = task

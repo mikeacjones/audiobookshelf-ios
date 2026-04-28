@@ -10,6 +10,7 @@ struct BookDetailView: View {
     @Environment(AuthStore.self) private var auth
     @Environment(ThemeManager.self) private var themeManager
     @Environment(PlayerEngine.self) private var player
+    @Environment(DownloadStore.self) private var downloads
     @Environment(\.dismiss) private var dismiss
 
     @State private var expanded: ExpandedItemResponse?
@@ -18,7 +19,7 @@ struct BookDetailView: View {
 
     private var theme: Theme { themeManager.current }
 
-    private var chapters: [BookChapter] { expanded?.media.chapters ?? [] }
+    private var chapters: [BookChapter] { expanded?.media.chapters ?? downloads.chapters(for: item.id) }
     private var progress: MediaProgress? { store.progressByItem[item.id] }
 
     var body: some View {
@@ -45,6 +46,9 @@ struct BookDetailView: View {
             do {
                 let service = LibraryService(client: auth.client)
                 expanded = try await service.expandedItem(id: item.id)
+                if let chapters = expanded?.media.chapters {
+                    downloads.cacheMetadata(for: item, chapters: chapters)
+                }
             } catch {
                 loadError = error.localizedDescription
             }

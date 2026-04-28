@@ -59,6 +59,14 @@ final class DownloadStore {
         records[id]
     }
 
+    func cachedItem(for id: String) -> LibraryItem? {
+        records[id]?.cachedItem
+    }
+
+    func chapters(for id: String) -> [BookChapter] {
+        records[id]?.chapters ?? []
+    }
+
     func isComplete(_ id: String) -> Bool {
         guard let rec = records[id], rec.status == .completed else { return false }
         return FileManager.default.fileExists(atPath: localURL(for: rec).path)
@@ -79,6 +87,25 @@ final class DownloadStore {
         records[record.id] = record
         persist()
         return record
+    }
+
+    func cacheMetadata(for item: LibraryItem, chapters: [BookChapter]? = nil) {
+        guard var record = records[item.id] else { return }
+        record.cachedItem = item
+        if let chapters {
+            record.chapters = chapters
+        }
+        records[item.id] = record
+        persist()
+    }
+
+    func cacheMetadata(for items: [LibraryItem]) {
+        var changed = false
+        for item in items where records[item.id] != nil {
+            records[item.id]?.cachedItem = item
+            changed = true
+        }
+        if changed { persist() }
     }
 
     func remove(id: String) {

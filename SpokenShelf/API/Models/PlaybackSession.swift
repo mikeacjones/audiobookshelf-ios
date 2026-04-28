@@ -21,7 +21,7 @@ struct PlaybackSession: Decodable {
     let serverVersion: String?
 }
 
-struct BookChapter: Decodable, Identifiable, Hashable {
+struct BookChapter: Codable, Identifiable, Hashable {
     let id: Int
     let start: Double
     let end: Double

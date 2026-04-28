@@ -143,6 +143,40 @@ final class OfflineLibraryStoreTests: XCTestCase {
 
     func test_loadFallsBackToDownloadedBooksWhenServerIsOffline() async throws {
         let downloads = DownloadStore(directory: tempDir)
+        let cachedItem = LibraryItem(
+            id: "book-1",
+            libraryId: "lib1",
+            mediaType: "book",
+            addedAt: 1,
+            updatedAt: 2,
+            media: Media(
+                id: "media-1",
+                metadata: MediaMetadata(
+                    title: "Offline Book",
+                    subtitle: "Cached Subtitle",
+                    authorName: "Offline Author",
+                    narratorName: "Narrator",
+                    seriesName: "Series",
+                    genres: ["Fiction"],
+                    publishedYear: "2024",
+                    description: "Cached full description.",
+                    isbn: nil,
+                    asin: nil,
+                    language: "English",
+                    explicit: nil,
+                    abridged: nil
+                ),
+                coverPath: "/metadata/items/book-1/cover.jpg",
+                tags: nil,
+                numTracks: 1,
+                numAudioFiles: 1,
+                numChapters: 1,
+                duration: 123,
+                size: 42
+            ),
+            numFiles: 1,
+            size: 42
+        )
         let record = DownloadRecord(
             id: "book-1",
             title: "Offline Book",
@@ -155,7 +189,9 @@ final class OfflineLibraryStoreTests: XCTestCase {
             status: .completed,
             lastError: nil,
             startedAt: Date(timeIntervalSince1970: 1),
-            completedAt: Date(timeIntervalSince1970: 2)
+            completedAt: Date(timeIntervalSince1970: 2),
+            cachedItem: cachedItem,
+            chapters: [BookChapter(id: 0, start: 0, end: 123, title: "Cached Chapter")]
         )
         downloads.upsert(record)
         try Data("audio".utf8).write(to: downloads.localURL(for: record))
@@ -183,7 +219,11 @@ final class OfflineLibraryStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedLibrary?.name, "Downloaded Books")
         XCTAssertEqual(store.allBooks.map(\.title), ["Offline Book"])
         XCTAssertEqual(store.allBooks.first?.duration, 123)
+        XCTAssertEqual(store.allBooks.first?.description, "Cached full description.")
+        XCTAssertEqual(store.allBooks.first?.narratorName, "Narrator")
+        XCTAssertTrue(store.allBooks.first?.coverAvailable == true)
         XCTAssertEqual(store.progressByItem["book-1"]?.currentTime, 55)
+        XCTAssertEqual(downloads.chapters(for: "book-1").first?.title, "Cached Chapter")
     }
 
     func test_onlineLoadCachesServerProgressForLaterOfflineResume() async throws {
