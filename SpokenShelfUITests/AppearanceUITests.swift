@@ -124,6 +124,40 @@ final class AppearanceUITests: XCTestCase {
         XCTAssertFalse(app.element("theme.light.githubLight").exists, "still forced dark")
     }
 
+    /// A bundled font is applied across the app and its licence can be read.
+    func testBundledFontAppliesAndItsLicenceIsShown() {
+        let app = XCUIApplication.demo(appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        openAppearance(app)
+        // With a system design chosen, the other tiles keep their own faces.
+        tile(app, "font.serif").tap()
+        attach(app, "F0-Appearance-Serif")
+        tile(app, "font.jetBrainsMono").tap()
+        XCTAssertTrue(app.element("font.jetBrainsMono").isSelected)
+        attach(app, "F1-Appearance-JetBrainsMono")
+        tile(app, "font.iosevkaTerm").tap()
+        XCTAssertTrue(app.element("font.iosevkaTerm").isSelected)
+        XCTAssertFalse(app.element("font.jetBrainsMono").isSelected)
+        attach(app, "F2-Appearance-IosevkaTerm")
+        app.navigationBars.buttons.firstMatch.tap()
+        attach(app, "F3-Settings-IosevkaTerm")
+        app.element("settings.done").tap()
+        attach(app, "F4-Home-IosevkaTerm")
+
+        app.element("home.settings").tap()
+        let licences = app.buttons["Licences"]
+        var tries = 0
+        while !(licences.exists && licences.isHittable) && tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+        licences.tap()
+        XCTAssertTrue(app.element("licence.OFL-IosevkaTerm").waitForExistence(timeout: 5))
+        app.element("licence.OFL-IosevkaTerm").tap()
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'SIL Open Font License'")).firstMatch.waitForExistence(timeout: 5))
+    }
+
     /// The system look, scrolled, in both appearances: the picker stays
     /// legible over books passing beneath it.
     func testLibraryScrollsLegiblyUnderTheBar() {

@@ -140,10 +140,11 @@ enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// The typeface for text set in the system text styles. These are the
-/// system's four designs, so every choice keeps Dynamic Type and weights.
+/// The typeface for text set in the text styles: the system font in one
+/// of its four designs, or a bundled family (see Resources/Fonts). Every
+/// choice keeps Dynamic Type and weights.
 enum FontChoice: String, CaseIterable, Identifiable, Sendable {
-    case standard, rounded, serif, monospaced
+    case standard, rounded, serif, monospaced, jetBrainsMono, iosevkaTerm
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -151,16 +152,45 @@ enum FontChoice: String, CaseIterable, Identifiable, Sendable {
         case .rounded: "Rounded"
         case .serif: "Serif"
         case .monospaced: "Mono"
+        case .jetBrainsMono: "JetBrains Mono"
+        case .iosevkaTerm: "Iosevka Term"
         }
     }
 
+    /// The system font's design; the default for a bundled family, which
+    /// replaces the system font instead.
     var design: Font.Design {
         switch self {
-        case .standard: .default
+        case .standard, .jetBrainsMono, .iosevkaTerm: .default
         case .rounded: .rounded
         case .serif: .serif
         case .monospaced: .monospaced
         }
+    }
+
+    /// The bundled family's name, as its font files declare it.
+    var family: String? {
+        switch self {
+        case .jetBrainsMono: "JetBrains Mono"
+        case .iosevkaTerm: "Iosevka Term"
+        case .standard, .rounded, .serif, .monospaced: nil
+        }
+    }
+
+    /// The PostScript names of the bundled files, regular first.
+    var faceNames: [String] {
+        switch self {
+        case .jetBrainsMono: ["JetBrainsMono-Regular", "JetBrainsMono-Medium", "JetBrainsMono-SemiBold", "JetBrainsMono-Bold"]
+        case .iosevkaTerm: ["Iosevka-Term", "Iosevka-Term-Medium", "Iosevka-Term-Semibold", "Iosevka-Term-Bold"]
+        case .standard, .rounded, .serif, .monospaced: []
+        }
+    }
+
+    /// This choice at a fixed size, whatever the app is set to: for the
+    /// samples in Settings.
+    func sample(size: CGFloat, weight: Font.Weight = .regular) -> Font {
+        if let face = faceNames.first { return Font.custom(face, fixedSize: size).weight(weight) }
+        return .system(size: size, weight: weight, design: design)
     }
 }
 
@@ -204,7 +234,13 @@ private struct Themed: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(theme?.accent.color)
-            .fontDesign(fontChoice.design)
+            // nil, not .default, for a bundled family: an explicit design
+            // in the environment is applied to every font under it and
+            // turns a custom font back into the system one.
+            .fontDesign(fontChoice.family == nil ? fontChoice.design : nil)
+            // Text with no font of its own (form rows, list rows) takes the
+            // environment's; nil leaves the system default in place.
+            .font(fontChoice.faceNames.first.map { Font.custom($0, size: 17, relativeTo: .body) })
     }
 }
 

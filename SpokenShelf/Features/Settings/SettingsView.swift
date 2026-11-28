@@ -244,20 +244,65 @@ private struct HeadersView: View {
 private struct LicencesView: View {
     var body: some View {
         ScrollView {
-            Text("""
-            SpokenShelf uses no third-party code.
+            VStack(alignment: .leading, spacing: Spacing.l) {
+                Text("""
+                SpokenShelf uses no third-party code.
 
-            The colour themes use the palettes of these open-source projects, each under its own licence: Solarized (Ethan Schoonover), GitHub Primer, One Dark and One Light (Atom), Gruvbox (Pavel Pertsev), Catppuccin, Tokyo Night (enkia), Rosé Pine, Everforest (sainnhe), Night Owl and Light Owl (Sarah Drasner), Nord (Sven Greb), Dracula (Zeno Rocha) and Monokai (Wimer Hazenberg).
+                The colour themes use the palettes of these open-source projects, each under its own licence: Solarized (Ethan Schoonover), GitHub Primer, One Dark and One Light (Atom), Gruvbox (Pavel Pertsev), Catppuccin, Tokyo Night (enkia), Rosé Pine, Everforest (sainnhe), Night Owl and Light Owl (Sarah Drasner), Nord (Sven Greb), Dracula (Zeno Rocha) and Monokai (Wimer Hazenberg).
 
-            The demo library's recordings are public-domain LibriVox recordings; its covers are generated. See Demo/SOURCES.md in the source repository.
+                The fonts JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors) and Iosevka Term (Copyright 2015-2026 Renzhi Li) are included under the SIL Open Font License 1.1, as subsets of the original files.
+                """)
+                ForEach(FontLicence.allCases) { licence in
+                    NavigationLink(licence.title) { FontLicenceView(licence: licence) }
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("licence.\(licence.rawValue)")
+                }
+                Text("""
+                The demo library's recordings are public-domain LibriVox recordings; its covers are generated. See Demo/SOURCES.md in the source repository.
 
-            AudiobookShelf is a separate open-source project; SpokenShelf is an independent client.
-            """)
+                AudiobookShelf is a separate open-source project; SpokenShelf is an independent client.
+                """)
+            }
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .themedScreen()
         .navigationTitle("Licences")
+    }
+}
+
+/// The licence texts shipped with the bundled fonts, as the Open Font
+/// License requires.
+enum FontLicence: String, CaseIterable, Identifiable {
+    case jetBrainsMono = "OFL-JetBrainsMono"
+    case iosevkaTerm = "OFL-IosevkaTerm"
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .jetBrainsMono: "JetBrains Mono Licence"
+        case .iosevkaTerm: "Iosevka Term Licence"
+        }
+    }
+
+    /// The licence file's text; nil if it is missing from the bundle.
+    var text: String? {
+        Bundle.main.url(forResource: rawValue, withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+    }
+}
+
+private struct FontLicenceView: View {
+    let licence: FontLicence
+
+    var body: some View {
+        ScrollView {
+            Text(licence.text ?? "The licence text is missing from this build. It is at scripts.sil.org/OFL.")
+                .font(.footnote)
+                .padding()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .themedScreen()
+        .navigationTitle(licence.title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

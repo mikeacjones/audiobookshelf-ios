@@ -30,7 +30,8 @@ enum CoverSize {
 }
 
 extension Font {
-    static let sectionTitle = Font.title3.weight(.semibold)
+    /// Computed, not stored: `title3` follows the chosen font.
+    static var sectionTitle: Font { Font.title3.weight(.semibold) }
 }
 
 /// Durations as listeners read them.

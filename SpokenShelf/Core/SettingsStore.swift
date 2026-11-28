@@ -90,7 +90,12 @@ final class SettingsStore {
     /// each appearance, so following the system switches between them.
     var lightThemeID: String { didSet { store(lightThemeID, Key.lightTheme) } }
     var darkThemeID: String { didSet { store(darkThemeID, Key.darkTheme) } }
-    var fontChoice: FontChoice { didSet { store(fontChoice.rawValue, Key.fontChoice) } }
+    var fontChoice: FontChoice {
+        didSet {
+            AppFontState.shared.face = fontChoice.faceNames.first
+            store(fontChoice.rawValue, Key.fontChoice)
+        }
+    }
 
     /// Which Home sections show and in what order.
     var homeLayout: HomeLayout {
@@ -150,7 +155,10 @@ final class SettingsStore {
         appearance = string(Key.appearance).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         lightThemeID = string(Key.lightTheme) ?? Theme.systemID
         darkThemeID = string(Key.darkTheme) ?? Theme.systemID
-        fontChoice = string(Key.fontChoice).flatMap(FontChoice.init(rawValue:)) ?? .standard
+        let storedFont = string(Key.fontChoice).flatMap(FontChoice.init(rawValue:)) ?? .standard
+        fontChoice = storedFont
+        // didSet does not run in init.
+        AppFontState.shared.face = storedFont.faceNames.first
         homeLayout = defaults.data(forKey: Key.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .standard
         homeShowsFinished = bool(Key.homeShowsFinished, false)
         skipBackInterval = int(Key.skipBack, 15)
