@@ -1,0 +1,79 @@
+# Named "Tests" so branch protection and the README keep referring to the
+# same check it replaced (.github/workflows/tests.yml).
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # The project needs Xcode 27 and the iOS 27 SDK. The hosted macos-latest
+    # image did not ship Xcode 27 when this was written, so the job runs on
+    # the xcode-27 runner image (the label the earlier Tests workflow used).
+    # Switch to macos-latest once its image lists Xcode 27.2; the
+    # DEVELOPER_DIR below has to name an Xcode that exists on the image.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+      DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      # The .xcodeproj is checked in and generated from project.yml; fail
+      # when someone edited one without the other.
+      - name: Check the project matches project.yml
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          changes="$(git status --porcelain -- SpokenShelf.xcodeproj SpokenShelf/Info.plist)"
+          if [ -n "$changes" ]; then
+            echo "::error::xcodegen generate changed the project; regenerate it and commit project.yml and SpokenShelf.xcodeproj together"
+            echo "$changes"
+            git diff --stat -- SpokenShelf.xcodeproj SpokenShelf/Info.plist
+            exit 1
+          fi
+
+      # Signing stays on: the Keychain tests fail with errSecMissingEntitlement
+      # (-34018) in an unsigned simulator build. Simulator builds are signed
+      # ad hoc, so no certificate is needed. The live server tests skip
+      # themselves without SPOKENSHELF_LIVE_URL/USER/PASS.
+      - name: Unit tests
+        run: |
+          xcodebuild -project SpokenShelf.xcodeproj \
+            -scheme SpokenShelf \
+            -destination "$DESTINATION" \
+            -resultBundlePath "$RUNNER_TEMP/UnitTests.xcresult" \
+            test
+
+      # The demo UI tests run against the built-in demo library, so they need
+      # no server or credentials. ScreenshotTests is left to
+      # scripts/capture_screenshots.sh.
+      - name: Demo UI tests
+        run: |
+          xcodebuild -project SpokenShelf.xcodeproj \
+            -scheme SpokenShelfUITests \
+            -destination "$DESTINATION" \
+            -only-testing:SpokenShelfUITests/DemoUITests \
+            -resultBundlePath "$RUNNER_TEMP/DemoUITests.xcresult" \
+            test
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: ${{ runner.temp }}/*.xcresult
+          retention-days: 7

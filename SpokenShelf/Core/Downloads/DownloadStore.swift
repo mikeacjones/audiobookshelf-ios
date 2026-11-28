@@ -5,12 +5,23 @@ import Observation
 @MainActor
 final class DownloadStore {
     private(set) var records: [String: DownloadRecord] = [:]
-    private let directory: URL
-    private let metadataURL: URL
+    /// The downloads folder: audio files, `downloads.json`, and the
+    /// `.resume` folder of partial-transfer resume data.
+    let directory: URL
+    let metadataURL: URL
+    /// Free space on the device in bytes, nil when unknown. Injected by
+    /// tests; the default asks the volume holding the downloads folder.
+    @ObservationIgnored let freeSpaceProvider: @MainActor () -> Int64?
 
-    init(directory: URL = DownloadStore.defaultDirectory()) {
+    static let metadataFileName = "downloads.json"
+
+    init(
+        directory: URL = DownloadStore.defaultDirectory(),
+        freeSpaceProvider: (@MainActor () -> Int64?)? = nil
+    ) {
         self.directory = directory
-        self.metadataURL = directory.appendingPathComponent("downloads.json")
+        self.metadataURL = directory.appendingPathComponent(Self.metadataFileName)
+        self.freeSpaceProvider = freeSpaceProvider ?? { DownloadStore.volumeFreeSpace(at: directory) }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         Self.excludeFromBackup(directory)
         Self.migrateLegacyIfNeeded(to: directory)
@@ -135,11 +146,21 @@ final class DownloadStore {
         if changed { persist() }
     }
 
+    /// Removes the record, its audio files and any resume data together.
     func remove(id: String) {
         if let rec = records[id] {
             removeFiles(for: rec)
         }
+        removeResumeData(recordID: id)
         records.removeValue(forKey: id)
+        persist()
+    }
+
+    /// Forgets records without touching any file, for maintenance code that
+    /// has already removed or kept the files deliberately.
+    func dropRecords(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        for id in ids { records.removeValue(forKey: id) }
         persist()
     }
 
@@ -149,7 +170,7 @@ final class DownloadStore {
         }
     }
 
-    private func persist() {
+    func persist() {
         do {
             let data = try JSONEncoder().encode(Array(records.values))
             try data.write(to: metadataURL, options: .atomic)

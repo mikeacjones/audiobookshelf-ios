@@ -4,13 +4,13 @@ SpokenShelf is a native SwiftUI client for [AudiobookShelf](https://www.audioboo
 
 ## Status
 
-Early development. Built from the design handoff in [`design_handoff_spokenshelf_ios/`](./design_handoff_spokenshelf_ios/) against the AudiobookShelf OpenAPI spec.
+A clean, fast audiobook player for a self-hosted AudiobookShelf server: the library is cached on the device and draws before any network call; a book you start downloads itself; every position change over a minute can be undone; the lock screen and headphone controls are fully configurable. Podcast libraries are hidden.
 
 ## Requirements
 
-- Xcode 27+ (the App Store requires the iOS 27 SDK from April 2027). The project builds in Swift 6 language mode.
-- iOS 17.0+
-- A running AudiobookShelf server. 2.26.0 or later is recommended: the app signs in with access and refresh tokens there, and falls back to the legacy token on older servers.
+- Xcode 27+ (the App Store requires the iOS 27 SDK from April 2027). The project builds in Swift 6 language mode with no third-party dependencies.
+- iOS 26.1 or later. The shell uses the system mini-player accessory (iOS 26.1), and on iOS 27 the lock screen is driven by the NowPlaying framework; iOS 26.x uses MediaPlayer.
+- A running AudiobookShelf server. 2.26.0 or later is recommended: the app signs in with access and refresh tokens there, and falls back to the legacy token on older servers. Or none: the sign-in screen offers a built-in demo library.
 
 ## Development
 
@@ -22,57 +22,98 @@ xcodegen generate            # regenerate .xcodeproj after editing project.yml o
 open SpokenShelf.xcodeproj
 ```
 
-Then run on an iPhone simulator (tested on iPhone 17, iOS 27.2).
+Then run on an iPhone simulator (tested on iPhone 17, iPhone 18 Pro Max and iPhone Duo, iOS 27.2).
 
 Server URL, username, and password are configured in-app at first launch. The tokens and the password are stored in the iOS Keychain and removed on sign-out; the password is kept while signed in so the app can sign back in when the 30-day refresh token expires.
+
+### Demo library
+
+Launch with `-demo` (or tap "Try the Demo Library" on the sign-in screen) to run against an in-process server with about 40 public-domain books, generated covers and two short LibriVox recordings (sources in `SpokenShelf/Demo/SOURCES.md`). It needs no network and starts from the fixtures on every launch. Test-only launch arguments: `-demo-offline` (every request fails as if offline), `-demo-keep` (keep the previous launch's state), `-demo-large` (2,000 books, for the performance tests).
+
+### CarPlay
+
+CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple grants on request (developer.apple.com/contact/carplay). Simulator builds already carry it (`SpokenShelf/SpokenShelf-CarPlay.entitlements`), so the CarPlay simulator works; device builds use `SpokenShelf/SpokenShelf.entitlements` until the entitlement is granted, then switch `CODE_SIGN_ENTITLEMENTS` in `project.yml` to the CarPlay file.
 
 ### Running tests from the command line
 
 ```sh
-# Unit tests
-xcodebuild -project SpokenShelf.xcodeproj \
-  -scheme SpokenShelf \
-  -destination 'platform=iOS Simulator,name=iPhone 17' \
-  test
+# Unit tests (no network: a stub URL protocol and the demo server)
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
+  -destination 'platform=iOS Simulator,name=iPhone 17' test
 
-# UI smoke tests (login -> browse -> play -> settings -> theme switch)
-# Write live-server credentials first (gitignored):
-cat > /tmp/spokenshelf-uitest.env <<EOF
-SPOKENSHELF_UITEST_URL=audiobooks.example.com
-SPOKENSHELF_UITEST_USER=you
-SPOKENSHELF_UITEST_PASS=secret
-EOF
-xcodebuild -project SpokenShelf.xcodeproj \
-  -scheme SpokenShelfUITests \
+# UI tests on the demo library: no server or credentials needed
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
-  test
+  -only-testing:SpokenShelfUITests/DemoUITests \
+  -only-testing:SpokenShelfUITests/AccessibilityAuditTests test
+
+# Performance tests (launch, scroll hitches, memory, search, resume) on a 2,000-book demo library
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -only-testing:SpokenShelfUITests/PerformanceTests test
 ```
 
-Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads) run only when credentials are passed to the test runner; otherwise they skip:
+Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads, library sync, offline sessions, bookmarks, stream-to-download switch) run only when credentials are passed to the test runner; otherwise they skip:
 
 ```sh
 TEST_RUNNER_SPOKENSHELF_LIVE_URL=https://audiobooks.example.com \
 TEST_RUNNER_SPOKENSHELF_LIVE_USER=you \
 TEST_RUNNER_SPOKENSHELF_LIVE_PASS=secret \
-xcodebuild -project SpokenShelf.xcodeproj \
-  -scheme SpokenShelf \
-  -destination 'platform=iOS Simulator,name=iPhone 17' \
-  test
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
+  -destination 'platform=iOS Simulator,name=iPhone 17' test
 ```
 
-They play a few seconds of one book and restore its position afterwards. The server rate-limits sign-in (40 auth requests per 10 minutes by default), so avoid back-to-back runs.
+They play a few seconds of books and put the account back as they found it (positions, sessions and bookmarks they create are removed). The server rate-limits sign-in (40 auth requests per 10 minutes by default), so avoid back-to-back runs.
 
-UI tests self-skip when `/tmp/spokenshelf-uitest.env` isn't present or doesn't contain all three keys.
+## App Store listing
+
+The store listing lives in `fastlane/`, so App Store Connect is not edited by hand: text and review notes in `fastlane/metadata/`, screenshots in `fastlane/screenshots/`, age rating in `fastlane/age_rating.json`. Xcode cannot upload these, so [fastlane](https://fastlane.tools) does. The support and privacy pages the listing links to are `docs/support.md` and `docs/privacy.md`.
+
+fastlane needs Ruby 3 or later, and the Ruby that ships with macOS is 2.6. Install a current one with Homebrew, either Ruby itself (then use Bundler and the pinned version in `Gemfile.lock`) or the fastlane formula:
+
+```sh
+brew install ruby                                  # option 1: Homebrew Ruby + Bundler
+export PATH="$(brew --prefix ruby)/bin:$PATH"      # add to your shell profile
+bundle install
+
+brew install fastlane                              # option 2: run `fastlane` instead of `bundle exec fastlane`
+```
+
+Uploading needs an App Store Connect API key (Users and Access, Integrations, App Store Connect API) saved as a JSON file with `key_id`, `issuer_id` and `key`, kept **outside the repo** and passed as `ASC_KEY_PATH`. `.gitignore` also excludes `fastlane/*.p8` and `fastlane/asc_key*.json`.
+
+```sh
+bundle exec fastlane ios check_metadata            # required fields and length limits, no upload
+ASC_KEY_PATH=~/keys/spokenshelf_asc_key.json bundle exec fastlane ios metadata   # upload text, review notes, rating, screenshots
+scripts/capture_screenshots.sh                     # regenerate screenshots from the built-in demo library (no credentials)
+```
+
+The upload lane never submits for review or releases, and refuses to run while any metadata file still contains `REPLACE-ME`. App Review contact details are set once in App Store Connect and are not in the repo; an optional demo server account is passed at upload time as `DELIVER_DEMO_USER` and `DELIVER_DEMO_PASSWORD`. The App Privacy label cannot be set with an API key: set it once in App Store Connect to "Data Not Collected"; `fastlane/app_privacy_details.json` records the answer.
+
+The `App Store listing` workflow (`.github/workflows/listing.yml`) runs `check_metadata` on pull requests that touch the listing, and uploads it when run by hand from the Actions tab, using the `ASC_API_KEY_JSON` secret.
+
+## Releasing
+
+Follow [`docs/RELEASING.md`](./docs/RELEASING.md): bump the version in `project.yml`, regenerate the project, archive and upload with Xcode (or Xcode Cloud), regenerate the screenshots, run the `metadata` lane, and submit in App Store Connect. It also lists the one-time setup (API key, support and privacy pages, App Privacy label).
+
+## Planning
+
+Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. Run `bd ready` to see unblocked issues and `bd show <id>` for the detail.
 
 ## Project layout
 
 - `SpokenShelf/` — app source
+  - `App/` — app entry, `AppModel` (composition root) and root view
   - `API/` — networking layer and Codable models
-  - `Features/` — one folder per screen/feature
-  - `Core/` — shared models, player engine, persistence, keychain
-  - `DesignSystem/` — theme tokens, typography, reusable components
-- `SpokenShelfTests/` — unit tests
-- `SpokenShelfUITests/` — UI smoke tests
+  - `Core/` — auth, settings, player engine, downloads, diagnostics
+    - `Core/Store/` — the on-device SQLite store: library cache and sync, search index, queue, bookmarks, offline operations
+    - `Core/Player/` — `PlayerEngine`, listening journal, position history, sleep timer, Now Playing publishers, voice boost
+  - `Features/` — one folder per screen: Shell, Home, Library, Search, BookDetail, Player, Settings, Login
+  - `DesignSystem/` — spacing, cover sizes, time formatting, cover images
+  - `CarPlay/`, `Intents/` — CarPlay scene and App Intents
+  - `Demo/` — the built-in demo library and its in-process server
+- `SpokenShelfWidgets/` — the widget and Control Center controls
+- `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
+- `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)
 
 ## Contribution flow

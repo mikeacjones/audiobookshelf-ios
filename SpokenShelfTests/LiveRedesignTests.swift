@@ -1,0 +1,195 @@
+import XCTest
+@testable import SpokenShelf
+
+/// Live checks for the redesign's server contracts: library sync, offline
+/// listening uploaded as local sessions, bookmarks, and the switch from
+/// stream to download. Gated like `LiveServerTests` (SPOKENSHELF_LIVE_URL,
+/// _USER, _PASS passed to the runner as TEST_RUNNER_…), and each test puts
+/// the account back as it found it.
+@MainActor
+final class LiveRedesignTests: XCTestCase {
+    private var tempDir: URL!
+    private var keychain: Keychain!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+    }
+
+    override func tearDown() async throws {
+        for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken,
+                    Keychain.Key.serverURL, Keychain.Key.username, Keychain.Key.password] {
+            keychain.delete(key)
+        }
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func signedInAuth() async throws -> AuthStore {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run live server tests")
+        }
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        await auth.signIn(url: url, username: user, password: pass)
+        guard case .signedIn = auth.state else { throw XCTSkip("Could not sign in: \(auth.lastError ?? "unknown")") }
+        return auth
+    }
+
+    /// A book with no progress on the account, so the test can remove the
+    /// progress it creates.
+    private func untouchedBook(_ service: LibraryService) async throws -> SpokenShelf.LibraryItem {
+        let progress = Set(try await service.allProgress().map(\.libraryItemId))
+        for library in try await service.libraries() where !library.isPodcast {
+            let page = try await service.itemsPage(libraryId: library.id, limit: 200, page: 0, sort: "media.duration", desc: false)
+            if let book = page.results.first(where: { !progress.contains($0.id) && $0.duration > 600 }) { return book }
+        }
+        throw XCTSkip("Every book has progress; nothing safe to test with")
+    }
+
+    private struct SessionList: Decodable {
+        struct Session: Decodable { let id: String; let timeListening: Double?; let libraryItemId: String? }
+        let sessions: [Session]
+    }
+
+    func test_librarySyncLoadsTheWholeLibraryAndProgress() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let database = try LibraryDatabase.temporary()
+        let report = try await LibrarySync(database: database, pageSize: 50).sync(service: service)
+        var total = 0
+        for library in try await service.libraries() where !library.isPodcast {
+            total += try await service.itemsPage(libraryId: library.id, limit: 1, page: 0).total
+        }
+        XCTAssertEqual(report.booksUpserted, total)
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir))
+        XCTAssertEqual(cache.books.count, total)
+        XCTAssertFalse(cache.series.isEmpty || cache.authors.isEmpty)
+        let serverProgress = try await service.allProgress().filter { $0.episodeId == nil }.count
+        XCTAssertEqual(try database.progress().count, serverProgress)
+
+        // A second sync is incremental: one page, nothing new.
+        let again = try await LibrarySync(database: database, pageSize: 50).sync(service: service)
+        XCTAssertEqual(again.booksUpserted, 0)
+        auth.signOut()
+    }
+
+    func test_offlineListeningReachesTheServerAsLocalSessions() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let book = try await untouchedBook(service)
+        let journal = ProgressJournal(database: try LibraryDatabase.temporary())
+        let engine = PlayerEngine(service: { LibraryService(client: auth.client) }, tokenProvider: { auth.token }, deviceID: "spokenshelf-live-tests")
+        engine.journal = journal
+        engine.progressStore = PlaybackProgressStore(directory: tempDir)
+
+        // Two listening stretches recorded with no connection, an hour apart.
+        let now = PlaybackProgressStore.nowMillis()
+        journal.append(itemID: book.id, position: 120, duration: book.duration, listened: 60, sessionID: nil, sessionOpen: false, wallTime: now - 3_700_000)
+        journal.append(itemID: book.id, position: 180, duration: book.duration, listened: 60, sessionID: nil, sessionOpen: false, wallTime: now - 3_640_000)
+        journal.append(itemID: book.id, position: 300, duration: book.duration, listened: 45, sessionID: nil, sessionOpen: false, wallTime: now - 60_000)
+
+        var createdSessions: [String] = []
+        defer {
+            Task { @MainActor in
+                for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
+                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                auth.signOut()
+            }
+        }
+
+        await engine.uploadOfflineListening()
+        XCTAssertTrue(journal.unsynced().isEmpty, "every stretch acknowledged")
+
+        let sessions: SessionList = try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "20")])
+        let ours = sessions.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }
+        createdSessions = ours.map(\.id)
+        XCTAssertEqual(ours.count, 2, "one session per stretch")
+        XCTAssertEqual(ours.compactMap(\.timeListening).reduce(0, +), 165, accuracy: 1)
+
+        let progress: MediaProgress = try await auth.client.get("/api/me/progress/\(book.id)")
+        XCTAssertEqual(progress.currentTime, 300, accuracy: 1, "the final position")
+
+        // Retrying the same stretches doesn't add sessions.
+        journal.append(itemID: book.id, position: 300, duration: book.duration, listened: 45, sessionID: nil, sessionOpen: false, wallTime: now - 60_000)
+        await engine.uploadOfflineListening()
+        let after: SessionList = try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "20")])
+        XCTAssertLessThanOrEqual(after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.count, 3)
+        createdSessions = after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.map(\.id)
+        for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
+        try? await auth.client.delete("/api/me/progress/\(book.id)")
+        createdSessions = []
+    }
+
+    func test_bookmarkCreateEditDeleteRoundTrip() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let book = try await untouchedBook(service)
+        let database = try LibraryDatabase.temporary()
+        let store = BookmarkStore(database: database, pending: PendingOperations(database: database), service: { service })
+        let time = Double(Int.random(in: 100...500)) + 0.4
+
+        let created = await store.add(itemID: book.id, time: time, title: "SpokenShelf live test")
+        var me = try await service.me()
+        XCTAssertTrue(me.bookmarks?.contains { $0.libraryItemId == book.id && Int($0.time) == Int(created.time) && $0.title == "SpokenShelf live test" } == true)
+
+        await store.add(itemID: book.id, time: time + 0.3, title: "Edited at the same second")
+        me = try await service.me()
+        let atSecond = me.bookmarks?.filter { $0.libraryItemId == book.id && Int($0.time) == Int(created.time) } ?? []
+        XCTAssertEqual(atSecond.map { $0.title }, ["Edited at the same second"], "the second bookmark edits the first")
+
+        await store.delete(created)
+        me = try await service.me()
+        XCTAssertFalse(me.bookmarks?.contains { $0.libraryItemId == book.id && Int($0.time) == Int(created.time) } == true)
+        auth.signOut()
+    }
+
+    func test_streamingSwitchesToTheDownloadAtTheSamePosition() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let progress = Set(try await service.allProgress().map(\.libraryItemId))
+        var candidate: SpokenShelf.LibraryItem?
+        for library in try await service.libraries() where !library.isPodcast {
+            let page = try await service.itemsPage(libraryId: library.id, limit: 200, page: 0, sort: "size", desc: false)
+            candidate = page.results.first { !progress.contains($0.id) && ($0.size ?? 0) > 0 && ($0.size ?? 0) < 250_000_000 }
+            if candidate != nil { break }
+        }
+        guard let book = candidate else { throw XCTSkip("No small, untouched book to stream and download") }
+
+        let store = DownloadStore(directory: tempDir.appendingPathComponent("downloads"))
+        let manager = DownloadManager(store: store, identifier: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+        let engine = PlayerEngine(service: { LibraryService(client: auth.client) }, tokenProvider: { auth.token }, deviceID: "spokenshelf-live-tests")
+        engine.downloadStore = store
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+        defer {
+            Task { @MainActor in
+                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                auth.signOut()
+            }
+        }
+
+        await engine.load(item: book)
+        XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+        XCTAssertTrue(engine.isStreaming)
+        engine.play()
+        try await manager.startDownload(item: book, auth: auth, allowsCellular: true)
+        let deadline = Date().addingTimeInterval(300)
+        while store.record(for: book.id)?.status != .completed, Date() < deadline {
+            if store.record(for: book.id)?.status == .failed { break }
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        XCTAssertEqual(store.record(for: book.id)?.status, .completed)
+        let before = engine.currentTime
+        engine.switchToDownloadedFilesIfAvailable()
+        XCTAssertFalse(engine.isStreaming)
+        XCTAssertEqual(engine.currentTime, before, accuracy: 1, "the switch keeps the position")
+        try await Task.sleep(for: .seconds(2))
+        XCTAssertGreaterThan(engine.currentTime, before, "plays on from the files")
+        let sessionID = engine.session?.id
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        if let sessionID { try? await auth.client.delete("/api/sessions/\(sessionID)") }
+        manager.remove(id: book.id)
+        try? await auth.client.delete("/api/me/progress/\(book.id)")
+    }
+}

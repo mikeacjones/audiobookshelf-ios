@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// The system bottom accessory while a book is loaded: cover, title, a
+/// thin progress line and play/pause; in the inline placement (tab bar
+/// minimised) just cover, title and play/pause. After a jump it briefly
+/// offers the undo instead of the title.
+struct MiniPlayer: View {
+    let transition: Namespace.ID
+
+    @Environment(AppModel.self) private var model
+    @Environment(PlayerEngine.self) private var player
+    @Environment(PositionHistory.self) private var history
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        HStack(spacing: Spacing.m) {
+            CoverImage(url: player.coverURL, title: player.loadedItem?.title ?? "", cornerRadius: 6)
+                .frame(width: placement == .inline ? 28 : 36, height: placement == .inline ? 28 : 36)
+                .matchedTransitionSource(id: "player-cover", in: transition)
+
+            if let offer = history.undoOffer, offer.itemID == player.loadedItem?.id, !model.isPlayerPresented {
+                Button {
+                    player.undo(offer)
+                } label: {
+                    Label("Back to \(TimeFormat.clock(offer.from))", systemImage: "arrow.uturn.backward")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("mini.undo")
+                Spacer(minLength: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.loadedItem?.title ?? "")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    if placement != .inline {
+                        MiniStatusLine()
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            PlayPauseButton(size: .mini)
+        }
+        .padding(.horizontal, Spacing.m)
+        .overlay(alignment: .bottom) {
+            if placement != .inline {
+                MiniProgressLine().padding(.horizontal, Spacing.l)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { model.isPlayerPresented = true }
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Open player") { model.isPlayerPresented = true }
+        .accessibilityIdentifier("mini.player")
+    }
+}
+
+/// Download progress, sleep timer or author, under the title.
+private struct MiniStatusLine: View {
+    @Environment(PlayerEngine.self) private var player
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(SleepTimer.self) private var sleepTimer
+
+    var body: some View {
+        Group {
+            if let item = player.loadedItem, let record = downloads.record(for: item.id), record.isActive {
+                Text("Downloading \(Int(record.progress * 100))%")
+            } else if sleepTimer.isActive, let remaining = sleepTimer.remaining {
+                let _ = sleepTimer.tickCount
+                Label(TimeFormat.clock(remaining), systemImage: "moon.zzz")
+            } else {
+                Text(player.loadedItem?.authorName ?? "")
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+    }
+}
+
+/// Reads `currentTime`, so only this leaf re-renders twice a second.
+private struct MiniProgressLine: View {
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        GeometryReader { geo in
+            Capsule()
+                .fill(Color.accentColor)
+                .frame(width: geo.size.width * player.progress, height: 2)
+        }
+        .frame(height: 2)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Play/pause wherever it appears. Reads only `state`.
+struct PlayPauseButton: View {
+    enum Size { case mini, large }
+    let size: Size
+
+    @Environment(AppModel.self) private var model
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        Button {
+            model.togglePlayPause()
+        } label: {
+            Group {
+                if player.state == .loading {
+                    ProgressView()
+                } else {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .contentTransition(.symbolEffect(.replace))
+                }
+            }
+            .font(size == .mini ? .title3 : .system(size: 44, weight: .semibold))
+            .frame(width: size == .mini ? 44 : 88, height: size == .mini ? 44 : 88)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+        .accessibilityValue(player.loadedItem?.title ?? "")
+        .accessibilityIdentifier(size == .mini ? "mini.playPause" : "player.playPause")
+    }
+}

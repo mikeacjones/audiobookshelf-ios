@@ -47,9 +47,12 @@ Carthage/Build/
 Carthage/Checkouts
 
 # fastlane
+# App Store Connect API key files never belong in the repo.
+fastlane/*.p8
+fastlane/asc_key*.json
+fastlane/README.md
 fastlane/report.xml
 fastlane/Preview.html
-fastlane/screenshots/**/*.png
 fastlane/test_output
 
 # IDE

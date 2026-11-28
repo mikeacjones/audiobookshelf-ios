@@ -1,29 +1,78 @@
 import SwiftUI
 
+/// Sign-in when signed out, the shell when signed in. The shell appears on
+/// the first frame for a returning user: `AuthStore` starts in `.loading`
+/// only until the Keychain says whether there is a session, and the shell
+/// draws from the cache while the network check runs.
 struct RootView: View {
-    @Environment(AuthStore.self) private var auth
-    @Environment(ThemeManager.self) private var theme
+    let model: AppModel
+    let onEnterDemo: @MainActor @Sendable () -> Void
+    let onLeaveDemo: @MainActor @Sendable () -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var didLaunch = false
 
     var body: some View {
-        ZStack {
-            theme.current.bg.ignoresSafeArea()
-            Group {
-                switch auth.state {
-                case .loading:
-                    ProgressView().tint(theme.current.accent)
-                case .signedOut:
-                    LoginView()
-                case .signedIn:
-                    RootTabView()
+        Group {
+            switch model.auth.state {
+            case .signedIn:
+                AppShell()
+            case .signedOut:
+                LoginView(onTryDemo: onEnterDemo)
+            case .loading:
+                if model.auth.hasStoredSession {
+                    AppShell()
+                } else {
+                    Color(.systemBackground).ignoresSafeArea()
                 }
             }
         }
-        .tint(theme.current.accent)
+        .environment(model)
+        .environment(model.auth)
+        .environment(model.settings)
+        .environment(model.cache)
+        .environment(model.player)
+        .environment(model.downloads)
+        .environment(model.history)
+        .environment(model.queue)
+        .environment(model.bookmarks)
+        .environment(model.sleepTimer)
+        .environment(\.leaveDemo, onLeaveDemo)
         .task {
-            await auth.restore()
+            guard !didLaunch else { return }
+            didLaunch = true
+            model.launch()
+            await model.auth.restore()
+            if model.isDemo, case .signedOut = model.auth.state {
+                await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+            }
             #if DEBUG
-            await auth.debugAutoLoginIfRequested()
+            await model.auth.debugAutoLoginIfRequested()
             #endif
         }
+        .onChange(of: model.auth.state) { old, new in
+            if case .signedIn = new {
+                if case .signedIn = old { return }
+                Task { await model.didSignIn() }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await model.willEnterForeground() } }
+            if phase == .background { model.player.saveNow() }
+        }
+        .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }
+        .onChange(of: model.player.state) { _, _ in model.publishWidgetSnapshot() }
+        .onChange(of: model.player.loadedItem?.id) { _, _ in model.publishWidgetSnapshot(force: true) }
+    }
+}
+
+private struct LeaveDemoKey: EnvironmentKey {
+    static let defaultValue: @MainActor @Sendable () -> Void = {}
+}
+
+extension EnvironmentValues {
+    var leaveDemo: @MainActor @Sendable () -> Void {
+        get { self[LeaveDemoKey.self] }
+        set { self[LeaveDemoKey.self] = newValue }
     }
 }

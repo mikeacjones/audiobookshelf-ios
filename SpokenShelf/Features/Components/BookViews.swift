@@ -1,0 +1,210 @@
+import SwiftUI
+
+/// A cover in a grid or shelf: cover, title, author, progress and a
+/// downloaded mark. Draws from the cache only; the cover is the one async
+/// piece.
+struct BookGridCell: View {
+    let item: LibraryItem
+    var showsAuthor = true
+
+    @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
+
+    var body: some View {
+        let downloaded = downloads.isComplete(item.id)
+        let progress = cache.progress(for: item.id)
+        VStack(alignment: .leading, spacing: Spacing.xs + 2) {
+            CoverImage(url: coverURL, title: item.title, dimmed: cache.isOffline && !downloaded)
+                .overlay(alignment: .bottomTrailing) {
+                    if downloaded {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Color.accentColor)
+                            .font(.callout)
+                            .padding(Spacing.xs + 2)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    if let progress, !progress.isFinished, progress.effectiveProgress > 0 {
+                        ProgressLine(value: progress.effectiveProgress)
+                            .padding(.horizontal, Spacing.s)
+                            .padding(.bottom, Spacing.xs + 2)
+                            .padding(.trailing, downloaded ? 22 : 0)
+                    }
+                }
+            Text(item.title)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(3)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            if showsAuthor, !item.authorName.isEmpty {
+                Text(item.authorName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var coverURL: URL? { LibraryService.coverURL(for: item) }
+}
+
+/// A row in a list: cover, title, author, time left.
+struct BookRow: View {
+    let item: LibraryItem
+    var subtitle: String?
+
+    @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
+
+    var body: some View {
+        let downloaded = downloads.isComplete(item.id)
+        let progress = cache.progress(for: item.id)
+        HStack(spacing: Spacing.m) {
+            CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: 6,
+                       dimmed: cache.isOffline && !downloaded)
+                .frame(width: CoverSize.row, height: CoverSize.row)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(2)
+                Text(subtitle ?? item.authorName)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                HStack(spacing: Spacing.xs) {
+                    if downloaded {
+                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                    }
+                    Text(BookAccessibility.status(item, progress: progress))
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityAddTraits(.isButton)
+    }
+}
+
+struct ProgressLine: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.black.opacity(0.35))
+                Capsule().fill(Color.white).frame(width: max(geo.size.width * value, 3))
+            }
+        }
+        .frame(height: 4)
+        .accessibilityHidden(true)
+    }
+}
+
+enum BookAccessibility {
+    static func status(_ item: LibraryItem, progress: MediaProgress?) -> String {
+        if progress?.isFinished == true { return "Finished" }
+        if let progress, progress.effectiveProgress > 0 {
+            return TimeFormat.left(max(item.duration - progress.currentTime, 0))
+        }
+        return item.duration > 0 ? TimeFormat.short(item.duration) : ""
+    }
+
+    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool) -> String {
+        var parts = [item.title]
+        if !item.authorName.isEmpty { parts.append("by \(item.authorName)") }
+        if progress?.isFinished == true {
+            parts.append("finished")
+        } else if let progress, progress.effectiveProgress > 0 {
+            parts.append("\(Int(progress.effectiveProgress * 100)) percent, \(TimeFormat.spoken(max(item.duration - progress.currentTime, 0))) left")
+        }
+        if downloaded { parts.append("downloaded") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+extension LibraryService {
+    /// The cover URL for a book, from the signed-in server. Set once by
+    /// the app; covers need no token.
+    @MainActor static var coverBase: URL?
+
+    @MainActor static func coverURL(for item: LibraryItem) -> URL? {
+        guard let base = coverBase else { return nil }
+        return base.appendingPathComponent("api/items/\(item.id)/cover")
+    }
+}
+
+/// The long-press menu and VoiceOver actions for a book, everywhere.
+struct BookMenu: ViewModifier {
+    let item: LibraryItem
+    var showsRemoveFromContinue = false
+
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(UpNextQueue.self) private var queue
+
+    func body(content: Content) -> some View {
+        let finished = cache.progress(for: item.id)?.isFinished == true
+        let record = downloads.record(for: item.id)
+        content
+            .contextMenu {
+                Button("Play", systemImage: "play.fill") { model.play(item) }
+                if record == nil || record?.status == .failed || (record?.status == .paused) {
+                    Button("Download", systemImage: "arrow.down.circle") { model.download(item) }
+                } else {
+                    Button("Remove Download", systemImage: "trash", role: .destructive) { model.removeDownload(item) }
+                }
+                if queue.contains(item.id) {
+                    Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
+                } else {
+                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
+                    Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
+                }
+                Button(finished ? "Mark as Unfinished" : "Mark as Finished",
+                       systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
+                    model.markFinished(item, !finished)
+                }
+                if showsRemoveFromContinue {
+                    Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }
+                }
+            }
+            .accessibilityAction(named: "Play") { model.play(item) }
+            .accessibilityAction(named: record == nil ? "Download" : "Remove download") {
+                record == nil ? model.download(item) : model.removeDownload(item)
+            }
+            .accessibilityAction(named: "Add to Up Next") { queue.append(item.id) }
+    }
+}
+
+extension View {
+    func bookMenu(_ item: LibraryItem, removeFromContinue: Bool = false) -> some View {
+        modifier(BookMenu(item: item, showsRemoveFromContinue: removeFromContinue))
+    }
+}
+
+/// A book cover that opens detail, or explains it can't while offline.
+struct BookLink<Label: View>: View {
+    let item: LibraryItem
+    @ViewBuilder let label: () -> Label
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Button {
+            model.show(.book(item.id))
+        } label: {
+            label()
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("book.\(item.id)")
+    }
+}

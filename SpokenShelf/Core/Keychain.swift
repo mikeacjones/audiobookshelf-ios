@@ -71,5 +71,7 @@ extension Keychain {
         static let serverURL = "server.url"
         static let username = "server.username"
         static let password = "server.password"
+        static let localURL = "server.localURL"
+        static let customHeaders = "server.customHeaders"
     }
 }

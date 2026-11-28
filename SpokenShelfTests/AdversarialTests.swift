@@ -415,7 +415,8 @@ final class AdversarialPlayerTests: XCTestCase {
             XCTAssertTrue((0...100).contains(engine.currentTime), "seek(to: \(target)) -> \(engine.currentTime)")
             XCTAssertTrue((0...1).contains(engine.progress))
         }
-        engine.skipInterval = .infinity
+        engine.skipForwardInterval = .infinity
+        engine.skipBackInterval = -.infinity
         engine.skipForward()
         engine.skipBackward()
         engine.skipForward(seconds: .nan)

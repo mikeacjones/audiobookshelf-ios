@@ -6,6 +6,8 @@ struct APIClient: Sendable {
     let session: URLSession
     let decoder: JSONDecoder
     let encoder: JSONEncoder
+    /// The server's custom headers, added to every request. Never logged.
+    var extraHeaders: [String: String] = [:]
 
     /// When set, supplies the bearer token for each request instead of the
     /// `token` snapshot. Access tokens expire (one hour by default on
@@ -34,7 +36,8 @@ struct APIClient: Sendable {
             token: token,
             session: sharedSession,
             decoder: JSONDecoder(),
-            encoder: JSONEncoder()
+            encoder: JSONEncoder(),
+            extraHeaders: config.customHeaders
         )
     }
 
@@ -62,6 +65,9 @@ struct APIClient: Sendable {
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
+        for (name, value) in extraHeaders {
+            req.setValue(value, forHTTPHeaderField: name)
+        }
         if body != nil {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body

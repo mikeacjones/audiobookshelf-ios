@@ -1,13 +1,67 @@
 import Foundation
 import Observation
 
+/// Every user setting, with the defaults from the redesign. Values live in
+/// UserDefaults under `settings.v2.*`; secrets (custom headers) live in the
+/// Keychain, see `ServerConfigStore`.
 @Observable
 @MainActor
 final class SettingsStore {
-    static let skipIntervalOptions: [Int] = [10, 15, 30, 60]
-    static let speedOptions: [Double] = [0.75, 1.0, 1.2, 1.5, 2.0]
+    enum ScrubberScope: String, CaseIterable, Identifiable, Sendable {
+        case chapter, book
+        var id: String { rawValue }
+        var label: String { self == .chapter ? "Chapter" : "Whole Book" }
+    }
 
-    private enum Key {
+    enum LockScreenButtons: String, CaseIterable, Identifiable, Sendable {
+        case skip, chapters, none
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .skip: "Skip"
+            case .chapters: "Chapters"
+            case .none: "None"
+            }
+        }
+    }
+
+    enum HeadphonePresses: String, CaseIterable, Identifiable, Sendable {
+        case skip, chapters
+        var id: String { rawValue }
+        var label: String { self == .skip ? "Skip" : "Chapters" }
+    }
+
+    static let skipIntervalOptions: [Int] = [5, 10, 15, 30, 45, 60, 90]
+    static let speedRange: ClosedRange<Double> = 0.5...3.0
+    static let speedStep = 0.05
+
+    enum Key {
+        static let version = "settings.version"
+        static let skipBack = "settings.v2.skipBack"
+        static let skipForward = "settings.v2.skipForward"
+        static let smartRewind = "settings.v2.smartRewind"
+        static let rememberSpeedPerBook = "settings.v2.rememberSpeedPerBook"
+        static let defaultSpeed = "settings.v2.defaultSpeed"
+        static let scrubberScope = "settings.v2.scrubberScope"
+        static let continueSeries = "settings.v2.continueSeries"
+        static let lockScreenScrubbing = "settings.v2.lockScreenScrubbing"
+        static let lockScreenButtons = "settings.v2.lockScreenButtons"
+        static let headphonePresses = "settings.v2.headphonePresses"
+        static let limitLockScreenControls = "settings.v2.limitLockScreenControls"
+        static let autoDownload = "settings.v2.autoDownload"
+        static let autoDownloadNext = "settings.v2.autoDownloadNext"
+        static let downloadCellular = "settings.v2.downloadCellular"
+        static let removeFinished = "settings.v2.removeFinished"
+        static let sleepMinutes = "settings.v2.sleepMinutes"
+        static let sleepFade = "settings.v2.sleepFade"
+        static let shakeToExtend = "settings.v2.shakeToExtend"
+        static let autoSleep = "settings.v2.autoSleep"
+        static let autoSleepStart = "settings.v2.autoSleepStart"
+        static let autoSleepEnd = "settings.v2.autoSleepEnd"
+    }
+
+    /// Keys from before the redesign, read once by `migrate`.
+    enum LegacyKey {
         static let disableScrubbing = "abs.settings.disableScrubbing"
         static let disableSkipButtons = "abs.settings.disableSkipButtons"
         static let defaultSpeed = "abs.settings.defaultSpeed"
@@ -15,40 +69,147 @@ final class SettingsStore {
         static let autoDownload = "abs.settings.autoDownload"
         static let downloadCellular = "abs.settings.downloadCellular"
         static let themeKind = "abs.themeKind"
+        static let homeHidden = "home.hiddenShelves.v1"
+        static var all: [String] { [disableScrubbing, disableSkipButtons, defaultSpeed, skipInterval, autoDownload, downloadCellular, themeKind, homeHidden] }
     }
 
-    private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Called after any change, so the player and lock screen apply it
+    /// immediately.
+    @ObservationIgnored var onChange: (() -> Void)?
 
-    var disableScrubbing: Bool {
-        didSet { defaults.set(disableScrubbing, forKey: Key.disableScrubbing); onChange?() }
-    }
-    var disableSkipButtons: Bool {
-        didSet { defaults.set(disableSkipButtons, forKey: Key.disableSkipButtons); onChange?() }
-    }
-    var defaultSpeed: Double {
-        didSet { defaults.set(defaultSpeed, forKey: Key.defaultSpeed); onChange?() }
-    }
-    var skipInterval: Int {
-        didSet { defaults.set(skipInterval, forKey: Key.skipInterval); onChange?() }
-    }
-    var autoDownload: Bool {
-        didSet { defaults.set(autoDownload, forKey: Key.autoDownload); onChange?() }
-    }
-    var downloadCellular: Bool {
-        didSet { defaults.set(downloadCellular, forKey: Key.downloadCellular); onChange?() }
-    }
+    // Playback
+    var skipBackInterval: Int { didSet { store(skipBackInterval, Key.skipBack) } }
+    var skipForwardInterval: Int { didSet { store(skipForwardInterval, Key.skipForward) } }
+    var smartRewind: Bool { didSet { store(smartRewind, Key.smartRewind) } }
+    var rememberSpeedPerBook: Bool { didSet { store(rememberSpeedPerBook, Key.rememberSpeedPerBook) } }
+    var defaultSpeed: Double { didSet { store(defaultSpeed, Key.defaultSpeed) } }
+    var scrubberScope: ScrubberScope { didSet { store(scrubberScope.rawValue, Key.scrubberScope) } }
+    var continueToNextInSeries: Bool { didSet { store(continueToNextInSeries, Key.continueSeries) } }
 
-    var onChange: (() -> Void)?
+    // Lock screen and remotes
+    var lockScreenScrubbing: Bool { didSet { store(lockScreenScrubbing, Key.lockScreenScrubbing) } }
+    var lockScreenButtons: LockScreenButtons { didSet { store(lockScreenButtons.rawValue, Key.lockScreenButtons) } }
+    var headphonePresses: HeadphonePresses { didSet { store(headphonePresses.rawValue, Key.headphonePresses) } }
+    /// The master switch: lock screen, Control Center, CarPlay and remotes
+    /// offer play/pause only.
+    var limitLockScreenControls: Bool { didSet { store(limitLockScreenControls, Key.limitLockScreenControls) } }
+
+    // Downloads
+    var autoDownload: Bool { didSet { store(autoDownload, Key.autoDownload) } }
+    var autoDownloadNextInSeries: Bool { didSet { store(autoDownloadNextInSeries, Key.autoDownloadNext) } }
+    var downloadOverCellular: Bool { didSet { store(downloadOverCellular, Key.downloadCellular) } }
+    var removeFinished: RemoveFinished { didSet { store(removeFinished.rawValue, Key.removeFinished) } }
+
+    // Sleep timer
+    var sleepTimerMinutes: Int { didSet { store(sleepTimerMinutes, Key.sleepMinutes) } }
+    var sleepTimerFade: Bool { didSet { store(sleepTimerFade, Key.sleepFade) } }
+    var shakeToExtend: Bool { didSet { store(shakeToExtend, Key.shakeToExtend) } }
+    var autoSleepTimer: Bool { didSet { store(autoSleepTimer, Key.autoSleep) } }
+    /// Minutes after midnight.
+    var autoSleepStart: Int { didSet { store(autoSleepStart, Key.autoSleepStart) } }
+    var autoSleepEnd: Int { didSet { store(autoSleepEnd, Key.autoSleepEnd) } }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.disableScrubbing = defaults.bool(forKey: Key.disableScrubbing)
-        self.disableSkipButtons = defaults.bool(forKey: Key.disableSkipButtons)
-        let storedSpeed = defaults.double(forKey: Key.defaultSpeed)
-        self.defaultSpeed = storedSpeed == 0 ? 1.0 : storedSpeed
-        let storedInterval = defaults.integer(forKey: Key.skipInterval)
-        self.skipInterval = storedInterval == 0 ? 30 : storedInterval
-        self.autoDownload = defaults.bool(forKey: Key.autoDownload)
-        self.downloadCellular = defaults.bool(forKey: Key.downloadCellular)
+        Self.migrate(defaults)
+        func int(_ key: String, _ fallback: Int) -> Int { defaults.object(forKey: key) as? Int ?? fallback }
+        func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
+        func double(_ key: String, _ fallback: Double) -> Double { defaults.object(forKey: key) as? Double ?? fallback }
+        func string(_ key: String) -> String? { defaults.string(forKey: key) }
+
+        skipBackInterval = int(Key.skipBack, 15)
+        skipForwardInterval = int(Key.skipForward, 30)
+        smartRewind = bool(Key.smartRewind, true)
+        rememberSpeedPerBook = bool(Key.rememberSpeedPerBook, true)
+        defaultSpeed = Self.clampSpeed(double(Key.defaultSpeed, 1.0))
+        scrubberScope = string(Key.scrubberScope).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
+        continueToNextInSeries = bool(Key.continueSeries, true)
+        lockScreenScrubbing = bool(Key.lockScreenScrubbing, false)
+        lockScreenButtons = string(Key.lockScreenButtons).flatMap(LockScreenButtons.init(rawValue:)) ?? .skip
+        headphonePresses = string(Key.headphonePresses).flatMap(HeadphonePresses.init(rawValue:)) ?? .skip
+        limitLockScreenControls = bool(Key.limitLockScreenControls, false)
+        autoDownload = bool(Key.autoDownload, true)
+        autoDownloadNextInSeries = bool(Key.autoDownloadNext, false)
+        downloadOverCellular = bool(Key.downloadCellular, false)
+        removeFinished = string(Key.removeFinished).flatMap(RemoveFinished.init(rawValue:)) ?? .afterOneDay
+        sleepTimerMinutes = int(Key.sleepMinutes, 30)
+        sleepTimerFade = bool(Key.sleepFade, true)
+        shakeToExtend = bool(Key.shakeToExtend, true)
+        autoSleepTimer = bool(Key.autoSleep, false)
+        autoSleepStart = int(Key.autoSleepStart, 22 * 60)
+        autoSleepEnd = int(Key.autoSleepEnd, 6 * 60)
+    }
+
+    static func clampSpeed(_ speed: Double) -> Double {
+        guard speed.isFinite else { return 1 }
+        let stepped = (speed / speedStep).rounded() * speedStep
+        return min(max(stepped, speedRange.lowerBound), speedRange.upperBound)
+    }
+
+    private func store(_ value: Any, _ key: String) {
+        defaults.set(value, forKey: key)
+        onChange?()
+    }
+
+    /// Carries settings from before the redesign over once:
+    /// - the old single skip interval becomes the forward interval, and
+    ///   back defaults to 15;
+    /// - "disable scrubbing" means lock-screen scrubbing stays off, and a
+    ///   user who had explicitly allowed scrubbing keeps it;
+    /// - "disable skip buttons" becomes lock-screen buttons None;
+    /// - auto-download becomes on unless the user had set it either way;
+    /// - default speed and cellular downloads carry over;
+    /// - the theme and Home customisation keys are dropped.
+    static func migrate(_ defaults: UserDefaults) {
+        guard defaults.integer(forKey: Key.version) < 2 else { return }
+        if defaults.object(forKey: Key.skipForward) == nil, let old = defaults.object(forKey: LegacyKey.skipInterval) as? Int, old > 0 {
+            defaults.set(old, forKey: Key.skipForward)
+        }
+        if let disabled = defaults.object(forKey: LegacyKey.disableScrubbing) as? Bool {
+            defaults.set(!disabled, forKey: Key.lockScreenScrubbing)
+        }
+        if defaults.object(forKey: LegacyKey.disableSkipButtons) as? Bool == true {
+            defaults.set(LockScreenButtons.none.rawValue, forKey: Key.lockScreenButtons)
+        }
+        if let auto = defaults.object(forKey: LegacyKey.autoDownload) as? Bool {
+            defaults.set(auto, forKey: Key.autoDownload)
+        }
+        if let speed = defaults.object(forKey: LegacyKey.defaultSpeed) as? Double, speed > 0 {
+            defaults.set(clampSpeed(speed), forKey: Key.defaultSpeed)
+        }
+        if let cellular = defaults.object(forKey: LegacyKey.downloadCellular) as? Bool {
+            defaults.set(cellular, forKey: Key.downloadCellular)
+        }
+        for key in LegacyKey.all { defaults.removeObject(forKey: key) }
+        defaults.set(2, forKey: Key.version)
+    }
+
+    /// A text dump for the diagnostics export: setting names and values
+    /// only, nothing identifying.
+    var diagnosticsSummary: [String] {
+        [
+            "skipBack=\(skipBackInterval)", "skipForward=\(skipForwardInterval)", "smartRewind=\(smartRewind)",
+            "rememberSpeedPerBook=\(rememberSpeedPerBook)", "defaultSpeed=\(defaultSpeed)",
+            "scrubberScope=\(scrubberScope.rawValue)", "continueSeries=\(continueToNextInSeries)",
+            "lockScreenScrubbing=\(lockScreenScrubbing)", "lockScreenButtons=\(lockScreenButtons.rawValue)",
+            "headphonePresses=\(headphonePresses.rawValue)", "limitLockScreenControls=\(limitLockScreenControls)",
+            "autoDownload=\(autoDownload)", "autoDownloadNext=\(autoDownloadNextInSeries)",
+            "downloadCellular=\(downloadOverCellular)", "removeFinished=\(removeFinished.rawValue)",
+            "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)",
+            "autoSleep=\(autoSleepTimer)",
+        ]
+    }
+}
+
+extension RemoveFinished: Identifiable {
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .never: "Never"
+        case .immediately: "Immediately"
+        case .afterOneDay: "After 1 Day"
+        case .afterSevenDays: "After 7 Days"
+        }
     }
 }

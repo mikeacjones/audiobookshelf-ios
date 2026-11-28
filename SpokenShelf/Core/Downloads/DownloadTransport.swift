@@ -1,0 +1,222 @@
+import Foundation
+
+/// A transfer the transport is running, as reported after a relaunch.
+struct DownloadTransportTask: Sendable, Hashable {
+    let id: Int
+    /// The `TaskTag` the task was started with.
+    let tag: String
+}
+
+/// Why a transfer ended without a file.
+struct DownloadTransportFailure: Sendable, Hashable {
+    let domain: String
+    let code: Int
+    let message: String
+
+    init(domain: String, code: Int, message: String) {
+        self.domain = domain
+        self.code = code
+        self.message = message
+    }
+
+    init(_ error: Error) {
+        let ns = error as NSError
+        self.init(domain: ns.domain, code: ns.code, message: ns.localizedDescription)
+    }
+
+    /// Network conditions that usually clear up on their own.
+    var isTransient: Bool {
+        guard domain == NSURLErrorDomain else { return false }
+        return Self.transientURLErrors.contains(code)
+    }
+
+    private static let transientURLErrors: Set<Int> = [
+        NSURLErrorTimedOut,
+        NSURLErrorNetworkConnectionLost,
+        NSURLErrorNotConnectedToInternet,
+        NSURLErrorCannotConnectToHost,
+        NSURLErrorCannotFindHost,
+        NSURLErrorDNSLookupFailed,
+        NSURLErrorDataNotAllowed,
+        NSURLErrorInternationalRoamingOff,
+        NSURLErrorCallIsActive,
+        NSURLErrorBackgroundSessionWasDisconnected,
+        NSURLErrorSecureConnectionFailed,
+        NSURLErrorResourceUnavailable,
+    ]
+}
+
+/// What a transport reports about a transfer. Events arrive on the main
+/// actor, in the order the transport saw them.
+enum DownloadTransportEvent: Sendable {
+    /// `written` counts from the start of the file, including any resumed
+    /// prefix. `expected` is the transfer's own size estimate.
+    case progress(taskID: Int, tag: String, written: Int64, expected: Int64?)
+    /// The server answered and the body is in `file`, a staging file the
+    /// receiver now owns (moves or deletes). `file` is nil when staging
+    /// failed. `expectedBytes` is the full file size from the response
+    /// (Content-Range total, or Content-Length of a 200), when known.
+    case finished(taskID: Int, tag: String, file: URL?, statusCode: Int?, expectedBytes: Int64?)
+    /// The transfer ended without a response body. Cancellations the
+    /// receiver asked for are not reported.
+    case failed(taskID: Int, tag: String, failure: DownloadTransportFailure, resumeData: Data?)
+}
+
+/// The network side of `DownloadManager`. A background `URLSession` can't
+/// be stubbed with `URLProtocol`, so tests swap in a fake that drives
+/// these events directly.
+@MainActor
+protocol DownloadTransport: AnyObject {
+    var onEvent: (@MainActor (DownloadTransportEvent) -> Void)? { get set }
+    /// Starts a transfer, from `resumeData` when given, and returns its id.
+    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int
+    /// Stops a transfer. With `producingResumeData`, `completion` receives
+    /// the data to resume it from later, when the server allows it.
+    func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void)
+    /// Transfers still running from an earlier launch.
+    func existingTasks(_ completion: @escaping @MainActor ([DownloadTransportTask]) -> Void)
+}
+
+/// The production transport: a background `URLSession`, so transfers carry
+/// on while the app is suspended or terminated. Each task's
+/// `taskDescription` holds its `TaskTag`, which the system persists with
+/// the task.
+@MainActor
+final class URLSessionDownloadTransport: NSObject, DownloadTransport {
+    var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+    private var session: URLSession!
+    private var tasks: [Int: URLSessionDownloadTask] = [:]
+
+    init(identifier: String) {
+        super.init()
+        let config = URLSessionConfiguration.background(withIdentifier: identifier)
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
+        config.allowsCellularAccess = true // narrowed per request
+        session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+    }
+
+    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+        var task: URLSessionDownloadTask?
+        if let resumeData {
+            // Resume data that's corrupt or from another OS version can
+            // raise instead of returning a task; that path is ObjC-only,
+            // so validate the plist shape first.
+            if (try? PropertyListSerialization.propertyList(from: resumeData, format: nil)) != nil {
+                task = session.downloadTask(withResumeData: resumeData)
+            }
+        }
+        let resolved = task ?? session.downloadTask(with: request)
+        resolved.taskDescription = tag
+        tasks[resolved.taskIdentifier] = resolved
+        resolved.resume()
+        return resolved.taskIdentifier
+    }
+
+    func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void) {
+        guard let task = tasks.removeValue(forKey: taskID) else {
+            completion(nil)
+            return
+        }
+        if producingResumeData {
+            task.cancel { data in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { completion(data) }
+                }
+            }
+        } else {
+            task.cancel()
+            completion(nil)
+        }
+    }
+
+    func existingTasks(_ completion: @escaping @MainActor ([DownloadTransportTask]) -> Void) {
+        session.getAllTasks { @Sendable existing in
+            let downloads = existing
+                .compactMap { $0 as? URLSessionDownloadTask }
+                .filter { $0.state != .completed && $0.state != .canceling }
+            let found = downloads.compactMap { task in
+                task.taskDescription.map { (task.taskIdentifier, $0) }
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    for task in downloads { self.tasks[task.taskIdentifier] = task }
+                    completion(found.map { DownloadTransportTask(id: $0.0, tag: $0.1) })
+                }
+            }
+        }
+    }
+
+    /// Delivers on the main queue, in order, so a progress event can't
+    /// overtake the completion that follows it.
+    private nonisolated func deliver(_ event: DownloadTransportEvent, forget taskID: Int? = nil) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let taskID { self.tasks.removeValue(forKey: taskID) }
+                self.onEvent?(event)
+            }
+        }
+    }
+
+    /// The full size of the file the response is for.
+    nonisolated static func expectedFileSize(from response: HTTPURLResponse?) -> Int64? {
+        guard let response else { return nil }
+        if response.statusCode == 206,
+           let range = response.value(forHTTPHeaderField: "Content-Range"),
+           let slash = range.lastIndex(of: "/"),
+           let total = Int64(range[range.index(after: slash)...].trimmingCharacters(in: .whitespaces)) {
+            return total
+        }
+        if response.statusCode == 200, response.expectedContentLength > 0 {
+            return response.expectedContentLength
+        }
+        return nil
+    }
+}
+
+extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard let tag = downloadTask.taskDescription else { return }
+        let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
+        deliver(.progress(taskID: downloadTask.taskIdentifier, tag: tag, written: totalBytesWritten, expected: expected))
+    }
+
+    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        guard let tag = downloadTask.taskDescription else { return }
+        let response = downloadTask.response as? HTTPURLResponse
+        // Move synchronously: the system deletes `location` when this
+        // callback returns.
+        let fm = FileManager.default
+        let staged = fm.temporaryDirectory.appendingPathComponent("download-\(UUID().uuidString)")
+        let file: URL? = (try? fm.moveItem(at: location, to: staged)) != nil ? staged : nil
+        deliver(
+            .finished(
+                taskID: downloadTask.taskIdentifier,
+                tag: tag,
+                file: file,
+                statusCode: response?.statusCode,
+                expectedBytes: Self.expectedFileSize(from: response)
+            ),
+            forget: downloadTask.taskIdentifier
+        )
+    }
+
+    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let error, let tag = task.taskDescription else { return }
+        let ns = error as NSError
+        // Cancellations are the manager's own (pause, cancel, remove).
+        if ns.domain == NSURLErrorDomain, ns.code == NSURLErrorCancelled { return }
+        let resumeData = ns.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
+        deliver(
+            .failed(taskID: task.taskIdentifier, tag: tag, failure: DownloadTransportFailure(error), resumeData: resumeData),
+            forget: task.taskIdentifier
+        )
+    }
+
+    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+        guard let identifier = session.configuration.identifier else { return }
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { BackgroundDownloadEvents.finish(identifier) }
+        }
+    }
+}

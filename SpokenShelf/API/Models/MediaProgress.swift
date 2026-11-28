@@ -4,14 +4,14 @@ struct MediaProgress: Decodable, Hashable, Identifiable {
     let id: String
     let libraryItemId: String
     let episodeId: String?
-    let duration: Double
-    let progress: Double
-    let currentTime: Double
-    let isFinished: Bool
-    let hideFromContinueListening: Bool?
-    let lastUpdate: Int64?
-    let startedAt: Int64?
-    let finishedAt: Int64?
+    var duration: Double
+    var progress: Double
+    var currentTime: Double
+    var isFinished: Bool
+    var hideFromContinueListening: Bool?
+    var lastUpdate: Int64?
+    var startedAt: Int64?
+    var finishedAt: Int64?
 
     /// AudiobookShelf sometimes reports `progress = 0` even when `currentTime`
     /// has advanced into the book (e.g. on items first synced from another

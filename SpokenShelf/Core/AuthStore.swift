@@ -43,6 +43,12 @@ final class AuthStore {
         return keychain.get(Keychain.Key.token)
     }
 
+    /// A session is saved on this device: the shell can draw from the
+    /// cache before the server confirms it.
+    var hasStoredSession: Bool {
+        token?.isEmpty == false && serverStore.config.baseURL != nil
+    }
+
     private var refreshToken: String? {
         let value = keychain.get(Keychain.Key.refreshToken)
         return value?.isEmpty == false ? value : nil
@@ -52,6 +58,7 @@ final class AuthStore {
     /// refreshes it when the server answers 401.
     var client: APIClient {
         var client = clientFactory(serverStore.config, token)
+        client.extraHeaders = serverStore.customHeaders
         client.currentToken = { [keychain] in AuthStore.bearerToken(in: keychain) }
         client.authRecovery = { [weak self] rejected in
             await self?.recoverToken(rejected: rejected)
@@ -61,7 +68,9 @@ final class AuthStore {
 
     /// A client with no token and no recovery, for the auth endpoints.
     private var bareClient: APIClient {
-        clientFactory(serverStore.config, nil)
+        var client = clientFactory(serverStore.config, nil)
+        client.extraHeaders = serverStore.customHeaders
+        return client
     }
 
     func restore() async {
@@ -109,6 +118,16 @@ final class AuthStore {
         } catch {
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// Stores the tokens from a sign-in that didn't use a password (single
+    /// sign-on). Without a saved password, a refused refresh token ends
+    /// the session and the sign-in screen returns, which is correct.
+    func completeExternalSignIn(url: String, user: LoginUser) throws {
+        sessionEpoch += 1
+        try serverStore.save(url: url, username: user.username)
+        try store(user)
+        state = .signedIn(user: AuthUser(from: user))
     }
 
     func signOut() {

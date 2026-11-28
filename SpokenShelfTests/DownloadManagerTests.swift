@@ -1,0 +1,523 @@
+import XCTest
+@testable import SpokenShelf
+
+/// Drives `DownloadManager` through a fake transport, standing in for the
+/// background `URLSession` that `URLProtocol` stubs can't reach.
+@MainActor
+final class FakeDownloadTransport: DownloadTransport {
+    struct Started {
+        let id: Int
+        let request: URLRequest
+        let resumeData: Data?
+        let tag: TaskTag
+    }
+
+    var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+    private(set) var started: [Started] = []
+    private(set) var active: [Int: TaskTag] = [:]
+    private(set) var maxActive = 0
+    private(set) var cancelled: [Int] = []
+    var existing: [DownloadTransportTask] = []
+    private var nextID: Int
+    private let staging: URL
+
+    init(staging: URL, firstID: Int = 100) {
+        self.staging = staging
+        self.nextID = firstID
+    }
+
+    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+        nextID += 1
+        let parsed = TaskTag(tag)!
+        started.append(Started(id: nextID, request: request, resumeData: resumeData, tag: parsed))
+        active[nextID] = parsed
+        maxActive = max(maxActive, active.count)
+        return nextID
+    }
+
+    func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void) {
+        active.removeValue(forKey: taskID)
+        cancelled.append(taskID)
+        let data = producingResumeData ? Data("resume-\(taskID)".utf8) : nil
+        Task { @MainActor in completion(data) }
+    }
+
+    func existingTasks(_ completion: @escaping @MainActor ([DownloadTransportTask]) -> Void) {
+        for task in existing { active[task.id] = TaskTag(task.tag) }
+        let tasks = existing
+        Task { @MainActor in completion(tasks) }
+    }
+
+    // MARK: Driving events
+
+    func task(for recordID: String, part: Int) -> Int? {
+        active.first { $0.value.recordID == recordID && $0.value.partIndex == part }?.key
+    }
+
+    func progress(_ id: Int, written: Int64, expected: Int64? = nil) {
+        guard let tag = active[id] else { return }
+        onEvent?(.progress(taskID: id, tag: tag.encoded, written: written, expected: expected))
+    }
+
+    func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil) {
+        guard let tag = active.removeValue(forKey: id) else { return }
+        let file = staging.appendingPathComponent(UUID().uuidString)
+        try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        try? Data(repeating: 0x61, count: bytes).write(to: file)
+        onEvent?(.finished(taskID: id, tag: tag.encoded, file: file, statusCode: status, expectedBytes: expected))
+    }
+
+    func fail(_ id: Int, code: Int = NSURLErrorNetworkConnectionLost, resumeData: Data? = nil) {
+        guard let tag = active.removeValue(forKey: id) else { return }
+        let failure = DownloadTransportFailure(domain: NSURLErrorDomain, code: code, message: "error \(code)")
+        onEvent?(.failed(taskID: id, tag: tag.encoded, failure: failure, resumeData: resumeData))
+    }
+}
+
+@MainActor
+private final class Calls {
+    var rejected: [String?] = []
+}
+
+@MainActor
+final class DownloadManagerTests: XCTestCase {
+    private var tempDir: URL!
+    private var store: DownloadStore!
+    private var transport: FakeDownloadTransport!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        store = DownloadStore(directory: tempDir.appendingPathComponent("Downloads"))
+        transport = FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging"))
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    // MARK: Helpers
+
+    private func makeManager(
+        refreshToken: (@MainActor (String?) async -> String?)? = nil,
+        localSource: (@Sendable (URL) -> URL?)? = nil
+    ) async -> DownloadManager {
+        let manager = DownloadManager(
+            store: store,
+            transport: transport,
+            refreshToken: refreshToken,
+            localSourceProvider: localSource,
+            retryDelay: { _ in 0 },
+            relaunchGrace: 0
+        )
+        // Let the relaunch adoption finish.
+        await settle()
+        return manager
+    }
+
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    private func waitUntil(
+        _ what: String,
+        timeout: TimeInterval = 2,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        _ condition: () -> Bool
+    ) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition() {
+            if Date() > deadline {
+                XCTFail("Timed out waiting for \(what)", file: file, line: line)
+                return
+            }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+    }
+
+    private func item(_ id: String, title: String = "Book") throws -> SpokenShelf.LibraryItem {
+        let object: [String: Any] = [
+            "id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+            "media": ["id": "m-\(id)", "metadata": ["title": title], "duration": 100],
+        ]
+        return try JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func parts(_ id: String, count: Int, size: Int64? = 100) -> [DownloadManager.PartRequest] {
+        (1...count).map { n in
+            DownloadManager.PartRequest(
+                index: n,
+                url: URL(string: "https://example.com/api/items/\(id)/file/\(n)")!,
+                fileName: "\(id)-\(n).mp3",
+                startOffset: Double(n - 1) * 10,
+                duration: 10,
+                expectedBytes: size
+            )
+        }
+    }
+
+    private func start(_ manager: DownloadManager, _ id: String, parts count: Int, size: Int64? = 100, token: String? = "token-1") throws {
+        manager.start(item: try item(id), parts: parts(id, count: count, size: size), token: token, allowsCellular: false)
+    }
+
+    private func onlyTask(_ id: String, part: Int = 1, file: StaticString = #filePath, line: UInt = #line) throws -> Int {
+        try XCTUnwrap(transport.task(for: id, part: part), "no transfer for \(id) part \(part)", file: file, line: line)
+    }
+
+    // MARK: Custom headers
+
+    func test_customHeadersGoOnDownloadRequestsNotInTheURL() async throws {
+        let manager = await makeManager()
+        manager.extraHeaders = { ["X-Proxy-Key": "secret-value"] }
+        try start(manager, "hdr", parts: 1)
+        let request = try XCTUnwrap(transport.started.last?.request)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Proxy-Key"), "secret-value")
+        XCTAssertFalse(request.url!.absoluteString.contains("secret-value"))
+        XCTAssertFalse(request.url!.absoluteString.contains("token"))
+    }
+
+    // MARK: Resume
+
+    func test_pauseThenResumeContinuesFromResumeData() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        let first = try onlyTask("book")
+        transport.progress(first, written: 40, expected: 100)
+        XCTAssertEqual(store.record(for: "book")?.progress ?? 0, 0.4, accuracy: 0.001)
+
+        manager.pause(id: "book")
+        XCTAssertEqual(store.record(for: "book")?.status, .paused)
+        XCTAssertEqual(transport.cancelled, [first])
+        await waitUntil("resume data saved") { store.resumeData(recordID: "book", partIndex: 1) != nil }
+        XCTAssertEqual(store.record(for: "book")?.progress ?? 0, 0.4, accuracy: 0.001, "pause keeps partial progress")
+        let onDisk = try String(contentsOf: store.metadataURL, encoding: .utf8)
+        XCTAssertFalse(onDisk.contains("resume-\(first)"), "resume data is not in downloads.json")
+
+        manager.resume(id: "book")
+        let second = try onlyTask("book")
+        XCTAssertNotEqual(second, first)
+        XCTAssertEqual(transport.started.last?.resumeData, Data("resume-\(first)".utf8), "resumed from resume data, not from zero")
+        transport.progress(second, written: 70)
+        transport.finish(second, bytes: 100)
+        XCTAssertEqual(store.record(for: "book")?.status, .completed)
+        XCTAssertTrue(store.isComplete("book"))
+        XCTAssertNil(store.resumeData(recordID: "book", partIndex: 1), "resume data is cleaned up after success")
+    }
+
+    func test_failureResumeDataIsUsedForTheRetry() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        let first = try onlyTask("book")
+        transport.fail(first, code: NSURLErrorTimedOut, resumeData: Data("partial".utf8))
+        await waitUntil("retry") { self.transport.started.count == 2 }
+        XCTAssertEqual(transport.started.last?.resumeData, Data("partial".utf8))
+        _ = manager
+    }
+
+    // MARK: Retry
+
+    func test_serverErrorTwiceThenSuccessCompletes() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        transport.finish(try onlyTask("book"), bytes: 20, status: 500)
+        await waitUntil("first retry") { self.transport.started.count == 2 }
+        XCTAssertEqual(store.record(for: "book")?.status, .downloading)
+        transport.finish(try onlyTask("book"), bytes: 20, status: 503)
+        await waitUntil("second retry") { self.transport.started.count == 3 }
+        transport.finish(try onlyTask("book"), bytes: 100)
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .completed)
+        XCTAssertNil(record.lastError)
+        XCTAssertEqual(try Data(contentsOf: store.localURL(for: record.resolvedParts[0])).count, 100, "the error bodies were not saved")
+        _ = manager
+    }
+
+    func test_tooManyRequestsAndTimeoutsAreRetried() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        transport.finish(try onlyTask("book"), bytes: 5, status: 429)
+        await waitUntil("retry after 429") { self.transport.started.count == 2 }
+        transport.fail(try onlyTask("book"), code: NSURLErrorNotConnectedToInternet)
+        await waitUntil("retry after offline") { self.transport.started.count == 3 }
+        transport.finish(try onlyTask("book"), bytes: 100)
+        XCTAssertEqual(store.record(for: "book")?.status, .completed)
+        _ = manager
+    }
+
+    func test_givesUpAfterFiveRetriesAndLeavesNothingBehind() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2)
+        transport.finish(try onlyTask("book", part: 2), bytes: 100)
+        for attempt in 1...6 {
+            await waitUntil("attempt \(attempt)") { self.transport.task(for: "book", part: 1) != nil }
+            transport.finish(try onlyTask("book"), bytes: 1, status: 502)
+        }
+        await settle()
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .failed)
+        XCTAssertTrue(record.lastError?.contains("502") ?? false, record.lastError ?? "")
+        XCTAssertEqual(transport.started.count, 7, "one first try plus five retries for part 1, one for part 2")
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: store.directory.path).filter { $0 != "downloads.json" }
+        XCTAssertEqual(leftovers, [], "a failed book leaves nothing in the folder")
+    }
+
+    func test_unauthorizedRefreshesTheTokenOnce() async throws {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { rejected in
+            calls.rejected.append(rejected)
+            return "token-2"
+        })
+        try start(manager, "book", parts: 1, token: "token-1")
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-1")
+        transport.finish(try onlyTask("book"), bytes: 10, status: 401)
+        await waitUntil("retry with new token") { self.transport.started.count == 2 }
+        XCTAssertEqual(calls.rejected, ["token-1"])
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-2")
+
+        transport.finish(try onlyTask("book"), bytes: 10, status: 401)
+        await settle()
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .failed, "a second 401 fails instead of looping")
+        XCTAssertEqual(calls.rejected.count, 1)
+        XCTAssertTrue(record.lastError?.contains("401") ?? false)
+    }
+
+    func test_unauthorizedWithoutRefreshFails() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, token: "forged")
+        transport.finish(try onlyTask("book"), bytes: 10, status: 401)
+        XCTAssertEqual(store.record(for: "book")?.status, .failed)
+    }
+
+    func test_notFoundFailsTheBookClearly() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 3)
+        transport.finish(try onlyTask("book", part: 1), bytes: 100)
+        let second = try onlyTask("book", part: 2)
+        let third = try onlyTask("book", part: 3)
+        transport.finish(second, bytes: 30, status: 404)
+
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .failed)
+        XCTAssertEqual(record.lastError, "An audio file of this book is no longer on the server (HTTP 404)")
+        XCTAssertTrue(transport.cancelled.contains(third), "the book's other transfers stop")
+        XCTAssertEqual(transport.started.count, 3, "a 404 is not retried")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.localURL(for: record.resolvedParts[0]).path))
+        _ = manager
+    }
+
+    // MARK: Concurrency
+
+    func test_neverMoreThanThreeTransfersAtOnce() async throws {
+        let manager = await makeManager()
+        try start(manager, "a", parts: 7)
+        try start(manager, "b", parts: 2)
+        XCTAssertEqual(transport.active.count, 3)
+        XCTAssertEqual(store.record(for: "a")?.resolvedParts.map(\.state), [.downloading, .downloading, .downloading, .queued, .queued, .queued, .queued])
+        XCTAssertEqual(store.record(for: "b")?.status, .queued)
+
+        var finished = 0
+        while let next = transport.active.keys.min() {
+            transport.finish(next, bytes: 100)
+            finished += 1
+            XCTAssertLessThanOrEqual(transport.active.count, 3)
+            await settle()
+        }
+        XCTAssertEqual(finished, 9)
+        XCTAssertEqual(transport.maxActive, 3)
+        XCTAssertEqual(store.record(for: "a")?.status, .completed)
+        XCTAssertEqual(store.record(for: "b")?.status, .completed)
+        _ = manager
+    }
+
+    func test_pausingOneBookFreesItsSlotsForAnother() async throws {
+        let manager = await makeManager()
+        try start(manager, "a", parts: 3)
+        try start(manager, "b", parts: 2)
+        XCTAssertNil(transport.task(for: "b", part: 1))
+        manager.pause(id: "a")
+        await waitUntil("b starts") { self.transport.task(for: "b", part: 2) != nil }
+        XCTAssertEqual(store.record(for: "b")?.status, .downloading)
+    }
+
+    // MARK: Integrity
+
+    func test_truncatedFileIsDetectedAndRetried() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: 100)
+        transport.finish(try onlyTask("book"), bytes: 60)
+        XCTAssertNotEqual(store.record(for: "book")?.status, .completed, "a short file is not a success")
+        await waitUntil("retry") { self.transport.started.count == 2 }
+        XCTAssertTrue(store.record(for: "book")?.lastError?.contains("60 of 100") ?? false)
+        transport.finish(try onlyTask("book"), bytes: 100)
+        XCTAssertEqual(store.record(for: "book")?.status, .completed)
+        _ = manager
+    }
+
+    func test_responseSizeIsUsedWhenTheServerGaveNoSize() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: nil)
+        transport.finish(try onlyTask("book"), bytes: 50, expected: 80)
+        await waitUntil("retry") { self.transport.started.count == 2 }
+        transport.finish(try onlyTask("book"), bytes: 80, expected: 80)
+        XCTAssertEqual(store.record(for: "book")?.status, .completed)
+        _ = manager
+    }
+
+    // MARK: Progress
+
+    func test_progressIsMonotonicAndExactlyOneAtTheEnd() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2, size: 100)
+        var samples: [Double] = []
+        func sample() { samples.append(store.record(for: "book")?.progress ?? -1) }
+        XCTAssertEqual(store.record(for: "book")?.totalBytes, 200, "total known up front from track sizes")
+        sample()
+
+        let a = try onlyTask("book", part: 1)
+        let b = try onlyTask("book", part: 2)
+        transport.progress(a, written: 50); sample()
+        transport.progress(b, written: 80); sample()
+        // Part 2 fails without resume data and starts again from zero.
+        transport.fail(b, code: NSURLErrorNetworkConnectionLost)
+        sample()
+        await waitUntil("retry") { self.transport.task(for: "book", part: 2) != nil }
+        let b2 = try onlyTask("book", part: 2)
+        transport.progress(b2, written: 10); sample()
+        transport.progress(a, written: 30); sample() // stale lower value
+        transport.progress(b2, written: 90); sample()
+        transport.finish(a, bytes: 100); sample()
+        transport.finish(b2, bytes: 100); sample()
+
+        for (previous, next) in zip(samples, samples.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(next, previous, "progress went backwards: \(samples)")
+        }
+        XCTAssertEqual(samples.last, 1.0)
+        XCTAssertEqual(store.record(for: "book")?.downloadedBytes, 200)
+        _ = manager
+    }
+
+    // MARK: Relaunch
+
+    func test_relaunchAdoptsRunningTransfersAndStartsQueuedParts() async throws {
+        let first = await makeManager()
+        try start(first, "book", parts: 5)
+        let running = transport.active
+        XCTAssertEqual(running.count, 3)
+        // Part 1 finishes, part 4 starts; then the app is killed.
+        transport.finish(try onlyTask("book", part: 1), bytes: 100)
+        XCTAssertEqual(store.record(for: "book")?.resolvedParts.map(\.state), [.complete, .downloading, .downloading, .downloading, .queued])
+
+        // The relaunched app: same folder, the system still runs parts 2 and 3;
+        // part 4's transfer was lost.
+        let survivors = transport.active.filter { $0.value.partIndex != 4 }
+        let relaunchedStore = DownloadStore(directory: store.directory)
+        let relaunchedTransport = FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging"), firstID: 500)
+        relaunchedTransport.existing = survivors.map { DownloadTransportTask(id: $0.key, tag: $0.value.encoded) }
+        store = relaunchedStore
+        transport = relaunchedTransport
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { rejected in
+            calls.rejected.append(rejected)
+            return "token-after-launch"
+        })
+
+        await waitUntil("the free slot is used") { relaunchedTransport.started.count == 1 && manager.activeTransferCount == 3 }
+        XCTAssertEqual(relaunchedTransport.started.map(\.tag.partIndex), [5], "adopted parts are not restarted; the queued part takes the free slot")
+        XCTAssertNil(relaunchedTransport.started.first?.request.value(forHTTPHeaderField: "Authorization"), "no token survives a relaunch")
+        XCTAssertEqual(relaunchedStore.record(for: "book")?.resolvedParts[3].state, .queued, "part 4 lost its transfer and is queued again")
+
+        // Completions delivered for adopted transfers are accepted, and the
+        // stranded part 4 starts in the freed slot.
+        for id in survivors.keys { relaunchedTransport.finish(id, bytes: 100) }
+        await waitUntil("part 4 restarts") { relaunchedTransport.task(for: "book", part: 4) != nil }
+        // Part 4 needs a token now: 401, refresh, retry.
+        relaunchedTransport.finish(try XCTUnwrap(relaunchedTransport.task(for: "book", part: 4)), bytes: 1, status: 401)
+        await waitUntil("part 4 retried") { relaunchedTransport.task(for: "book", part: 4) != nil }
+        XCTAssertEqual(calls.rejected, [nil])
+        XCTAssertEqual(relaunchedTransport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-after-launch")
+        relaunchedTransport.finish(try XCTUnwrap(relaunchedTransport.task(for: "book", part: 4)), bytes: 100)
+        relaunchedTransport.finish(try XCTUnwrap(relaunchedTransport.task(for: "book", part: 5)), bytes: 100)
+
+        XCTAssertEqual(relaunchedStore.record(for: "book")?.status, .completed)
+        XCTAssertEqual(relaunchedStore.localTracks(for: "book")?.count, 5, "a completed, playable book")
+    }
+
+    func test_relaunchRestartsPartsWhoseTransferVanished() async throws {
+        let first = await makeManager()
+        try start(first, "book", parts: 2)
+        let relaunchedStore = DownloadStore(directory: store.directory)
+        store = relaunchedStore
+        transport = FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging"), firstID: 500)
+        let manager = await makeManager()
+        await waitUntil("both parts restart") { self.transport.started.count == 2 }
+        XCTAssertEqual(relaunchedStore.record(for: "book")?.status, .downloading)
+        _ = manager
+    }
+
+    // MARK: Cancel and remove
+
+    func test_cancelRemovesFilesAndResumeData() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2)
+        transport.finish(try onlyTask("book", part: 1), bytes: 100)
+        manager.pause(id: "book")
+        await waitUntil("resume data") { store.resumeData(recordID: "book", partIndex: 2) != nil }
+
+        manager.cancel(id: "book")
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .paused)
+        XCTAssertEqual(record.progress, 0)
+        let names = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
+        XCTAssertEqual(names, ["downloads.json"], "cancel leaves nothing behind")
+
+        manager.remove(id: "book")
+        XCTAssertNil(store.record(for: "book"))
+    }
+
+    func test_resumeAfterFailureStartsAgain() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        transport.finish(try onlyTask("book"), bytes: 1, status: 404)
+        XCTAssertEqual(store.record(for: "book")?.status, .failed)
+        manager.resume(id: "book")
+        transport.finish(try onlyTask("book"), bytes: 100)
+        XCTAssertEqual(store.record(for: "book")?.status, .completed)
+    }
+
+    // MARK: Local sources
+
+    func test_localSourceIsCopiedInsteadOfDownloaded() async throws {
+        let source = tempDir.appendingPathComponent("demo.mp3")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        try Data(repeating: 7, count: 321).write(to: source)
+        let manager = await makeManager(localSource: { _ in source })
+        // The track metadata's size doesn't apply to a bundled demo file.
+        try start(manager, "demo", parts: 2, size: 999)
+        await waitUntil("copied") { self.store.record(for: "demo")?.status == .completed }
+        XCTAssertTrue(transport.started.isEmpty, "no network transfer")
+        XCTAssertEqual(store.localTracks(for: "demo")?.count, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "the source stays")
+    }
+
+    // MARK: Storage
+
+    func test_lowStorageWhenFreeSpaceIsBelowBookPlusOneGigabyte() {
+        let free: Int64 = 3_000_000_000
+        let store = DownloadStore(directory: tempDir.appendingPathComponent("low"), freeSpaceProvider: { free })
+        XCTAssertFalse(store.isLowStorage(forBytes: 1_900_000_000))
+        XCTAssertTrue(store.isLowStorage(forBytes: 2_000_000_001))
+        let unknown = DownloadStore(directory: tempDir.appendingPathComponent("unknown"), freeSpaceProvider: { nil })
+        XCTAssertFalse(unknown.isLowStorage(forBytes: .max))
+        XCTAssertNotNil(DownloadStore(directory: tempDir.appendingPathComponent("real")).freeSpace, "the simulator reports free space")
+    }
+
+    func test_legacyPartsDecodeIntoStates() throws {
+        let json = #"{"index": 1, "fileName": "a.mp3", "startOffset": 0, "duration": 5, "downloadedBytes": 1, "isComplete": true}"#
+        let part = try JSONDecoder().decode(DownloadPart.self, from: Data(json.utf8))
+        XCTAssertEqual(part.state, .complete)
+        XCTAssertEqual(part.attempts, 0)
+        let roundTripped = try JSONDecoder().decode(DownloadPart.self, from: JSONEncoder().encode(part))
+        XCTAssertEqual(roundTripped, part)
+    }
+}

@@ -1,32 +1,97 @@
 import Foundation
 import UIKit
 
-/// Manages URLSession download tasks for audiobook files. Uses a background
-/// session so downloads continue while the app is suspended or terminated.
-/// A book is one task per audio file; the record completes when every file
-/// has been moved into the downloads directory.
+/// Downloads audiobook files for offline play.
 ///
-/// Each task carries its record id and part index in `taskDescription`,
-/// which the system persists with the task. That is what lets a download
-/// that finishes after the app was killed find its record again.
+/// A book is one transfer per audio file. At most `maxConcurrentTransfers`
+/// run at once across all books; the other parts wait in the record as
+/// `queued` and start as slots free. A record completes when every file is
+/// in the downloads folder at the size the server reported.
+///
+/// Failures are sorted by kind. Network trouble, 5xx, 429 and short files
+/// are retried with exponential backoff, from resume data when the
+/// transfer left some, up to `maxRetries` times per file. A 401 asks
+/// `refreshToken` for a new token and retries once. A 404 or any other
+/// refusal fails the whole book, because one missing file makes it
+/// unplayable, and removes what was downloaded.
+///
+/// Each transfer carries its record id and part index as a `TaskTag`,
+/// which the background session persists, so after a relaunch the
+/// manager reattaches running transfers to their parts, then starts the
+/// parts that were still queued.
 @MainActor
-final class DownloadManager: NSObject {
+final class DownloadManager {
     nonisolated static let sessionIdentifier = "tv.cruzjones.spokenshelf.downloads"
 
     let store: DownloadStore
-    private let identifier: String
-    private var session: URLSession!
-    private var tasks: [String: [URLSessionDownloadTask]] = [:]
+    private let transport: DownloadTransport
 
-    init(store: DownloadStore, identifier: String = DownloadManager.sessionIdentifier) {
+    /// Transfers allowed at once across every book.
+    var maxConcurrentTransfers = 3
+    /// Retries per file for transient failures before the book fails.
+    var maxRetries = 5
+    /// Seconds to wait before retry number `attempt` (1-based).
+    var retryDelay: @MainActor (Int) -> TimeInterval
+    /// Returns a fresh token after the server rejected `rejected` with a
+    /// 401, or nil when there is none. The app wires this to
+    /// `AuthStore.recoverToken(rejected:)`. Without it a 401 fails the book.
+    var refreshToken: (@MainActor (_ rejected: String?) async -> String?)?
+    /// When it returns a file URL for a part's remote URL, that file is
+    /// copied into place instead of fetched (demo mode; background
+    /// sessions ignore custom `URLProtocol`s).
+    var localSourceProvider: (@Sendable (URL) -> URL?)?
+    /// The server's custom request headers (proxies that need one).
+    var extraHeaders: @MainActor () -> [String: String] = { [:] }
+
+    private struct PartKey: Hashable {
+        let recordID: String
+        let partIndex: Int
+    }
+
+    /// Transfers in flight, by part. Local copies use negative ids.
+    private var running: [PartKey: Int] = [:]
+    /// Parts waiting out a retry's backoff or a token refresh.
+    private var waitingToRetry: Set<PartKey> = []
+    /// Parts whose paused transfer hasn't handed over its resume data yet.
+    private var awaitingResumeData: Set<PartKey> = []
+    /// Parts that already had their one token refresh.
+    private var refreshedAfter401: Set<PartKey> = []
+    /// Access tokens by record, in memory only. After a relaunch there is
+    /// none, and the first 401 fetches one through `refreshToken`.
+    private var tokens: [String: String] = [:]
+    private var localTaskIDs: Set<Int> = []
+    private var nextLocalTaskID = -1
+    /// False until transfers from an earlier launch are reattached, so the
+    /// slot count is right before anything new starts.
+    private var hasAdoptedExistingTasks = false
+    private let relaunchGrace: TimeInterval
+
+    nonisolated static func defaultRetryDelay(attempt: Int) -> TimeInterval {
+        min(pow(2, Double(max(attempt, 1) - 1)), 60)
+    }
+
+    /// - Parameters:
+    ///   - transport: The network side; a background `URLSession` with
+    ///     `identifier` by default.
+    ///   - relaunchGrace: How long to wait after reattaching for events the
+    ///     system delivers for transfers that ended while the app was gone,
+    ///     before restarting parts that have no transfer.
+    init(
+        store: DownloadStore,
+        identifier: String = DownloadManager.sessionIdentifier,
+        transport: DownloadTransport? = nil,
+        refreshToken: (@MainActor (_ rejected: String?) async -> String?)? = nil,
+        localSourceProvider: (@Sendable (URL) -> URL?)? = nil,
+        retryDelay: @escaping @MainActor (Int) -> TimeInterval = { DownloadManager.defaultRetryDelay(attempt: $0) },
+        relaunchGrace: TimeInterval = 3
+    ) {
         self.store = store
-        self.identifier = identifier
-        super.init()
-        let config = URLSessionConfiguration.background(withIdentifier: identifier)
-        config.isDiscretionary = false
-        config.sessionSendsLaunchEvents = true
-        config.allowsCellularAccess = true // narrowed per request in `start`
-        self.session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+        self.transport = transport ?? URLSessionDownloadTransport(identifier: identifier)
+        self.refreshToken = refreshToken
+        self.localSourceProvider = localSourceProvider
+        self.retryDelay = retryDelay
+        self.relaunchGrace = relaunchGrace
+        self.transport.onEvent = { [weak self] event in self?.handle(event) }
         adoptExistingTasks()
     }
 
@@ -37,6 +102,9 @@ final class DownloadManager: NSObject {
         let fileName: String
         let startOffset: Double
         let duration: Double
+        /// The server's size for the file, used for progress up front and
+        /// to reject a short file.
+        var expectedBytes: Int64? = nil
     }
 
     /// Looks up the book's audio files and starts downloading them.
@@ -59,7 +127,8 @@ final class DownloadManager: NSObject {
                 ? Self.makeFileName(for: item, ext: track.fileExtension)
                 : Self.makeFileName(for: item, ext: track.fileExtension, part: position + 1)
             let start = track.startOffset ?? offset
-            parts.append(PartRequest(index: track.index, url: url, fileName: fileName, startOffset: start, duration: track.duration))
+            let size = track.metadata?.size.flatMap { $0 > 0 ? $0 : nil }
+            parts.append(PartRequest(index: track.index, url: url, fileName: fileName, startOffset: start, duration: track.duration, expectedBytes: size))
             offset = start + track.duration
         }
 
@@ -74,6 +143,8 @@ final class DownloadManager: NSObject {
         )
     }
 
+    /// Replaces any download of the book with a new one and queues its
+    /// files.
     func start(
         item: LibraryItem,
         parts: [PartRequest],
@@ -83,108 +154,530 @@ final class DownloadManager: NSObject {
         chapters: [BookChapter]? = nil
     ) {
         guard let first = parts.first else { return }
-        cancelTasks(id: item.id)
+        stopTransfers(recordID: item.id)
+        store.removeResumeData(recordID: item.id)
+        refreshedAfter401 = refreshedAfter401.filter { $0.recordID != item.id }
 
-        let record = DownloadRecord(
+        let downloadParts = parts.map {
+            DownloadPart(
+                index: $0.index,
+                fileName: $0.fileName,
+                startOffset: $0.startOffset,
+                duration: $0.duration,
+                totalBytes: $0.expectedBytes,
+                downloadedBytes: 0,
+                state: .queued,
+                remoteURL: DownloadStore.removingToken(from: $0.url.absoluteString),
+                expectedBytes: $0.expectedBytes
+            )
+        }
+        var record = DownloadRecord(
             id: item.id,
             title: item.title,
             author: item.authorName,
             duration: item.duration,
             fileName: first.fileName,
-            remoteURL: first.url.absoluteString,
+            remoteURL: DownloadStore.removingToken(from: first.url.absoluteString),
             totalBytes: nil,
             downloadedBytes: 0,
-            status: .downloading,
+            status: .queued,
             lastError: nil,
             startedAt: .now,
             completedAt: nil,
             cachedItem: item,
             chapters: chapters,
-            parts: parts.count > 1
-                ? parts.map {
-                    DownloadPart(
-                        index: $0.index,
-                        fileName: $0.fileName,
-                        startOffset: $0.startOffset,
-                        duration: $0.duration,
-                        totalBytes: nil,
-                        downloadedBytes: 0,
-                        isComplete: false
-                    )
-                }
-                : nil
+            parts: downloadParts,
+            allowsCellular: allowsCellular,
+            lastPlayedAt: store.record(for: item.id)?.lastPlayedAt
         )
+        record.recomputeBytes()
+        if let token, !token.isEmpty { tokens[item.id] = token } else { tokens.removeValue(forKey: item.id) }
         store.upsert(record)
         if let coverURL {
             Task { _ = await CoverImageCache.shared.load(coverURL) }
         }
+        pump()
+    }
 
-        var started: [URLSessionDownloadTask] = []
-        for part in parts {
-            var request = URLRequest(url: part.url)
-            request.allowsCellularAccess = allowsCellular
-            if let token, !token.isEmpty {
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    /// Stops the book's transfers but keeps what was downloaded: finished
+    /// files stay, and running ones leave resume data so `resume(id:)`
+    /// continues where they stopped.
+    func pause(id: String) {
+        guard var record = store.record(for: id), record.isActive else { return }
+        waitingToRetry = waitingToRetry.filter { $0.recordID != id }
+        for (key, taskID) in running where key.recordID == id {
+            running.removeValue(forKey: key)
+            if localTaskIDs.contains(taskID) {
+                // A local copy finishes on its own; its result is dropped.
+                localTaskIDs.remove(taskID)
+                continue
             }
-            let task = session.downloadTask(with: request)
-            task.taskDescription = TaskTag(recordID: item.id, partIndex: part.index).encoded
-            started.append(task)
-            task.resume()
+            awaitingResumeData.insert(key)
+            transport.cancel(taskID: taskID, producingResumeData: true) { [weak self] data in
+                // Nothing to keep if the book was cancelled or removed meanwhile.
+                guard let self, self.awaitingResumeData.remove(key) != nil else { return }
+                if let data { self.store.saveResumeData(data, recordID: key.recordID, partIndex: key.partIndex) }
+                self.pump()
+            }
         }
-        tasks[item.id] = started
+        record.parts = record.parts?.map { part in
+            var part = part
+            if part.state == .downloading { part.state = .queued }
+            return part
+        }
+        record.status = .paused
+        store.upsert(record)
+        pump()
     }
 
+    /// Continues a paused or failed download. Parts with resume data pick
+    /// up where they stopped; a failed book starts its files afresh.
+    func resume(id: String, allowsCellular: Bool? = nil) {
+        guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
+        if record.parts == nil { record.parts = record.resolvedParts }
+        let wasFailed = record.status == .failed
+        record.parts = record.parts?.map { part in
+            var part = part
+            if part.state != .complete { part.state = .queued }
+            if wasFailed { part.attempts = 0 }
+            return part
+        }
+        if let allowsCellular { record.allowsCellular = allowsCellular }
+        refreshedAfter401 = refreshedAfter401.filter { $0.recordID != id }
+        record.status = .queued
+        record.lastError = nil
+        store.upsert(record)
+        pump()
+    }
+
+    /// Stops the book and removes everything downloaded for it. The record
+    /// stays, paused, so the book shows as not downloaded.
     func cancel(id: String) {
-        cancelTasks(id: id)
-        if var rec = store.record(for: id) {
-            // Partial books can't be resumed, so don't leave their files
-            // behind in the user-visible folder.
-            store.removeFiles(for: rec)
-            rec.status = .paused
-            store.upsert(rec)
+        stopTransfers(recordID: id)
+        store.removeResumeData(recordID: id)
+        guard var record = store.record(for: id) else { return }
+        store.removeFiles(for: record)
+        record.parts = record.parts?.map { part in
+            var part = part
+            part.state = .queued
+            part.downloadedBytes = 0
+            part.attempts = 0
+            return part
+        }
+        record.progressHighWater = nil
+        record.recomputeBytes()
+        record.status = .paused
+        record.completedAt = nil
+        store.upsert(record)
+        pump()
+    }
+
+    /// Stops the book and deletes its record, files and resume data.
+    func remove(id: String) {
+        stopTransfers(recordID: id)
+        tokens.removeValue(forKey: id)
+        store.remove(id: id)
+        pump()
+    }
+
+    /// Stops every transfer and deletes every download. Progress and
+    /// library data, which live outside the downloads folder, are kept.
+    func removeAll() {
+        for id in Set(running.keys.map(\.recordID)) { stopTransfers(recordID: id) }
+        waitingToRetry.removeAll()
+        awaitingResumeData.removeAll()
+        refreshedAfter401.removeAll()
+        tokens.removeAll()
+        store.removeAll()
+    }
+
+    /// True when downloading `bytes` more would leave less than 1 GB free.
+    func isLowStorage(forBytes bytes: Int64) -> Bool {
+        store.isLowStorage(forBytes: bytes)
+    }
+
+    /// Number of transfers in flight, for tests and diagnostics.
+    var activeTransferCount: Int { running.count }
+
+    private func stopTransfers(recordID: String) {
+        for (key, taskID) in running where key.recordID == recordID {
+            running.removeValue(forKey: key)
+            if localTaskIDs.remove(taskID) == nil {
+                transport.cancel(taskID: taskID, producingResumeData: false) { _ in }
+            }
+        }
+        waitingToRetry = waitingToRetry.filter { $0.recordID != recordID }
+        awaitingResumeData = awaitingResumeData.filter { $0.recordID != recordID }
+    }
+
+    // MARK: - Scheduling
+
+    /// Starts queued parts, oldest book first and in playback order within
+    /// a book, until every slot is taken.
+    private func pump() {
+        guard hasAdoptedExistingTasks else { return }
+        let books = store.records.values
+            .filter(\.isActive)
+            .sorted { $0.startedAt != $1.startedAt ? $0.startedAt < $1.startedAt : $0.id < $1.id }
+        for book in books {
+            for part in book.resolvedParts where part.state == .queued {
+                guard running.count < maxConcurrentTransfers else { break }
+                let key = PartKey(recordID: book.id, partIndex: part.index)
+                if waitingToRetry.contains(key) || awaitingResumeData.contains(key) || running[key] != nil { continue }
+                startTransfer(key)
+            }
+        }
+        refreshBookStatuses()
+    }
+
+    /// A book with a file in flight is `downloading`; one whose files are
+    /// all waiting is `queued`.
+    private func refreshBookStatuses() {
+        for book in store.records.values where book.isActive {
+            let busy = running.keys.contains { $0.recordID == book.id }
+            let status: DownloadRecord.Status = busy ? .downloading : .queued
+            if book.status != status {
+                var record = book
+                record.status = status
+                store.upsert(record)
+            }
         }
     }
 
-    func remove(id: String) {
-        cancelTasks(id: id)
-        store.remove(id: id)
+    private func startTransfer(_ key: PartKey) {
+        guard var record = store.record(for: key.recordID), record.isActive else { return }
+        if record.parts == nil { record.parts = record.resolvedParts }
+        guard let position = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
+              let part = record.parts?[position], part.state == .queued
+        else { return }
+        guard let urlString = part.remoteURL ?? (position == 0 ? record.remoteURL : nil),
+              let url = URL(string: urlString)
+        else {
+            failBook(key.recordID, message: "This download is missing its file address; download the book again")
+            return
+        }
+        record.parts?[position].state = .downloading
+        record.status = .downloading
+        store.upsert(record)
+
+        let tag = TaskTag(recordID: key.recordID, partIndex: key.partIndex).encoded
+        if let source = localSourceProvider?(url), source.isFileURL {
+            copyLocalSource(source, key: key, tag: tag)
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.allowsCellularAccess = record.allowsCellular ?? false
+        for (name, value) in extraHeaders() { request.setValue(value, forHTTPHeaderField: name) }
+        if let token = tokens[key.recordID], !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        let resumeData = store.resumeData(recordID: key.recordID, partIndex: key.partIndex)
+        if resumeData != nil {
+            // Consumed: the new transfer leaves fresh resume data if it
+            // fails again.
+            store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
+        }
+        running[key] = transport.start(request, resumeData: resumeData, tag: tag)
     }
 
-    private func cancelTasks(id: String) {
-        tasks.removeValue(forKey: id)?.forEach { $0.cancel() }
+    private func copyLocalSource(_ source: URL, key: PartKey, tag: String) {
+        let taskID = nextLocalTaskID
+        nextLocalTaskID -= 1
+        running[key] = taskID
+        localTaskIDs.insert(taskID)
+        Task { @MainActor [weak self] in
+            let staged = await Self.stageCopy(of: source)
+            guard let self else {
+                if let staged { try? FileManager.default.removeItem(at: staged.url) }
+                return
+            }
+            if let staged {
+                self.handle(.finished(taskID: taskID, tag: tag, file: staged.url, statusCode: nil, expectedBytes: staged.size))
+            } else {
+                self.handle(.failed(
+                    taskID: taskID,
+                    tag: tag,
+                    failure: DownloadTransportFailure(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError, message: "Couldn't copy the local audio file"),
+                    resumeData: nil
+                ))
+            }
+        }
+    }
+
+    /// Copies off the main actor into a staging file, like a transfer's.
+    private nonisolated static func stageCopy(of source: URL) async -> (url: URL, size: Int64)? {
+        let fm = FileManager.default
+        let staged = fm.temporaryDirectory.appendingPathComponent("download-\(UUID().uuidString)")
+        guard (try? fm.copyItem(at: source, to: staged)) != nil else { return nil }
+        let size = (try? fm.attributesOfItem(atPath: staged.path)[.size] as? NSNumber)?.int64Value ?? 0
+        return (staged, size)
     }
 
     // MARK: - Relaunch
 
-    /// Reattaches to tasks the system kept running while the app was gone,
-    /// then fails any record still marked as downloading with nothing
-    /// behind it. The check waits a moment because completions that
-    /// happened while the app was dead are delivered to the delegate just
-    /// after the session is created.
+    /// Reattaches transfers the system kept running while the app was
+    /// gone and starts parts that were queued. Parts marked downloading
+    /// with no transfer behind them are requeued after `relaunchGrace`, by
+    /// which time the system has delivered any completion that happened
+    /// while the app was dead.
     private func adoptExistingTasks() {
-        session.getAllTasks { @Sendable [weak self] existing in
-            let downloads = existing.compactMap { $0 as? URLSessionDownloadTask }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                for task in downloads {
-                    guard let tag = TaskTag(task.taskDescription), task.state != .completed else { continue }
-                    if !(self.tasks[tag.recordID]?.contains(task) ?? false) {
-                        self.tasks[tag.recordID, default: []].append(task)
-                    }
+        transport.existingTasks { [weak self] existing in
+            guard let self else { return }
+            for task in existing {
+                guard let tag = TaskTag(task.tag) else { continue }
+                let key = PartKey(recordID: tag.recordID, partIndex: tag.partIndex)
+                guard var record = self.store.record(for: tag.recordID), record.isActive, self.running[key] == nil else {
+                    self.transport.cancel(taskID: task.id, producingResumeData: false) { _ in }
+                    continue
                 }
-                try? await Task.sleep(nanoseconds: 3 * 1_000_000_000)
-                self.failOrphanedRecords()
+                if record.parts == nil { record.parts = record.resolvedParts }
+                guard let position = record.parts?.firstIndex(where: { $0.index == tag.partIndex }),
+                      record.parts?[position].state != .complete
+                else {
+                    self.transport.cancel(taskID: task.id, producingResumeData: false) { _ in }
+                    continue
+                }
+                record.parts?[position].state = .downloading
+                self.store.upsert(record)
+                self.running[key] = task.id
+            }
+            self.hasAdoptedExistingTasks = true
+            self.pump()
+            Task { @MainActor [weak self] in
+                guard let grace = self?.relaunchGrace else { return }
+                if grace > 0 { try? await Task.sleep(nanoseconds: UInt64(grace * 1_000_000_000)) }
+                self?.requeueStrandedParts()
             }
         }
     }
 
-    private func failOrphanedRecords() {
-        for record in store.active where tasks[record.id]?.isEmpty ?? true {
-            var rec = record
-            rec.status = .failed
-            rec.lastError = "Download was interrupted"
-            store.upsert(rec)
+    private func requeueStrandedParts() {
+        for book in store.records.values where book.isActive {
+            var record = book
+            if record.parts == nil { record.parts = record.resolvedParts }
+            var changed = book.parts == nil
+            for position in record.parts?.indices ?? (0..<0) {
+                guard let part = record.parts?[position], part.state == .downloading else { continue }
+                if running[PartKey(recordID: book.id, partIndex: part.index)] == nil {
+                    record.parts?[position].state = .queued
+                    changed = true
+                }
+            }
+            if changed { store.upsert(record) }
         }
+        pump()
+    }
+
+    // MARK: - Transfer events
+
+    private func handle(_ event: DownloadTransportEvent) {
+        switch event {
+        case let .progress(taskID, tag, written, expected):
+            guard let (key, _) = accept(taskID: taskID, tag: tag) else { return }
+            updateProgress(key, written: written, expected: expected)
+        case let .finished(taskID, tag, file, statusCode, expectedBytes):
+            guard let (key, isLocal) = accept(taskID: taskID, tag: tag) else {
+                if let file { try? FileManager.default.removeItem(at: file) }
+                return
+            }
+            running.removeValue(forKey: key)
+            finish(key, file: file, statusCode: statusCode, responseBytes: expectedBytes, isLocal: isLocal)
+            pump()
+        case let .failed(taskID, tag, failure, resumeData):
+            guard let (key, _) = accept(taskID: taskID, tag: tag) else { return }
+            running.removeValue(forKey: key)
+            if let resumeData { store.saveResumeData(resumeData, recordID: key.recordID, partIndex: key.partIndex) }
+            if failure.isTransient {
+                retry(key, reason: failure.message)
+            } else {
+                failBook(key.recordID, message: failure.message)
+            }
+            pump()
+        }
+    }
+
+    /// The part an event belongs to, or nil for a stale event: one from a
+    /// transfer that was cancelled, replaced by a retry, or whose book is
+    /// no longer downloading. A transfer from an earlier launch is adopted
+    /// when its part is still marked downloading with nothing running.
+    private func accept(taskID: Int, tag: String) -> (PartKey, isLocal: Bool)? {
+        guard let tag = TaskTag(tag), let record = store.record(for: tag.recordID), record.isActive else { return nil }
+        let key = PartKey(recordID: tag.recordID, partIndex: tag.partIndex)
+        guard let part = record.resolvedParts.first(where: { $0.index == tag.partIndex }) else { return nil }
+        if let current = running[key] {
+            guard current == taskID else { return nil }
+        } else {
+            guard part.state == .downloading, taskID >= 0 else { return nil }
+            running[key] = taskID
+        }
+        return (key, localTaskIDs.remove(taskID) != nil)
+    }
+
+    private func updateProgress(_ key: PartKey, written: Int64, expected: Int64?) {
+        guard var record = store.record(for: key.recordID) else { return }
+        if record.parts == nil { record.parts = record.resolvedParts }
+        guard let position = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
+              var part = record.parts?[position]
+        else { return }
+        if part.totalBytes == nil, let expected, expected > 0 { part.totalBytes = expected }
+        let capped = part.totalBytes.map { min(written, $0) } ?? written
+        // Bytes shown only grow: a retry that starts over from zero leaves
+        // the bar where it was until it catches up.
+        part.downloadedBytes = max(part.downloadedBytes, max(capped, 0))
+        record.parts?[position] = part
+        record.recomputeBytes()
+        store.upsert(record, persist: false)
+    }
+
+    private func finish(_ key: PartKey, file: URL?, statusCode: Int?, responseBytes: Int64?, isLocal: Bool) {
+        let fm = FileManager.default
+        guard var record = store.record(for: key.recordID) else {
+            if let file { try? fm.removeItem(at: file) }
+            return
+        }
+        if record.parts == nil { record.parts = record.resolvedParts }
+        guard let partPosition = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
+              let part = record.parts?[partPosition]
+        else {
+            if let file { try? fm.removeItem(at: file) }
+            return
+        }
+
+        // A download task "succeeds" on any HTTP response, so an error
+        // page would otherwise be saved as the audio file.
+        if let statusCode, !(200..<300).contains(statusCode) {
+            if let file { try? fm.removeItem(at: file) }
+            store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
+            switch statusCode {
+            case 401:
+                handleUnauthorized(key)
+            case 404:
+                failBook(key.recordID, message: "An audio file of this book is no longer on the server (HTTP 404)")
+            case 403:
+                failBook(key.recordID, message: "Server rejected the download (HTTP 403)")
+            case 408, 429, 500...599:
+                retry(key, reason: "Server returned HTTP \(statusCode)")
+            default:
+                failBook(key.recordID, message: "Server returned HTTP \(statusCode)")
+            }
+            return
+        }
+        guard let file else {
+            retry(key, reason: "Couldn't stage the downloaded file")
+            return
+        }
+        let received = (try? fm.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?.int64Value ?? 0
+        // A local copy is checked against its source, not the server's size.
+        let expected = isLocal ? responseBytes : (part.expectedBytes ?? responseBytes)
+        if let expected, received != expected {
+            try? fm.removeItem(at: file)
+            retry(key, reason: "Received \(received) of \(expected) bytes")
+            return
+        }
+        let dest = store.localURL(for: part)
+        try? fm.removeItem(at: dest)
+        do {
+            try fm.moveItem(at: file, to: dest)
+        } catch {
+            try? fm.removeItem(at: file)
+            failBook(key.recordID, message: "Couldn't save the downloaded file: \(error.localizedDescription)")
+            return
+        }
+        store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
+        record.parts?[partPosition].state = .complete
+        record.parts?[partPosition].totalBytes = received
+        record.parts?[partPosition].downloadedBytes = received
+        record.parts?[partPosition].attempts = 0
+        record.recomputeBytes()
+        if record.parts?.allSatisfy(\.isComplete) ?? false {
+            record.status = .completed
+            record.completedAt = .now
+            record.lastError = nil
+            record.downloadedBytes = record.totalBytes ?? record.downloadedBytes
+            record.progressHighWater = 1
+            tokens.removeValue(forKey: record.id)
+        }
+        store.upsert(record)
+    }
+
+    /// Refreshes the token once per file, then retries straight away.
+    private func handleUnauthorized(_ key: PartKey) {
+        guard let refreshToken, !refreshedAfter401.contains(key) else {
+            failBook(key.recordID, message: "Server rejected the download (HTTP 401); sign in again")
+            return
+        }
+        refreshedAfter401.insert(key)
+        setPartState(key, .queued)
+        waitingToRetry.insert(key)
+        let rejected = tokens[key.recordID]
+        Task { @MainActor [weak self] in
+            let fresh = await refreshToken(rejected)
+            guard let self, self.waitingToRetry.remove(key) != nil else { return }
+            guard let fresh, !fresh.isEmpty else {
+                self.failBook(key.recordID, message: "Server rejected the download (HTTP 401); sign in again")
+                return
+            }
+            self.tokens[key.recordID] = fresh
+            self.pump()
+        }
+    }
+
+    /// Requeues the part after a backoff, or fails the book once the part
+    /// has used its retries.
+    private func retry(_ key: PartKey, reason: String) {
+        guard var record = store.record(for: key.recordID),
+              let position = record.parts?.firstIndex(where: { $0.index == key.partIndex })
+        else {
+            failBook(key.recordID, message: reason)
+            return
+        }
+        let attempt = (record.parts?[position].attempts ?? 0) + 1
+        guard attempt <= maxRetries else {
+            failBook(key.recordID, message: "\(reason); gave up after \(maxRetries) retries")
+            return
+        }
+        record.parts?[position].attempts = attempt
+        record.parts?[position].state = .queued
+        record.lastError = "\(reason); retrying"
+        store.upsert(record)
+        waitingToRetry.insert(key)
+        let delay = max(retryDelay(attempt), 0)
+        Task { @MainActor [weak self] in
+            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            guard let self, self.waitingToRetry.remove(key) != nil else { return }
+            self.pump()
+        }
+    }
+
+    private func setPartState(_ key: PartKey, _ state: DownloadPart.State) {
+        guard var record = store.record(for: key.recordID),
+              let position = record.parts?.firstIndex(where: { $0.index == key.partIndex })
+        else { return }
+        record.parts?[position].state = state
+        store.upsert(record)
+    }
+
+    /// Fails the whole book: one missing file makes it unplayable, so the
+    /// remaining transfers stop and the files and resume data go.
+    private func failBook(_ recordID: String, message: String) {
+        stopTransfers(recordID: recordID)
+        store.removeResumeData(recordID: recordID)
+        guard var record = store.record(for: recordID) else { return }
+        store.removeFiles(for: record)
+        if record.parts == nil { record.parts = record.resolvedParts }
+        record.parts = record.parts?.map { part in
+            var part = part
+            part.state = .failed
+            part.downloadedBytes = 0
+            return part
+        }
+        record.progressHighWater = nil
+        record.recomputeBytes()
+        record.status = .failed
+        record.lastError = message
+        record.completedAt = nil
+        store.upsert(record)
     }
 
     // MARK: - File names
@@ -325,113 +818,6 @@ enum BackgroundDownloadEvents {
     }
 }
 
-extension DownloadManager: URLSessionDownloadDelegate {
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
-        guard let tag = TaskTag(downloadTask.taskDescription) else { return }
-        Task { @MainActor in
-            guard var rec = self.store.record(for: tag.recordID), rec.status == .downloading else { return }
-            let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
-            if var parts = rec.parts, let i = parts.firstIndex(where: { $0.index == tag.partIndex }) {
-                parts[i].downloadedBytes = totalBytesWritten
-                parts[i].totalBytes = expected ?? parts[i].totalBytes
-                rec.parts = parts
-                rec.recomputeBytes()
-            } else {
-                rec.downloadedBytes = totalBytesWritten
-                rec.totalBytes = expected ?? rec.totalBytes
-            }
-            self.store.upsert(rec, persist: false)
-        }
-    }
-
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard let tag = TaskTag(downloadTask.taskDescription) else { return }
-        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode
-        // Move synchronously on the delegate queue (the temp file is deleted
-        // when this callback returns).
-        let tempCopy: URL?
-        do {
-            let fm = FileManager.default
-            let copy = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-            try fm.moveItem(at: location, to: copy)
-            tempCopy = copy
-        } catch {
-            tempCopy = nil
-        }
-
-        Task { @MainActor in
-            let fm = FileManager.default
-            // No record, or one the user cancelled while this was in flight.
-            guard var rec = self.store.record(for: tag.recordID), rec.status != .paused else {
-                if let tempCopy { try? fm.removeItem(at: tempCopy) }
-                return
-            }
-            // A download task "succeeds" on any HTTP response, so an error
-            // page would otherwise be saved as the audio file.
-            if let status, !(200..<300).contains(status) {
-                if let tempCopy { try? fm.removeItem(at: tempCopy) }
-                self.fail(&rec, message: status == 401 || status == 403 ? "Server rejected the download (HTTP \(status))" : "Server returned HTTP \(status)")
-                return
-            }
-            guard let tempCopy else {
-                self.fail(&rec, message: "Couldn't stage downloaded file")
-                return
-            }
-            let partPosition = rec.parts?.firstIndex(where: { $0.index == tag.partIndex })
-            let dest = partPosition.flatMap { rec.parts?[$0] }.map { self.store.localURL(for: $0) } ?? self.store.localURL(for: rec)
-            try? fm.removeItem(at: dest)
-            do {
-                try fm.moveItem(at: tempCopy, to: dest)
-            } catch {
-                self.fail(&rec, message: error.localizedDescription)
-                return
-            }
-            if let partPosition {
-                rec.parts?[partPosition].isComplete = true
-                if let total = rec.parts?[partPosition].totalBytes {
-                    rec.parts?[partPosition].downloadedBytes = total
-                }
-                rec.recomputeBytes()
-            }
-            if rec.parts?.allSatisfy(\.isComplete) ?? true {
-                rec.status = .completed
-                rec.completedAt = .now
-                rec.lastError = nil
-                rec.downloadedBytes = rec.totalBytes ?? rec.downloadedBytes
-                self.tasks.removeValue(forKey: rec.id)
-            }
-            self.store.upsert(rec)
-        }
-    }
-
-    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        guard let error, let tag = TaskTag(task.taskDescription) else { return }
-        // Cancellation is ours (`cancel`, `remove`, or a restart), and the
-        // caller has already put the record in its new state.
-        if (error as NSError).code == NSURLErrorCancelled { return }
-        Task { @MainActor in
-            guard var rec = self.store.record(for: tag.recordID), rec.status != .completed else { return }
-            self.fail(&rec, message: error.localizedDescription)
-        }
-    }
-
-    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-        guard let identifier = session.configuration.identifier else { return }
-        Task { @MainActor in
-            BackgroundDownloadEvents.finish(identifier)
-        }
-    }
-
-    /// Fails the whole book: one missing file makes it unplayable, so the
-    /// remaining tasks are cancelled and the partial files removed.
-    private func fail(_ rec: inout DownloadRecord, message: String) {
-        cancelTasks(id: rec.id)
-        store.removeFiles(for: rec)
-        rec.status = .failed
-        rec.lastError = message
-        store.upsert(rec)
-    }
-}
 
 /// Receives the background URLSession relaunch callback, which SwiftUI's
 /// `App` has no equivalent for.

@@ -1,0 +1,232 @@
+import CarPlay
+import UIKit
+
+/// CarPlay: a tab bar of Continue, Downloaded and Library (series and
+/// authors as shallow drill-downs), and the shared Now Playing template
+/// with speed, a bookmark button and the chapter list as Up Next.
+///
+/// Every list reads the local cache, so it works with the phone offline;
+/// books that aren't downloaded are marked and disabled then. Lock-screen
+/// control settings apply here too, because CarPlay's transport uses the
+/// same remote commands.
+@MainActor
+final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPNowPlayingTemplateObserver {
+    private var interfaceController: CPInterfaceController?
+    private var observation: Task<Void, Never>?
+
+    private var model: AppModel? { AppModel.current }
+
+    nonisolated func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
+        MainActor.assumeIsolated {
+            self.interfaceController = interfaceController
+            interfaceController.setRootTemplate(makeRoot(), animated: false, completion: nil)
+            configureNowPlaying()
+            observeChanges()
+        }
+    }
+
+    nonisolated func templateApplicationScene(_ scene: CPTemplateApplicationScene, didDisconnectInterfaceController interfaceController: CPInterfaceController) {
+        MainActor.assumeIsolated {
+            observation?.cancel()
+            self.interfaceController = nil
+            CPNowPlayingTemplate.shared.remove(self)
+        }
+    }
+
+    // MARK: Templates
+
+    private func makeRoot() -> CPTabBarTemplate {
+        let continueTab = CPListTemplate(title: "Continue", sections: [CPListSection(items: continueItems())])
+        continueTab.tabImage = UIImage(systemName: "play.circle")
+        continueTab.emptyViewTitleVariants = ["Nothing in progress"]
+        let downloadedTab = CPListTemplate(title: "Downloaded", sections: [CPListSection(items: downloadedItems())])
+        downloadedTab.tabImage = UIImage(systemName: "arrow.down.circle")
+        downloadedTab.emptyViewTitleVariants = ["No downloads"]
+        let libraryTab = CPListTemplate(title: "Library", sections: libraryRootSections())
+        libraryTab.tabImage = UIImage(systemName: "books.vertical")
+        return CPTabBarTemplate(templates: [continueTab, downloadedTab, libraryTab])
+    }
+
+    private func refreshRoot() {
+        guard let tabBar = interfaceController?.rootTemplate as? CPTabBarTemplate,
+              let lists = tabBar.templates as? [CPListTemplate], lists.count == 3 else { return }
+        lists[0].updateSections([CPListSection(items: continueItems())])
+        lists[1].updateSections([CPListSection(items: downloadedItems())])
+    }
+
+    private func continueItems() -> [CPListItem] {
+        guard let model else { return [] }
+        let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: model.player.loadedItem?.id)
+        let books = ([sections.now].compactMap { $0 } + sections.continueListening).prefix(CPListTemplate.maximumItemCount)
+        return books.map(item(for:))
+    }
+
+    private func downloadedItems() -> [CPListItem] {
+        guard let model else { return [] }
+        return model.downloads.completed
+            .compactMap { model.cache.book(id: $0.id) ?? $0.cachedItem }
+            .prefix(CPListTemplate.maximumItemCount)
+            .map(item(for:))
+    }
+
+    private func libraryRootSections() -> [CPListSection] {
+        let series = CPListItem(text: "Series", detailText: nil, image: UIImage(systemName: "square.stack"))
+        series.accessoryType = .disclosureIndicator
+        series.handler = { [weak self] _, done in
+            self?.pushSeriesList()
+            done()
+        }
+        let authors = CPListItem(text: "Authors", detailText: nil, image: UIImage(systemName: "person.2"))
+        authors.accessoryType = .disclosureIndicator
+        authors.handler = { [weak self] _, done in
+            self?.pushAuthorList()
+            done()
+        }
+        return [CPListSection(items: [series, authors])]
+    }
+
+    private func pushSeriesList() {
+        guard let model else { return }
+        let items = model.cache.series.prefix(CPListTemplate.maximumItemCount).map { series -> CPListItem in
+            let row = CPListItem(text: series.name, detailText: "\(series.books.count) books")
+            row.accessoryType = .disclosureIndicator
+            row.handler = { [weak self] _, done in
+                let books = series.books.compactMap { model.cache.book(id: $0.bookID) }
+                self?.pushBooks(title: series.name, books: books)
+                done()
+            }
+            return row
+        }
+        interfaceController?.pushTemplate(CPListTemplate(title: "Series", sections: [CPListSection(items: Array(items))]), animated: true, completion: nil)
+    }
+
+    private func pushAuthorList() {
+        guard let model else { return }
+        let items = model.cache.authors.prefix(CPListTemplate.maximumItemCount).map { author -> CPListItem in
+            let row = CPListItem(text: author.name, detailText: author.numBooks == 1 ? "1 book" : "\(author.numBooks) books")
+            row.accessoryType = .disclosureIndicator
+            row.handler = { [weak self] _, done in
+                let key = author.name.lowercased()
+                let books = model.cache.books.filter { $0.authorName.lowercased().components(separatedBy: ", ").contains(key) }
+                self?.pushBooks(title: author.name, books: LibraryQuery.sorted(books, by: .title, progress: model.cache.progress))
+                done()
+            }
+            return row
+        }
+        interfaceController?.pushTemplate(CPListTemplate(title: "Authors", sections: [CPListSection(items: Array(items))]), animated: true, completion: nil)
+    }
+
+    private func pushBooks(title: String, books: [LibraryItem]) {
+        let list = CPListTemplate(title: title, sections: [CPListSection(items: books.prefix(CPListTemplate.maximumItemCount).map(item(for:)))])
+        interfaceController?.pushTemplate(list, animated: true, completion: nil)
+    }
+
+    /// Cover, title, author or time left, and progress; disabled with a
+    /// reason when offline and not downloaded.
+    private func item(for book: LibraryItem) -> CPListItem {
+        guard let model else { return CPListItem(text: book.title, detailText: nil) }
+        let progress = model.cache.progress(for: book.id)
+        let playable = model.isPlayable(book)
+        let detail = playable ? [book.authorName, BookAccessibility.status(book, progress: progress)].filter { !$0.isEmpty }.joined(separator: " · ")
+            : "Not downloaded"
+        let cover = LibraryService.coverURL(for: book).flatMap { CoverImageCache.shared.cached($0, maxPixel: 200) }
+        let row = CPListItem(text: book.title, detailText: detail, image: cover ?? UIImage(systemName: "book.closed"))
+        row.playbackProgress = progress?.isFinished == true ? 1 : CGFloat(progress?.effectiveProgress ?? 0)
+        row.isPlaying = model.player.loadedItem?.id == book.id && model.player.isPlaying
+        row.isEnabled = playable
+        row.handler = { [weak self] _, done in
+            model.play(book)
+            self?.showNowPlaying()
+            done()
+        }
+        if cover == nil, let url = LibraryService.coverURL(for: book) {
+            Task { if let image = await CoverImageCache.shared.load(url, maxPixel: 200) { row.setImage(image) } }
+        }
+        return row
+    }
+
+    // MARK: Now Playing
+
+    private func configureNowPlaying() {
+        let template = CPNowPlayingTemplate.shared
+        template.add(self)
+        template.isUpNextButtonEnabled = true
+        template.upNextTitle = "Chapters"
+        template.isAlbumArtistButtonEnabled = false
+        let rate = CPNowPlayingPlaybackRateButton { [weak self] _ in
+            MainActor.assumeIsolated { self?.cycleRate() }
+        }
+        let bookmark = CPNowPlayingImageButton(image: UIImage(systemName: "bookmark") ?? UIImage()) { [weak self] _ in
+            MainActor.assumeIsolated { self?.addBookmark() }
+        }
+        template.updateNowPlayingButtons([rate, bookmark])
+    }
+
+    private func showNowPlaying() {
+        guard let interfaceController, interfaceController.topTemplate !== CPNowPlayingTemplate.shared else { return }
+        interfaceController.pushTemplate(CPNowPlayingTemplate.shared, animated: true, completion: nil)
+    }
+
+    private func cycleRate() {
+        guard let model, !model.isPlayerLocked, !model.settings.limitLockScreenControls else { return }
+        model.player.cycleRate()
+    }
+
+    private func addBookmark() {
+        guard let model, let item = model.player.loadedItem else { return }
+        let time = model.player.currentTime
+        let title = [model.player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
+        Task { await model.bookmarks.add(itemID: item.id, time: time, title: title) }
+    }
+
+    nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {
+        MainActor.assumeIsolated { pushChapters() }
+    }
+
+    nonisolated func nowPlayingTemplateAlbumArtistButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {}
+
+    private func pushChapters() {
+        guard let model else { return }
+        let current = model.player.currentChapterIndex
+        let items = model.player.chapters.prefix(CPListTemplate.maximumItemCount).enumerated().map { index, chapter -> CPListItem in
+            let row = CPListItem(text: chapter.title, detailText: TimeFormat.clock(chapter.duration))
+            row.isPlaying = index == current
+            row.handler = { [weak self] _, done in
+                if !(model.isPlayerLocked || model.settings.limitLockScreenControls) {
+                    model.player.seekToChapter(chapter)
+                }
+                self?.interfaceController?.popTemplate(animated: true, completion: nil)
+                done()
+            }
+            return row
+        }
+        interfaceController?.pushTemplate(CPListTemplate(title: "Chapters", sections: [CPListSection(items: Array(items))]), animated: true, completion: nil)
+    }
+
+    // MARK: Updates
+
+    /// Refreshes the lists when the cache, downloads or playing book
+    /// change.
+    private func observeChanges() {
+        observation?.cancel()
+        observation = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let model = self?.model else { return }
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    withObservationTracking {
+                        _ = model.cache.books
+                        _ = model.cache.progress
+                        _ = model.downloads.records.count
+                        _ = model.player.loadedItem?.id
+                        _ = model.player.isPlaying
+                        _ = model.cache.isOffline
+                    } onChange: {
+                        continuation.resume()
+                    }
+                }
+                try? await Task.sleep(for: .milliseconds(500))
+                self?.refreshRoot()
+            }
+        }
+    }
+}

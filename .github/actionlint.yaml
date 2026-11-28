@@ -1,0 +1,5 @@
+# Runner labels actionlint does not know about. xcode-27 is the runner image
+# with Xcode 27 and the iOS 27 simulators that ci.yml runs on.
+self-hosted-runner:
+  labels:
+    - xcode-27
