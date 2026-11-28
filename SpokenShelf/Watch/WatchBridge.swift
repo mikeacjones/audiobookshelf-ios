@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import ShelfCore
+import UIKit
 
 /// Keeps the Apple Watch app's picture of this phone current, and carries
 /// out what the watch asks of the player.
@@ -15,6 +16,9 @@ final class WatchBridge {
     /// has replaced its model (entering or leaving the demo library).
     private weak var model: AppModel?
     private let link: PhoneSideLink
+    /// Shelf books whose cover has been asked for, so each is prepared
+    /// once however often the shelf is rebuilt.
+    private var coversRequested: Set<String> = []
 
     init(model: AppModel, link: PhoneSideLink) {
         self.model = model
@@ -44,6 +48,28 @@ final class WatchBridge {
             Task { @MainActor in self?.publishShelf() }
         }
         link.publish(shelf: shelf)
+        sendCovers(for: shelf)
+    }
+
+    /// Sends a small cover for each shelf book that has not had one: 200
+    /// pixels is plenty for a watch row, and keeps each file to a few
+    /// kilobytes.
+    private func sendCovers(for shelf: WatchShelf) {
+        guard let model else { return }
+        for book in shelf.books where !coversRequested.contains(book.id) {
+            guard let item = model.cache.book(id: book.id) ?? model.downloads.cachedItem(for: book.id), item.coverAvailable,
+                  let url = LibraryService.coverURL(for: item) else { continue }
+            coversRequested.insert(book.id)
+            Task { [weak self] in
+                guard let image = await CoverImageCache.shared.load(url, maxPixel: 200),
+                      let data = image.jpegData(compressionQuality: 0.7) else {
+                    // Not available now (offline, say): try again next time.
+                    self?.coversRequested.remove(book.id)
+                    return
+                }
+                self?.link.publish(cover: data, for: book.id)
+            }
+        }
     }
 
     private func publishPlayer() {

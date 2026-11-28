@@ -1,15 +1,15 @@
 import SwiftUI
 
-/// The Apple Watch app. So far it shows what the phone tells it: the
-/// phone's player and the watch shelf. The real screens (Now Playing,
-/// Shelf, Book) replace `PlaceholderView`.
+/// The Apple Watch app. In this phase it is the iPhone's remote: Now
+/// Playing controls the phone's player, and the Shelf lists what the phone
+/// published.
 @main
 struct SpokenShelfWatchApp: App {
     @State private var model = WatchModel()
 
     var body: some Scene {
         WindowGroup {
-            PlaceholderView(model: model)
+            RootView(model: model)
                 .task { model.start() }
         }
     }

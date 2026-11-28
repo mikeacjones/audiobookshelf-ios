@@ -1,5 +1,6 @@
 #if canImport(WatchConnectivity)
 import Foundation
+import os
 import WatchConnectivity
 
 /// `WatchLinkTransport` over `WCSession`. The same class serves both
@@ -11,6 +12,7 @@ public final class WatchConnectivityTransport: NSObject, WatchLinkTransport {
     public var onContext: (([String: Data]) -> Void)?
     public var onMessage: ((Data) -> Void)?
     public var onReachabilityChange: (() -> Void)?
+    public var onFile: ((URL, String) -> Void)?
 
     /// `WCSession` is safe to call from any thread; it is not marked
     /// `Sendable`, so say so for it.
@@ -69,6 +71,16 @@ public final class WatchConnectivityTransport: NSObject, WatchLinkTransport {
         }
     }
 
+    public func sendFile(at url: URL, name: String) {
+        guard session.activationState == .activated else { return }
+        session.transferFile(url, metadata: [Self.fileNameKey: name])
+    }
+
+    private nonisolated static let fileNameKey = "name"
+    /// File transfers happen out of sight, so what became of each one is
+    /// logged (names only, never contents).
+    private nonisolated static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "watchlink")
+
     nonisolated static func dataValues(_ context: [String: Any]) -> [String: Data] {
         context.compactMapValues { $0 as? Data }
     }
@@ -103,6 +115,36 @@ extension WatchConnectivityTransport: WCSessionDelegate {
 
     public nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
         Task { @MainActor in self.onMessage?(messageData) }
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        // The system deletes the file when this method returns, so it is
+        // moved aside before anything is handed to the main actor.
+        guard let name = file.metadata?[Self.fileNameKey] as? String else {
+            Self.log.error("received a file with no name")
+            return
+        }
+        let kept = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        do {
+            try FileManager.default.moveItem(at: file.fileURL, to: kept)
+        } catch {
+            Self.log.error("could not keep received file \(name, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            return
+        }
+        Self.log.info("received file \(name, privacy: .public)")
+        Task { @MainActor in
+            if let onFile = self.onFile { onFile(kept, name) } else { try? FileManager.default.removeItem(at: kept) }
+        }
+    }
+
+    public nonisolated func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        let name = fileTransfer.file.metadata?[Self.fileNameKey] as? String ?? "?"
+        if let error {
+            Self.log.error("file \(name, privacy: .public) was not sent: \(error.localizedDescription, privacy: .public)")
+        } else {
+            Self.log.info("file \(name, privacy: .public) sent")
+        }
+        try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
     }
 
     #if os(iOS)

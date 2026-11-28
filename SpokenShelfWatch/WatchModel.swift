@@ -1,19 +1,54 @@
 import Observation
 import ShelfCore
+import WatchKit
 
-/// What the watch app's screens draw from: for now, the link to the phone.
+/// What the watch app's screens draw from: the link to the phone, and one
+/// place to send a command from with the same feedback everywhere.
 @Observable
 @MainActor
 final class WatchModel {
     let link: WatchSideLink
+    /// A short message when a command could not be sent; cleared by the
+    /// next one that goes through.
+    private(set) var notice: String?
+    /// Keeps the stand-in phone alive in demo mode.
+    @ObservationIgnored private let demoPhone: DemoPhone?
 
-    /// - Parameter transport: The wire to the phone; previews and tests
-    ///   pass an in-memory one.
-    init(transport: WatchLinkTransport? = nil) {
-        link = WatchSideLink(transport: transport ?? WatchConnectivityTransport.makeIfSupported() ?? InMemoryWatchLinkTransport())
+    /// The app's model: the real link, or with `-demo` a scripted phone in
+    /// memory, so the screens can be shown and tested with no iPhone.
+    init() {
+        if ProcessInfo.processInfo.arguments.contains(DemoPhone.launchArgument) {
+            let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
+            demoPhone = DemoPhone(transport: phoneWire)
+            link = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("DemoShelfCovers"))
+        } else {
+            demoPhone = nil
+            link = WatchSideLink(transport: WatchConnectivityTransport.makeIfSupported() ?? InMemoryWatchLinkTransport())
+        }
     }
 
     func start() {
         link.start()
+        demoPhone?.start()
+    }
+
+    /// The phone's loaded book joined with its chapters, or nil.
+    var nowPlaying: RemoteNowPlaying? {
+        RemoteNowPlaying(player: link.player, shelf: link.shelf)
+    }
+
+    /// Sends a command to the phone's player, with a tap you can feel when
+    /// it goes and a notice when the phone cannot be reached.
+    func send(_ command: WatchCommand) {
+        Task {
+            do {
+                try await link.send(command)
+                notice = nil
+                WKInterfaceDevice.current().play(.click)
+            } catch {
+                notice = "iPhone not reachable"
+                WKInterfaceDevice.current().play(.failure)
+            }
+        }
     }
 }

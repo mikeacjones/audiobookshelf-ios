@@ -200,4 +200,122 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertNil(watch.player)
         XCTAssertTrue(commands.isEmpty)
     }
+
+    // MARK: Covers
+
+    private func tempDir() -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("watch-link-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    func test_aCoverSentByThePhoneIsKeptByTheWatchUnderItsBook() throws {
+        let covers = tempDir()
+        watch = WatchSideLink(transport: watchWire, coverDirectory: covers)
+        startBoth()
+        phone.publish(shelf: WatchShelf(books: [book("1")]))
+        XCTAssertNil(watch.coverURL(for: "1"))
+
+        let revision = watch.coverRevision
+        phone.publish(cover: Data("jpeg-one".utf8), for: "1")
+        let url = try XCTUnwrap(watch.coverURL(for: "1"))
+        XCTAssertEqual(try Data(contentsOf: url), Data("jpeg-one".utf8))
+        XCTAssertGreaterThan(watch.coverRevision, revision, "views that show covers are told")
+
+        phone.publish(cover: Data("jpeg-one".utf8), for: "1")
+        XCTAssertEqual(phoneWire.sentFileNames.count, 1, "the same cover goes once")
+        phone.publish(cover: Data("jpeg-two".utf8), for: "1")
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(watch.coverURL(for: "1"))), Data("jpeg-two".utf8), "a changed cover replaces it")
+    }
+
+    func test_coversSentBeforeTheWatchAppRunsArriveWhenItStarts() throws {
+        watch = WatchSideLink(transport: watchWire, coverDirectory: tempDir())
+        phone.start()
+        phone.publish(shelf: WatchShelf(books: [book("1")]))
+        phone.publish(cover: Data("jpeg".utf8), for: "1")
+        XCTAssertNil(watch.coverURL(for: "1"))
+        watch.start()
+        XCTAssertNotNil(watch.coverURL(for: "1"))
+    }
+
+    func test_aBookIDCannotPlaceACoverOutsideTheCoverFolder() throws {
+        let covers = tempDir()
+        watch = WatchSideLink(transport: watchWire, coverDirectory: covers)
+        startBoth()
+        phone.publish(cover: Data("jpeg".utf8), for: "../../escape")
+        let url = try XCTUnwrap(watch.coverURL(for: "../../escape"))
+        XCTAssertEqual(url.deletingLastPathComponent().standardizedFileURL.path, covers.standardizedFileURL.path)
+    }
+
+    func test_coversOfBooksLongGoneFromTheShelfAreRemovedButRecentOnesStay() throws {
+        let covers = tempDir()
+        watch = WatchSideLink(transport: watchWire, coverDirectory: covers)
+        startBoth()
+        phone.publish(shelf: WatchShelf(books: [book("1"), book("2"), book("3")]))
+        for id in ["1", "2", "3"] { phone.publish(cover: Data("jpeg-\(id)".utf8), for: id) }
+        // Book 2's cover is old; book 3's arrived just now.
+        let old = try XCTUnwrap(watch.coverURL(for: "2"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 24 * 3600)], ofItemAtPath: old.path)
+
+        phone.publish(shelf: WatchShelf(books: [book("1")]))
+        XCTAssertNotNil(watch.coverURL(for: "1"), "still on the shelf")
+        XCTAssertNil(watch.coverURL(for: "2"), "off the shelf for days")
+        XCTAssertNotNil(watch.coverURL(for: "3"), "a cover can arrive before the shelf that lists its book")
+    }
+
+    // MARK: Now Playing readings
+
+    private func nowPlaying(position: Double, playing: Bool = false, chapters: Int = 3, sleep: PhonePlayerState.SleepTimer = .off,
+                            undo: PhonePlayerState.Undo? = nil) -> RemoteNowPlaying {
+        let state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", isPlaying: playing, position: position, duration: 300,
+                                     asOf: t0, sleepTimer: sleep, undo: undo)
+        return RemoteNowPlaying(player: state, shelf: WatchShelf(books: [book("1", place: .current, chapters: chapters)]))!
+    }
+
+    func test_nowPlayingIsNilUntilThePhoneHasABookLoaded() {
+        XCTAssertNil(RemoteNowPlaying(player: nil, shelf: WatchShelf()))
+        XCTAssertNil(RemoteNowPlaying(player: PhonePlayerState(asOf: t0), shelf: WatchShelf(books: [book("1")])))
+    }
+
+    func test_progressAndTimesAreWithinTheCurrentChapter() {
+        // Chapters are 100 seconds each; 130 is 30 seconds into the second.
+        let playing = nowPlaying(position: 130)
+        XCTAssertEqual(playing.chapter(at: t0)?.title, "Chapter 2")
+        XCTAssertEqual(playing.progress(at: t0), 0.3, accuracy: 0.001)
+        XCTAssertEqual(playing.elapsed(at: t0), 30)
+        XCTAssertEqual(playing.remaining(at: t0), 70)
+    }
+
+    func test_withoutChaptersTheWholeBookIsTheSpan() {
+        let playing = nowPlaying(position: 150, chapters: 0)
+        XCTAssertNil(playing.chapter(at: t0))
+        XCTAssertEqual(playing.progress(at: t0), 0.5, accuracy: 0.001)
+        XCTAssertEqual(playing.remaining(at: t0), 150)
+    }
+
+    func test_theReadingsMoveWithTheClockWhilePlaying() {
+        let playing = nowPlaying(position: 90, playing: true)
+        XCTAssertEqual(playing.chapter(at: t0)?.title, "Chapter 1")
+        XCTAssertEqual(playing.chapter(at: t0.addingTimeInterval(20))?.title, "Chapter 2", "the chapter changes as the watch counts forward")
+        XCTAssertEqual(playing.elapsed(at: t0.addingTimeInterval(20)), 10)
+    }
+
+    func test_sleepTimerLabels() {
+        XCTAssertNil(nowPlaying(position: 0).sleepTimerLabel(at: t0))
+        XCTAssertFalse(nowPlaying(position: 0).isSleepTimerOn)
+        let timed = nowPlaying(position: 0, sleep: .until(t0.addingTimeInterval(29 * 60 + 30)))
+        XCTAssertEqual(timed.sleepTimerLabel(at: t0), "Sleep in 30 min")
+        XCTAssertEqual(timed.sleepTimerLabel(at: t0.addingTimeInterval(29 * 60)), "Sleep in under a minute")
+        XCTAssertNil(timed.sleepTimerLabel(at: t0.addingTimeInterval(3600)), "a deadline that has passed says nothing")
+        XCTAssertEqual(nowPlaying(position: 0, sleep: .endOfChapter).sleepTimerLabel(at: t0), "Sleep at end of chapter")
+        XCTAssertEqual(nowPlaying(position: 0, sleep: .endOfBook).sleepTimerLabel(at: t0), "Sleep at end of book")
+        XCTAssertTrue(timed.isSleepTimerOn)
+    }
+
+    func test_anUndoIsOfferedOnlyUntilItExpires() {
+        let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
+        XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)
+        XCTAssertNil(playing.undo(at: t0.addingTimeInterval(15)))
+        XCTAssertNil(nowPlaying(position: 200).undo(at: t0))
+    }
 }

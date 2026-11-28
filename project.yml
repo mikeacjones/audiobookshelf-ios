@@ -124,6 +124,21 @@ targets:
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  SpokenShelfWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "26.1"
+    sources:
+      - path: SpokenShelfWatchUITests
+    dependencies:
+      - target: SpokenShelfWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf.watchkitapp.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SUPPORTED_PLATFORMS: "watchos watchsimulator"
+        TARGETED_DEVICE_FAMILY: "4"
+        TEST_TARGET_NAME: SpokenShelfWatch
   SpokenShelfWidgets:
     type: app-extension
     platform: iOS
@@ -192,6 +207,10 @@ schemes:
     build:
       targets:
         SpokenShelfWatch: all
+        SpokenShelfWatchUITests: [test]
+    test:
+      targets:
+        - SpokenShelfWatchUITests
   SpokenShelfUITests:
     build:
       targets:
