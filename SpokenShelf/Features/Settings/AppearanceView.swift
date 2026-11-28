@@ -203,6 +203,7 @@ struct HomeLayoutView: View {
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
+        @Bindable var settings = settings
         ThemedList {
             Section {
                 ForEach(settings.homeLayout.order) { section in
@@ -217,8 +218,17 @@ struct HomeLayoutView: View {
                 Text("Drag to reorder. The book you're listening to is always first, a section with nothing in it is left out, and Downloaded always shows when you're offline.")
             }
             Section {
-                Button("Reset to Default") { settings.homeLayout = .standard }
-                    .disabled(settings.homeLayout == .standard)
+                Toggle("Show Finished Books", isOn: $settings.homeShowsFinished)
+                    .accessibilityIdentifier("homeLayout.showsFinished")
+            } footer: {
+                Text("Off, Recently Added and Downloaded leave out books you've finished. Up Next always shows what you queued.")
+            }
+            Section {
+                Button("Reset to Default") {
+                    settings.homeLayout = .standard
+                    settings.homeShowsFinished = false
+                }
+                .disabled(settings.homeLayout == .standard && !settings.homeShowsFinished)
                     .accessibilityIdentifier("homeLayout.reset")
             }
         }

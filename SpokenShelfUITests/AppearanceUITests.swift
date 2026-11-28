@@ -65,6 +65,17 @@ final class AppearanceUITests: XCTestCase {
         app.element("settings.done").tap()
         attach(app, "A5-Home-Dracula")
 
+        // The player is a full-screen cover with its own background: it
+        // must take the theme too.
+        app.element("home.resume").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
+        attach(app, "A5b-Player-Dracula")
+        app.element("player.dismiss").tap()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 5))
+
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         attach(app, "A6-Library-Dracula")
