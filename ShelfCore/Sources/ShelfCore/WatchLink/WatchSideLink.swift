@@ -11,6 +11,9 @@ public final class WatchSideLink {
     /// The phone's player as last heard; nil until the phone has said.
     public private(set) var player: PhonePlayerState?
     public private(set) var isPhoneReachable = false
+    /// The account the phone says it is signed in to; nil until it has
+    /// said.
+    public private(set) var account: WatchAccountMarker?
     /// Bumped when a cover arrives or goes, so views that show covers
     /// redraw.
     public private(set) var coverRevision = 0
@@ -20,6 +23,12 @@ public final class WatchSideLink {
     @ObservationIgnored private let decoder = JSONDecoder()
 
     @ObservationIgnored private let coverDirectory: URL
+    /// Called when `account` changes.
+    @ObservationIgnored public var onAccountChange: (() -> Void)?
+    /// Called with credentials the phone handed over.
+    @ObservationIgnored public var onCredentials: ((WatchCredentials) -> Void)?
+    /// Called when the phone comes into reach or goes out of it.
+    @ObservationIgnored public var onReachabilityChange: (() -> Void)?
 
     /// - Parameter coverDirectory: Where received covers are kept; the
     ///   caches folder by default, since the phone can send them again.
@@ -33,7 +42,10 @@ public final class WatchSideLink {
         transport.onMessage = { [weak self] data in self?.receive(data) }
         transport.onReachabilityChange = { [weak self] in
             guard let self else { return }
-            self.isPhoneReachable = self.transport.isReachable
+            let reachable = self.transport.isReachable
+            guard reachable != self.isPhoneReachable else { return }
+            self.isPhoneReachable = reachable
+            self.onReachabilityChange?()
         }
     }
 
@@ -49,6 +61,12 @@ public final class WatchSideLink {
     /// late is worse than one that never does.
     public func send(_ command: WatchCommand) async throws {
         try await transport.send(try encoder.encode(WatchLinkMessage.command(command)))
+    }
+
+    /// Asks the phone for the credentials of its current account. They
+    /// arrive through `onCredentials`.
+    public func requestCredentials() async throws {
+        try await transport.send(try encoder.encode(WatchLinkMessage.requestCredentials))
     }
 
     /// The cover the phone sent for a book, if it has arrived.
@@ -97,11 +115,18 @@ public final class WatchSideLink {
         if let data = context[WatchLinkContextKey.player], let decoded = try? decoder.decode(PhonePlayerState.self, from: data) {
             take(decoded)
         }
+        if let data = context[WatchLinkContextKey.account], let decoded = try? decoder.decode(WatchAccountMarker.self, from: data), decoded != account {
+            account = decoded
+            onAccountChange?()
+        }
     }
 
     private func receive(_ data: Data) {
-        guard case .player(let state)? = try? decoder.decode(WatchLinkMessage.self, from: data) else { return }
-        take(state)
+        switch try? decoder.decode(WatchLinkMessage.self, from: data) {
+        case .player(let state): take(state)
+        case .credentials(let credentials): onCredentials?(credentials)
+        default: break
+        }
     }
 
     /// Keeps the newer of what is held and what arrived: a context can be

@@ -186,16 +186,73 @@ public enum WatchCommand: Codable, Equatable, Sendable {
     case playBook(id: String)
 }
 
+/// Which account the phone is signed in to, without anything secret. It
+/// travels in the context, so the watch learns of a sign-in, a sign-out
+/// or a changed password even if it was not running at the time.
+public struct WatchAccountMarker: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case signedOut
+        /// Signed in with a password, which the phone can hand over.
+        case password
+        /// Signed in through single sign-on: there is no password to hand
+        /// over.
+        case singleSignOn
+    }
+
+    public var kind: Kind
+    public var username: String
+    /// Changes whenever the server, the user, the password or the custom
+    /// headers do. The watch signs in again when it differs from the one
+    /// it signed in with. It is a keyed hash made on the phone and says
+    /// nothing about the values themselves.
+    public var revision: String
+
+    public init(kind: Kind, username: String = "", revision: String = "") {
+        self.kind = kind
+        self.username = username
+        self.revision = revision
+    }
+
+    public static let signedOut = WatchAccountMarker(kind: .signedOut)
+}
+
+/// What the watch needs to sign in for itself. Sent only as a live
+/// message, on request, never kept in the context: the watch stores the
+/// password in its own Keychain once it has signed in.
+public struct WatchCredentials: Codable, Equatable, Sendable {
+    public var serverURL: String
+    public var localURL: String
+    public var username: String
+    public var password: String
+    public var customHeaders: [String: String]
+    /// The `WatchAccountMarker.revision` these belong to.
+    public var revision: String
+
+    public init(serverURL: String, localURL: String = "", username: String, password: String, customHeaders: [String: String] = [:], revision: String) {
+        self.serverURL = serverURL
+        self.localURL = localURL
+        self.username = username
+        self.password = password
+        self.customHeaders = customHeaders
+        self.revision = revision
+    }
+}
+
 /// A live message between the two ends.
 enum WatchLinkMessage: Codable, Equatable, Sendable {
     case player(PhonePlayerState)
     case command(WatchCommand)
+    /// Watch to phone: send the credentials for the current account.
+    case requestCredentials
+    /// Phone to watch.
+    case credentials(WatchCredentials)
 }
 
 /// Keys of the application context the phone keeps current.
 enum WatchLinkContextKey {
     static let shelf = "shelf"
     static let player = "player"
+    static let account = "account"
 }
 
 /// Names files are sent under.

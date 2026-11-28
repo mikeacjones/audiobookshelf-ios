@@ -12,6 +12,9 @@ import Foundation
 public final class PhoneSideLink {
     /// Called for each command the watch sends.
     public var onCommand: ((WatchCommand) -> Void)?
+    /// Supplies the credentials for the published account when the watch
+    /// asks for them; nil when there is nothing to hand over.
+    public var credentials: (() -> WatchCredentials?)?
     /// Called when the watch becomes reachable or stops being so.
     public var onReachabilityChange: ((Bool) -> Void)?
 
@@ -20,6 +23,7 @@ public final class PhoneSideLink {
     private let decoder = JSONDecoder()
     private var shelf: WatchShelf?
     private var player: PhonePlayerState?
+    private var account: WatchAccountMarker?
     private var context: [String: Data] = [:]
     /// A context the transport refused (the session was not up yet), to be
     /// sent when the watch can next be reached.
@@ -60,6 +64,23 @@ public final class PhoneSideLink {
         Task { try? await transport.send(message) }
     }
 
+    /// Tells the watch which account the phone is signed in to. A watch in
+    /// reach is handed the credentials straight away; one that is not
+    /// asks for them when it next can.
+    public func publish(account marker: WatchAccountMarker) {
+        guard marker != account else { return }
+        account = marker
+        context[WatchLinkContextKey.account] = try? encoder.encode(marker)
+        pushContext()
+        if marker.kind == .password { sendCredentials() }
+    }
+
+    private func sendCredentials() {
+        guard transport.isReachable, let credentials = credentials?(),
+              let message = try? encoder.encode(WatchLinkMessage.credentials(credentials)) else { return }
+        Task { try? await transport.send(message) }
+    }
+
     /// Sends `image` (JPEG data, small) as the cover of a shelf book. The
     /// same image for the same book is sent once per launch.
     public func publish(cover image: Data, for bookID: String) {
@@ -90,7 +111,10 @@ public final class PhoneSideLink {
     }
 
     private func receive(_ data: Data) {
-        guard case .command(let command)? = try? decoder.decode(WatchLinkMessage.self, from: data) else { return }
-        onCommand?(command)
+        switch try? decoder.decode(WatchLinkMessage.self, from: data) {
+        case .command(let command): onCommand?(command)
+        case .requestCredentials: sendCredentials()
+        default: break
+        }
     }
 }
