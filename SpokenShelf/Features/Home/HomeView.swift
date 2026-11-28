@@ -10,6 +10,34 @@ struct HomeView: View {
     @Environment(DownloadStore.self) private var downloads
     @Environment(UpNextQueue.self) private var queue
     @Environment(PlayerEngine.self) private var player
+    @Environment(SettingsStore.self) private var settings
+
+    /// One section's shelf; nothing when the section is empty.
+    @ViewBuilder
+    private func shelf(_ section: HomeSection, _ sections: HomeSections) -> some View {
+        switch section {
+        case .downloaded:
+            if !sections.downloaded.isEmpty {
+                Shelf(title: section.label, items: sections.downloaded, id: "downloaded")
+            }
+        case .upNext:
+            if !sections.upNext.isEmpty {
+                UpNextShelf(items: sections.upNext)
+            }
+        case .continueListening:
+            if !sections.continueListening.isEmpty {
+                Shelf(title: section.label, items: sections.continueListening, id: "continue", removal: .continueListening)
+            }
+        case .continueSeries:
+            if !sections.continueSeries.isEmpty {
+                Shelf(title: section.label, items: sections.continueSeries, id: "continueSeries", removal: .continueSeries)
+            }
+        case .recentlyAdded:
+            if !sections.recentlyAdded.isEmpty {
+                Shelf(title: section.label, items: sections.recentlyAdded, id: "recent")
+            }
+        }
+    }
 
     var body: some View {
         let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
@@ -26,20 +54,8 @@ struct HomeView: View {
                     NowCard(item: now, inProgress: sections.nowInProgress)
                         .padding(.horizontal)
                 }
-                if cache.isOffline, !sections.downloaded.isEmpty {
-                    Shelf(title: "Downloaded", items: sections.downloaded, id: "downloaded")
-                }
-                if !sections.upNext.isEmpty {
-                    UpNextShelf(items: sections.upNext)
-                }
-                if !sections.continueListening.isEmpty {
-                    Shelf(title: "Continue", items: sections.continueListening, id: "continue", removeFromContinue: true)
-                }
-                if !sections.continueSeries.isEmpty {
-                    Shelf(title: "Continue Series", items: sections.continueSeries, id: "continueSeries")
-                }
-                if !sections.recentlyAdded.isEmpty {
-                    Shelf(title: "Recently Added", items: sections.recentlyAdded, id: "recent")
+                ForEach(settings.homeLayout.shown(offline: cache.isOffline)) { section in
+                    shelf(section, sections)
                 }
                 if sections.isEmpty {
                     EmptyHome()
@@ -61,6 +77,69 @@ struct HomeView: View {
         }
         .refreshable { await model.syncNow() }
         .onAppear { PerfSignpost.endLaunch() }
+        .themedScreen()
+    }
+}
+
+/// A Home section the user can hide or move. The Now card is not one: it
+/// is always first.
+enum HomeSection: String, Codable, CaseIterable, Identifiable, Sendable {
+    case upNext, continueListening, continueSeries, recentlyAdded, downloaded
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .upNext: "Up Next"
+        case .continueListening: "Continue"
+        case .continueSeries: "Continue Series"
+        case .recentlyAdded: "Recently Added"
+        case .downloaded: "Downloaded"
+        }
+    }
+}
+
+/// Which Home sections show, and in what order.
+struct HomeLayout: Codable, Equatable, Sendable {
+    /// Every section exactly once.
+    private(set) var order: [HomeSection]
+    private(set) var hidden: Set<HomeSection>
+
+    /// The order Home has always had. Downloaded is off: online, those
+    /// books are already in the other sections.
+    static let standard = HomeLayout(order: HomeSection.allCases, hidden: [.downloaded])
+
+    /// Repairs a stored layout: duplicates and unknown sections go, and a
+    /// section added in a later version joins at the end.
+    init(order: [HomeSection], hidden: Set<HomeSection>) {
+        var seen = Set<HomeSection>()
+        self.order = order.filter { seen.insert($0).inserted } + HomeSection.allCases.filter { !order.contains($0) }
+        self.hidden = hidden
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        // Raw strings, so a section this version does not know is skipped
+        // instead of failing the whole layout.
+        let order = try container.decode([String].self, forKey: .order).compactMap(HomeSection.init(rawValue:))
+        let hidden = try container.decode([String].self, forKey: .hidden).compactMap(HomeSection.init(rawValue:))
+        self.init(order: order, hidden: Set(hidden))
+    }
+
+    func isShown(_ section: HomeSection) -> Bool { !hidden.contains(section) }
+
+    mutating func setShown(_ section: HomeSection, _ shown: Bool) {
+        if shown { hidden.remove(section) } else { hidden.insert(section) }
+    }
+
+    mutating func move(fromOffsets source: IndexSet, toOffset destination: Int) {
+        order.move(fromOffsets: source, toOffset: destination)
+    }
+
+    /// The sections to draw, in order. Offline, Downloaded leads whatever
+    /// the layout says: it is what can be played.
+    func shown(offline: Bool) -> [HomeSection] {
+        let chosen = order.filter { isShown($0) }
+        guard offline else { return chosen }
+        return [.downloaded] + chosen.filter { $0 != .downloaded }
     }
 }
 
@@ -72,6 +151,8 @@ struct HomeSections {
     var upNext: [LibraryItem] = []
     var continueListening: [LibraryItem] = []
     var continueSeries: [LibraryItem] = []
+    /// The series each Continue Series book stands for, by book id.
+    var continueSeriesIDs: [String: String] = [:]
     var recentlyAdded: [LibraryItem] = []
     var downloaded: [LibraryItem] = []
 
@@ -109,17 +190,20 @@ struct HomeSections {
 
         upNext = queue.itemIDs.compactMap { cache.book(id: $0) }.filter { $0.id != now?.id }
         continueListening = inProgress.filter { $0.id != now?.id }
-        continueSeries = Self.continueSeries(cache: cache, excluding: Set(inProgress.map(\.id)) .union([now?.id].compactMap { $0 }))
+        let nextInSeries = Self.continueSeries(cache: cache, excluding: Set(inProgress.map(\.id)) .union([now?.id].compactMap { $0 }))
+        continueSeries = nextInSeries.map(\.book)
+        continueSeriesIDs = Dictionary(nextInSeries.map { ($0.book.id, $0.seriesID) }, uniquingKeysWith: { first, _ in first })
         let shownSoFar = Set(([now].compactMap { $0 } + upNext + continueListening + continueSeries).map(\.id))
         recentlyAdded = Array(recent.filter { !shownSoFar.contains($0.id) }.prefix(20))
         downloaded = downloads.completed.compactMap { cache.book(id: $0.id) ?? $0.cachedItem }.filter { $0.id != now?.id }
     }
 
     /// The next unstarted book of every series with a finished book, most
-    /// recently finished series first.
-    static func continueSeries(cache: LibraryCache, excluding: Set<String>) -> [LibraryItem] {
-        var result: [(LibraryItem, Int64)] = []
-        for series in cache.series {
+    /// recently finished series first. Series the user removed are left
+    /// out, as is a second series offering a book already listed.
+    static func continueSeries(cache: LibraryCache, excluding: Set<String>) -> [(book: LibraryItem, seriesID: String)] {
+        var result: [(LibraryItem, String, Int64)] = []
+        for series in cache.series where !cache.hiddenSeriesIDs.contains(series.id) {
             let finishedTimes = series.books.compactMap { cache.progress(for: $0.bookID) }.filter(\.isFinished)
             guard let lastFinished = finishedTimes.compactMap({ $0.finishedAt ?? $0.lastUpdate }).max() else { continue }
             // Started books in the series appear under Continue instead.
@@ -129,10 +213,11 @@ struct HomeSections {
             }
             if let next, !excluding.contains(next.bookID), let book = cache.book(id: next.bookID),
                cache.progress(for: next.bookID)?.hideFromContinueListening != true {
-                result.append((book, lastFinished))
+                result.append((book, series.id, lastFinished))
             }
         }
-        return result.sorted { $0.1 > $1.1 }.map(\.0)
+        var seen = Set<String>()
+        return result.sorted { $0.2 > $1.2 }.filter { seen.insert($0.0.id).inserted }.map { (book: $0.0, seriesID: $0.1) }
     }
 }
 
@@ -185,6 +270,7 @@ private struct NowCard: View {
                 } label: {
                     NowButtonLabel(item: item, inProgress: inProgress)
                         .frame(maxWidth: .infinity)
+                        .onAccentLabel()
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
@@ -196,6 +282,7 @@ private struct NowCard: View {
             }
         }
         .frame(maxWidth: 640, alignment: .leading)
+        .themedText()
         .bookMenu(item)
     }
 }
@@ -238,12 +325,13 @@ struct Shelf: View {
     let title: String
     let items: [LibraryItem]
     let id: String
-    var removeFromContinue = false
+    var removal: BookMenu.Removal?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             Text(title)
                 .font(.sectionTitle)
+                .themedText()
                 .padding(.horizontal)
                 .accessibilityAddTraits(.isHeader)
             ScrollView(.horizontal, showsIndicators: false) {
@@ -253,7 +341,7 @@ struct Shelf: View {
                             BookGridCell(item: item)
                                 .frame(width: CoverSize.shelf)
                         }
-                        .bookMenu(item, removeFromContinue: removeFromContinue)
+                        .bookMenu(item, removal: removal)
                     }
                 }
                 .padding(.horizontal)
@@ -271,7 +359,7 @@ private struct UpNextShelf: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.m) {
             HStack {
-                Text("Up Next").font(.sectionTitle).accessibilityAddTraits(.isHeader)
+                Text("Up Next").font(.sectionTitle).themedText().accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Edit") { isEditing = true }
                     .accessibilityLabel("Edit Up Next")
@@ -289,7 +377,7 @@ private struct UpNextShelf: View {
                 .padding(.horizontal)
             }
         }
-        .sheet(isPresented: $isEditing) { UpNextEditor() }
+        .sheet(isPresented: $isEditing) { UpNextEditor().themed() }
     }
 }
 
@@ -301,7 +389,7 @@ struct UpNextEditor: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            ThemedList {
                 ForEach(queue.itemIDs, id: \.self) { id in
                     if let item = cache.book(id: id) {
                         BookRow(item: item)

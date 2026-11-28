@@ -24,7 +24,7 @@ struct LoginView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     TextField("audiobooks.example.com", text: $url)
                         .keyboardType(.URL)

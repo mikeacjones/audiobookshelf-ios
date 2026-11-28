@@ -211,6 +211,7 @@ final class AppModel {
         _ = downloads.sweepOrphans()
         restoreLastBook()
         removeFinishedDownloads()
+        preloadCovers()
         DiagnosticsLog.shared.startMetricKit()
     }
 
@@ -266,9 +267,13 @@ final class AppModel {
         let svc = service
         await pending.flush { op in try await BookmarkStore.perform(op, service: svc) }
         await cache.refresh(service: svc)
+        preloadCovers()
         guard !cache.isOffline else { return }
         if let me = try? await svc.me() {
             bookmarks.replace(with: me.bookmarks ?? [])
+            // Only with nothing queued: a removal still waiting to be sent
+            // is not in the server's list yet.
+            if pending.count == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
         }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
@@ -465,6 +470,15 @@ final class AppModel {
         send(.progress(itemID: item.id, update: ProgressPatch(hideFromContinueListening: true)))
     }
 
+    /// Takes the series this book stands for off Home's Continue Series
+    /// shelf. It comes back when a book in the series is played again.
+    func removeFromContinueSeries(_ item: LibraryItem) {
+        let shown = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
+        guard let seriesID = shown.continueSeriesIDs[item.id] else { return }
+        cache.hideSeries(seriesID)
+        send(.hideSeries(itemID: seriesID))
+    }
+
     private func send(_ op: PendingOperation) {
         guard isSignedIn, !cache.isOffline, pending.count == 0 else { return pending.enqueue(op) }
         let svc = service
@@ -582,6 +596,23 @@ final class AppModel {
         let answers = await addressResolver.localAddressAnswers(local, token: auth.token, userID: user.id, headers: config.customHeaders)
         auth.serverStore.setUseLocal(answers)
         updateCoverBase()
+    }
+
+    /// Starts loading the covers Home and the top of the Library will
+    /// show, in the Library's saved order. Called at launch (from the
+    /// cache, before any sync) and after each sync brings new books.
+    func preloadCovers() {
+        guard LibraryService.coverBase != nil, !cache.books.isEmpty else { return }
+        let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: defaults)
+        let library = options.scope == .books
+            ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
+                                 isDownloaded: { self.downloads.isComplete($0) })
+            : []
+        let home = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
+        CoverImageCache.shared.preload(CoverPreloader.requests(
+            now: home.now, shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],
+            library: library, libraryIsGrid: options.grid,
+            gridWidth: CoverPreloader.gridCellWidth(), scale: CoverPreloader.screenScale))
     }
 
     func updateCoverBase() {

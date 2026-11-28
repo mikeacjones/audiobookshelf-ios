@@ -87,7 +87,7 @@ private struct MiniProgressLine: View {
     var body: some View {
         GeometryReader { geo in
             Capsule()
-                .fill(Color.accentColor)
+                .fill(.tint)
                 .frame(width: geo.size.width * player.progress, height: 2)
         }
         .frame(height: 2)

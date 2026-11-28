@@ -23,10 +23,11 @@ struct RootView: View {
                 if model.auth.hasStoredSession {
                     AppShell()
                 } else {
-                    Color(.systemBackground).ignoresSafeArea()
+                    Color(.systemBackground).ignoresSafeArea().themedScreen()
                 }
             }
         }
+        .modifier(ThemeRoot(settings: model.settings))
         .environment(model)
         .environment(model.auth)
         .environment(model.settings)
@@ -57,7 +58,11 @@ struct RootView: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { Task { await model.willEnterForeground() } }
+            if phase == .active {
+                // A window created after the root appeared (a new scene) picks up the appearance here.
+                model.settings.appearance.applyToWindows()
+                Task { await model.willEnterForeground() }
+            }
             if phase == .background { model.player.saveNow() }
         }
         .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }

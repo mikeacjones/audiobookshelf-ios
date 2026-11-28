@@ -54,6 +54,7 @@ final class LibraryCache {
         self.localProgress = localProgress
         self.defaults = defaults
         self.selectedLibraryID = defaults.string(forKey: Self.selectedLibraryKey)
+        self.hiddenSeriesIDs = Set(defaults.stringArray(forKey: Self.hiddenSeriesKey) ?? [])
         reload()
     }
 
@@ -217,7 +218,23 @@ final class LibraryCache {
         try? database.save(details)
     }
 
+    /// Series removed from Continue Series, as the server last reported
+    /// them plus any removed here since.
+    private(set) var hiddenSeriesIDs: Set<String> = []
+    private static let hiddenSeriesKey = "home.hiddenSeries.v2"
+
+    func hideSeries(_ id: String) {
+        setHiddenSeries(hiddenSeriesIDs.union([id]))
+    }
+
+    func setHiddenSeries(_ ids: Set<String>) {
+        guard ids != hiddenSeriesIDs else { return }
+        hiddenSeriesIDs = ids
+        defaults.set(ids.sorted(), forKey: Self.hiddenSeriesKey)
+    }
+
     func eraseAll() {
+        setHiddenSeries([])
         try? database.eraseAccountData()
         libraries = []
         selectedLibraryID = nil

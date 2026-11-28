@@ -59,7 +59,19 @@ final class ScreenshotTests: XCTestCase {
             app.swipeUp(); return app.element("settings.lockScreenControls").waitForExistence(timeout: 3)
         }())
         capture(app, "06-LockScreenSettings")
-        app.element("settings.done").tap()
+
+        // The themes. Captured from here; every other shot keeps the
+        // system look.
+        app.swipeDown()
+        XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 5))
+        app.element("settings.appearance").tap()
+        XCTAssertTrue(app.element("appearance.mode").waitForExistence(timeout: 5))
+        capture(app, "08-Appearance")
+        // Start again rather than back out: on iPhone Duo Settings is a
+        // popover, with no back button to find.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
 
         app.tab("Search").tap()
         let field = app.searchFields.firstMatch
@@ -68,6 +80,5 @@ final class ScreenshotTests: XCTestCase {
         field.typeText("sherlock")
         _ = app.staticTexts["Books"].waitForExistence(timeout: 5)
         capture(app, "07-Search")
-
     }
 }

@@ -34,6 +34,7 @@ struct BookDetailView: View {
                     VStack(alignment: .leading, spacing: Spacing.s) {
                         Text(description)
                             .font(.body)
+                            .themedText()
                             .lineLimit(descriptionExpanded ? nil : 4)
                         Button(descriptionExpanded ? "Less" : "More") {
                             withAnimation { descriptionExpanded.toggle() }
@@ -105,6 +106,7 @@ private struct Header: View {
             VStack(spacing: Spacing.s) {
                 Text(item.title)
                     .font(.title2.weight(.bold))
+                    .themedText()
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilitySortPriority(10)
@@ -175,7 +177,7 @@ private struct PrimaryActions: View {
             Button {
                 primaryAction()
             } label: {
-                PrimaryLabel(item: item).frame(maxWidth: .infinity)
+                PrimaryLabel(item: item).frame(maxWidth: .infinity).onAccentLabel()
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)
@@ -238,7 +240,7 @@ struct DownloadControl: View {
             switch record?.status {
             case .completed? where downloads.isComplete(item.id):
                 Label("Downloaded", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.tint)
                 Spacer()
                 Button("Remove", role: .destructive) { model.removeDownload(item) }
                     .accessibilityLabel("Remove download")
@@ -309,7 +311,7 @@ private struct ChapterSection: View {
         if !chapters.isEmpty {
             let current = player.loadedItem?.id == item.id ? player.currentChapterIndex : nil
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("Chapters").font(.sectionTitle).accessibilityAddTraits(.isHeader)
+                Text("Chapters").font(.sectionTitle).themedText().accessibilityAddTraits(.isHeader)
                 let shown = showAll ? chapters : Array(chapters.prefix(8))
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, chapter in
                     Button {
@@ -317,7 +319,7 @@ private struct ChapterSection: View {
                     } label: {
                         HStack {
                             Image(systemName: index == current ? "speaker.wave.2.fill" : "play.circle")
-                                .foregroundStyle(index == current ? Color.accentColor : .secondary)
+                                .foregroundStyle(index == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                                 .frame(width: 24)
                             Text(chapter.title).lineLimit(2)
                                 .fontWeight(index == current ? .semibold : .regular)
@@ -326,6 +328,7 @@ private struct ChapterSection: View {
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .themedText()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(chapter.title), \(TimeFormat.spoken(chapter.duration))\(index == current ? ", current chapter" : "")")
@@ -349,13 +352,13 @@ private struct BookmarkSection: View {
         let list = bookmarks.bookmarks(for: item.id)
         if !list.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("Bookmarks").font(.sectionTitle).accessibilityAddTraits(.isHeader)
+                Text("Bookmarks").font(.sectionTitle).themedText().accessibilityAddTraits(.isHeader)
                 ForEach(list) { bookmark in
                     Button {
                         model.play(item, at: bookmark.time, cause: .bookmark)
                     } label: {
                         HStack {
-                            Image(systemName: "bookmark.fill").foregroundStyle(Color.accentColor)
+                            Image(systemName: "bookmark.fill").foregroundStyle(.tint)
                             Text(bookmark.title).lineLimit(2)
                             Spacer()
                             Text(TimeFormat.clock(bookmark.time)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)

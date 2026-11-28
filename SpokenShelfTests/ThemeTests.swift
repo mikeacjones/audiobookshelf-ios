@@ -1,0 +1,192 @@
+import XCTest
+import SwiftUI
+@testable import SpokenShelf
+
+@MainActor
+final class ThemeTests: XCTestCase {
+    private var suite: String!
+    private var defaults: UserDefaults!
+
+    override func setUp() {
+        super.setUp()
+        suite = "theme-tests-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)
+    }
+
+    override func tearDown() {
+        defaults.removePersistentDomain(forName: suite)
+        LibraryService.coverBase = nil
+        super.tearDown()
+    }
+
+    // MARK: Catalogue
+
+    func test_tenLightAndTenDarkThemesWithUniqueIDs() {
+        XCTAssertEqual(Theme.light.count, 10)
+        XCTAssertEqual(Theme.dark.count, 10)
+        XCTAssertTrue(Theme.light.allSatisfy { !$0.isDark })
+        XCTAssertTrue(Theme.dark.allSatisfy(\.isDark))
+        let all = Theme.light + Theme.dark
+        XCTAssertEqual(Set(all.map(\.id)).count, 20)
+        XCTAssertEqual(Set(all.map(\.name)).count, 20)
+        XCTAssertFalse(all.contains { $0.id == Theme.systemID })
+    }
+
+    func test_backgroundsMatchTheirAppearance() {
+        for theme in Theme.light { XCTAssertGreaterThan(theme.background.luminance, 0.5, theme.name) }
+        for theme in Theme.dark { XCTAssertLessThan(theme.background.luminance, 0.1, theme.name) }
+    }
+
+    /// WCAG AA for text (4.5:1) on the screen and on rows, AA for
+    /// secondary text on the screen, and 3:1 (the non-text and large-text
+    /// minimum) for the accent and for labels on accent buttons.
+    func test_everyThemeMeetsContrastMinimums() {
+        for theme in Theme.light + Theme.dark {
+            XCTAssertGreaterThanOrEqual(theme.text.contrast(with: theme.background), 4.5, "\(theme.name) text on background")
+            XCTAssertGreaterThanOrEqual(theme.text.contrast(with: theme.surface), 4.5, "\(theme.name) text on surface")
+            XCTAssertGreaterThanOrEqual(theme.muted.contrast(with: theme.background), 4.5, "\(theme.name) secondary text on background")
+            XCTAssertGreaterThanOrEqual(theme.muted.contrast(with: theme.surface), 3.5, "\(theme.name) secondary text on surface")
+            XCTAssertGreaterThanOrEqual(theme.accent.contrast(with: theme.background), 3, "\(theme.name) accent on background")
+            XCTAssertGreaterThanOrEqual(theme.onAccent.contrast(with: theme.accent), 3, "\(theme.name) label on accent")
+        }
+    }
+
+    func test_contrastMatchesKnownValues() {
+        XCTAssertEqual(ThemeColor(0x000000).contrast(with: ThemeColor(0xFFFFFF)), 21, accuracy: 0.001)
+        XCTAssertEqual(ThemeColor(0x777777).contrast(with: ThemeColor(0xFFFFFF)), 4.48, accuracy: 0.01)
+        XCTAssertEqual(ThemeColor(0x123456).contrast(with: ThemeColor(0x123456)), 1, accuracy: 0.001)
+    }
+
+    // MARK: Settings
+
+    func test_defaultsAreTheSystemLook() {
+        let s = SettingsStore(defaults: defaults)
+        XCTAssertEqual(s.appearance, .system)
+        XCTAssertEqual(s.fontChoice, .standard)
+        XCTAssertNil(s.theme(dark: false))
+        XCTAssertNil(s.theme(dark: true))
+    }
+
+    func test_appearanceChoicesPersistAndResolvePerAppearance() {
+        let s = SettingsStore(defaults: defaults)
+        s.appearance = .dark
+        s.lightThemeID = "solarizedLight"
+        s.darkThemeID = "tokyoNight"
+        s.fontChoice = .serif
+
+        let reloaded = SettingsStore(defaults: defaults)
+        XCTAssertEqual(reloaded.appearance, .dark)
+        XCTAssertEqual(reloaded.fontChoice, .serif)
+        XCTAssertEqual(reloaded.theme(dark: false)?.name, "Solarized Light")
+        XCTAssertEqual(reloaded.theme(dark: true)?.name, "Tokyo Night")
+    }
+
+    func test_unknownOrMismatchedThemeFallsBackToSystem() {
+        defaults.set("removed-theme", forKey: SettingsStore.Key.lightTheme)
+        // A light theme id stored for dark must not draw light colours in
+        // dark mode.
+        defaults.set("githubLight", forKey: SettingsStore.Key.darkTheme)
+        defaults.set("comic-sans", forKey: SettingsStore.Key.fontChoice)
+        defaults.set("sepia", forKey: SettingsStore.Key.appearance)
+        let s = SettingsStore(defaults: defaults)
+        XCTAssertNil(s.theme(dark: false))
+        XCTAssertNil(s.theme(dark: true))
+        XCTAssertEqual(s.fontChoice, .standard)
+        XCTAssertEqual(s.appearance, .system)
+    }
+
+    func test_appearanceMapsToInterfaceStyle() {
+        XCTAssertEqual(AppearanceMode.system.interfaceStyle, .unspecified)
+        XCTAssertEqual(AppearanceMode.light.interfaceStyle, .light)
+        XCTAssertEqual(AppearanceMode.dark.interfaceStyle, .dark)
+    }
+
+    // MARK: Home layout
+
+    func test_homeLayoutDefaultsToTheOriginalOrderWithoutDownloaded() {
+        let layout = SettingsStore(defaults: defaults).homeLayout
+        XCTAssertEqual(layout, .standard)
+        XCTAssertEqual(layout.shown(offline: false), [.upNext, .continueListening, .continueSeries, .recentlyAdded])
+        XCTAssertEqual(layout.shown(offline: true), [.downloaded, .upNext, .continueListening, .continueSeries, .recentlyAdded])
+    }
+
+    func test_homeLayoutHidesMovesAndPersists() {
+        let s = SettingsStore(defaults: defaults)
+        s.homeLayout.setShown(.continueSeries, false)
+        s.homeLayout.setShown(.downloaded, true)
+        // Recently Added (index 3) to the top.
+        s.homeLayout.move(fromOffsets: IndexSet(integer: 3), toOffset: 0)
+
+        let reloaded = SettingsStore(defaults: defaults).homeLayout
+        XCTAssertEqual(reloaded.shown(offline: false), [.recentlyAdded, .upNext, .continueListening, .downloaded])
+        // Offline, Downloaded leads even when the user put it last, and is not repeated.
+        XCTAssertEqual(reloaded.shown(offline: true), [.downloaded, .recentlyAdded, .upNext, .continueListening])
+        XCTAssertFalse(reloaded.isShown(.continueSeries))
+    }
+
+    func test_homeLayoutRepairsHostileStoredValues() throws {
+        func layout(_ json: String) -> HomeLayout {
+            defaults.set(Data(json.utf8), forKey: SettingsStore.Key.homeLayout)
+            return SettingsStore(defaults: defaults).homeLayout
+        }
+        // Duplicates, a section from another version, and missing sections.
+        let repaired = layout(#"{"order":["recentlyAdded","recentlyAdded","podcasts","upNext"],"hidden":["podcasts","upNext"]}"#)
+        XCTAssertEqual(repaired.order, [.recentlyAdded, .upNext, .continueListening, .continueSeries, .downloaded])
+        XCTAssertEqual(repaired.hidden, [.upNext])
+        // Not a layout at all.
+        XCTAssertEqual(layout("[]"), .standard)
+        XCTAssertEqual(layout(#"{"order":7}"#), .standard)
+        XCTAssertEqual(layout(""), .standard)
+        // Everything hidden is allowed: Home is then just the Now card.
+        let none = layout(#"{"order":[],"hidden":["upNext","continueListening","continueSeries","recentlyAdded","downloaded"]}"#)
+        XCTAssertEqual(none.shown(offline: false), [])
+        XCTAssertEqual(none.shown(offline: true), [.downloaded])
+    }
+
+    // MARK: Cover preloading
+
+    private func book(_ id: String) -> SpokenShelf.LibraryItem {
+        let json: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+                                   "media": ["id": "m\(id)", "duration": 10, "metadata": ["title": "Book \(id)", "authorName": "A"]]]
+        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func test_preloadRequestsUseTheURLsTheScreensAskFor() throws {
+        LibraryService.coverBase = URL(string: "https://example.test")
+        let shelf = (1...10).map { book("s\($0)") }
+        let library = (1...40).map { book("l\($0)") }
+        let requests = CoverPreloader.requests(now: book("now"), shelves: [shelf], library: library,
+                                               libraryIsGrid: true, gridWidth: 190, scale: 3)
+
+        // The Now card first, then the first few of the shelf, then the top of the library.
+        XCTAssertEqual(requests.count, 1 + CoverPreloader.perShelf + CoverPreloader.libraryCount)
+        XCTAssertEqual(requests[0].url, CoverURL.url(base: LibraryService.coverURL(for: book("now")), width: CoverPreloader.heroWidth, scale: 3))
+        XCTAssertEqual(requests[1].url, CoverURL.url(base: LibraryService.coverURL(for: shelf[0]), width: CoverSize.shelf, scale: 3))
+        XCTAssertEqual(requests[1].maxPixel, CoverSize.shelf * 3)
+        let firstGrid = try XCTUnwrap(requests.dropFirst(1 + CoverPreloader.perShelf).first)
+        XCTAssertEqual(firstGrid.url, CoverURL.url(base: LibraryService.coverURL(for: library[0]), width: 190, scale: 3))
+        XCTAssertTrue(firstGrid.url.absoluteString.contains("width=600"))
+    }
+
+    func test_preloadSkipsTheLibraryGridUntilItsCellWidthIsKnownAndUsesRowSizeForLists() {
+        LibraryService.coverBase = URL(string: "https://example.test")
+        let library = (1...40).map { book("l\($0)") }
+        XCTAssertTrue(CoverPreloader.requests(now: nil, shelves: [], library: library, libraryIsGrid: true, gridWidth: nil, scale: 3).isEmpty)
+
+        let rows = CoverPreloader.requests(now: nil, shelves: [], library: library, libraryIsGrid: false, gridWidth: nil, scale: 3)
+        XCTAssertEqual(rows.count, CoverPreloader.libraryCount)
+        XCTAssertTrue(rows.allSatisfy { $0.url.absoluteString.contains("width=240") })
+    }
+
+    func test_noRequestsWithoutAServer() {
+        LibraryService.coverBase = nil
+        XCTAssertTrue(CoverPreloader.requests(now: book("1"), shelves: [[book("2")]], library: [book("3")],
+                                              libraryIsGrid: false, gridWidth: nil, scale: 3).isEmpty)
+    }
+
+    func test_gridCellWidthIsRemembered() {
+        XCTAssertNil(CoverPreloader.gridCellWidth(defaults: defaults))
+        CoverPreloader.rememberGridCellWidth(186.5, defaults: defaults)
+        XCTAssertEqual(CoverPreloader.gridCellWidth(defaults: defaults), 186.5)
+    }
+}

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// One sheet, five groups, then About.
+/// One sheet: Appearance, five groups, then About.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
@@ -9,7 +9,18 @@ struct SettingsView: View {
     var body: some View {
         @Bindable var settings = settings
         NavigationStack {
-            Form {
+            ThemedForm {
+                Section("Appearance") {
+                    NavigationLink {
+                        AppearanceView()
+                    } label: {
+                        AppearanceSummary()
+                    }
+                    .accessibilityIdentifier("settings.appearance")
+                    NavigationLink("Home Screen") { HomeLayoutView() }
+                        .accessibilityIdentifier("settings.homeLayout")
+                }
+
                 Section("Playback") {
                     Picker("Skip Back", selection: $settings.skipBackInterval) {
                         ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
@@ -22,7 +33,7 @@ struct SettingsView: View {
                     Picker("Default Speed", selection: $settings.defaultSpeed) {
                         ForEach([0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text(TimeFormat.speed(Float($0))).tag($0) }
                     }
-                    Picker("Scrubber Covers", selection: $settings.scrubberScope) {
+                    Picker("Progress Bar Shows", selection: $settings.scrubberScope) {
                         ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
                     }
                     Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
@@ -163,7 +174,7 @@ private struct LocalAddressView: View {
     @State private var address = ""
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 TextField("http://192.168.1.10:13378", text: $address)
                     .keyboardType(.URL)
@@ -200,7 +211,7 @@ private struct HeadersView: View {
     }
 
     var body: some View {
-        Form {
+        ThemedForm {
             Section {
                 ForEach($rows) { $row in
                     VStack {
@@ -236,6 +247,8 @@ private struct LicencesView: View {
             Text("""
             SpokenShelf uses no third-party code.
 
+            The colour themes use the palettes of these open-source projects, each under its own licence: Solarized (Ethan Schoonover), GitHub Primer, One Dark and One Light (Atom), Gruvbox (Pavel Pertsev), Catppuccin, Tokyo Night (enkia), Rosé Pine, Everforest (sainnhe), Night Owl and Light Owl (Sarah Drasner), Nord (Sven Greb), Dracula (Zeno Rocha) and Monokai (Wimer Hazenberg).
+
             The demo library's recordings are public-domain LibriVox recordings; its covers are generated. See Demo/SOURCES.md in the source repository.
 
             AudiobookShelf is a separate open-source project; SpokenShelf is an independent client.
@@ -243,6 +256,7 @@ private struct LicencesView: View {
             .padding()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .themedScreen()
         .navigationTitle("Licences")
     }
 }
@@ -258,7 +272,7 @@ struct StorageView: View {
     var body: some View {
         let summary = downloads.storageSummary()
         let reclaimable = DownloadCleanup(store: downloads).reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-        List {
+        ThemedList {
             Section {
                 LabeledContent("Used by Downloads", value: Self.bytes(summary.totalBytes))
                 if let free = summary.freeBytes { LabeledContent("Free on iPhone", value: Self.bytes(free)) }

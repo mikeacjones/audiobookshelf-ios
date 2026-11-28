@@ -1,0 +1,131 @@
+import XCTest
+
+/// Themes, appearance and font, driven through Settings on the demo
+/// library. Each step attaches a screenshot so the look can be reviewed.
+@MainActor
+final class AppearanceUITests: XCTestCase {
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        Thread.sleep(forTimeInterval: 1.0)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func openAppearance(_ app: XCUIApplication) {
+        app.tab("Home").tap()
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 5))
+        app.element("settings.appearance").tap()
+        XCTAssertTrue(app.element("appearance.mode").waitForExistence(timeout: 5))
+    }
+
+    private func tile(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let tile = app.element(id)
+        var tries = 0
+        while !(tile.exists && tile.isHittable) && tries < 6 {
+            app.swipeUp(velocity: .slow)
+            tries += 1
+        }
+        XCTAssertTrue(tile.exists, "missing \(id)")
+        return tile
+    }
+
+    func testChoosingADarkThemeAppliesEverywhereAndCanBeUndone() {
+        let app = XCUIApplication.demo(appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+
+        openAppearance(app)
+        attach(app, "A1-Appearance-System")
+
+        // Force dark: only the dark themes are offered.
+        app.element("appearance.mode").buttons["Dark"].tap()
+        XCTAssertFalse(app.element("theme.light.githubLight").exists)
+        let dracula = tile(app, "theme.dark.dracula")
+        dracula.tap()
+        XCTAssertTrue(dracula.isSelected)
+        XCTAssertFalse(app.element("theme.dark.system").isSelected)
+        attach(app, "A2-Appearance-Dracula")
+
+        tile(app, "font.serif").tap()
+        XCTAssertTrue(app.element("font.serif").isSelected)
+        attach(app, "A3-Appearance-Dracula-Serif")
+
+        // Back out: the Settings row names the choice.
+        app.navigationBars.buttons.firstMatch.tap()
+        let summary = app.element("settings.appearance")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertTrue((summary.value as? String ?? "").contains("Dracula"), "summary was \(String(describing: summary.value))")
+        attach(app, "A4-Settings-Dracula")
+        app.element("settings.done").tap()
+        attach(app, "A5-Home-Dracula")
+
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        attach(app, "A6-Library-Dracula")
+
+        app.element("library.grid").buttons.element(boundBy: 2).tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+        attach(app, "A7-Book-Dracula")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 5))
+
+        // Scrolled: books pass under the scope picker and the bar.
+        app.element("library.grid").swipeUp(velocity: .slow)
+        attach(app, "A8-Library-Dracula-Scrolled")
+
+        // Back to the system look in light. The tab bar minimised on the
+        // scroll; scrolling back up restores it.
+        app.element("library.grid").swipeDown()
+        openAppearance(app)
+        app.element("appearance.mode").buttons["Light"].tap()
+        XCTAssertFalse(app.element("theme.dark.dracula").exists)
+        tile(app, "theme.light.solarizedLight").tap()
+        attach(app, "A9-Appearance-SolarizedLight")
+        tile(app, "theme.light.system").tap()
+        XCTAssertTrue(app.element("theme.light.system").isSelected)
+        tile(app, "font.standard").tap()
+        attach(app, "A10-Appearance-Light-System")
+    }
+
+    /// The choice is stored: a relaunch comes up in the chosen appearance
+    /// and theme without visiting Settings.
+    func testThemeSurvivesARelaunch() {
+        var app = XCUIApplication.demo(appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        openAppearance(app)
+        app.element("appearance.mode").buttons["Dark"].tap()
+        tile(app, "theme.dark.tokyoNight").tap()
+        app.terminate()
+
+        app = XCUIApplication.demo(["-demo-keep"], appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        attach(app, "R1-Home-TokyoNight-AfterRelaunch")
+        openAppearance(app)
+        XCTAssertTrue(tile(app, "theme.dark.tokyoNight").isSelected)
+        XCTAssertFalse(app.element("theme.light.githubLight").exists, "still forced dark")
+    }
+
+    /// The system look, scrolled, in both appearances: the picker stays
+    /// legible over books passing beneath it.
+    func testLibraryScrollsLegiblyUnderTheBar() {
+        for appearance in ["Light", "Dark"] {
+            let app = XCUIApplication.demo(appearance: appearance)
+            app.launch()
+            XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+            app.tab("Library").tap()
+            XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+            app.element("library.grid").swipeUp(velocity: .slow)
+            XCTAssertTrue(app.element("library.scope").exists)
+            attach(app, "L-Library-Scrolled-\(appearance)")
+            app.terminate()
+        }
+    }
+}

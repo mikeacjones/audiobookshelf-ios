@@ -37,8 +37,10 @@ enum CoverURL {
 }
 
 /// A book cover. Draws a cached image on the first frame when there is
-/// one (no placeholder flash), and otherwise a generated title cover until
-/// the image arrives. Images are decoded at the displayed pixel size.
+/// one. Otherwise it stays a plain tile for a moment while the image
+/// loads, and only shows the generated title cover when the image is slow
+/// or missing, so a cover that is a few milliseconds away never flashes a
+/// stand-in. Images are decoded at the displayed pixel size.
 struct CoverImage: View {
     let url: URL?
     let title: String
@@ -69,6 +71,13 @@ private struct CoverContent: View {
     let pixelSize: CGFloat
 
     @State private var image: UIImage?
+    /// True once the image has failed or taken longer than `patience`.
+    @State private var showsTitleCover = false
+    @Environment(\.theme) private var theme
+
+    /// How long a loading cover stays a plain tile before the title cover
+    /// stands in.
+    static let patience: Duration = .milliseconds(300)
 
     init(url: URL?, title: String, pixelSize: CGFloat) {
         self.url = url
@@ -80,19 +89,29 @@ private struct CoverContent: View {
     var body: some View {
         ZStack {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFill().transition(.opacity)
+            } else if showsTitleCover {
+                TitleCover(title: title).transition(.opacity)
             } else {
-                TitleCover(title: title)
+                theme?.surface.color ?? Color(.secondarySystemFill)
             }
         }
         .task(id: url) {
-            guard let url else { image = nil; return }
+            guard let url else { image = nil; showsTitleCover = true; return }
             if let hit = CoverImageCache.shared.memoryHit(url) {
                 if image !== hit { image = hit }
                 return
             }
+            let patience = Task {
+                try? await Task.sleep(for: Self.patience)
+                if !Task.isCancelled, image == nil { withAnimation(.easeOut(duration: 0.2)) { showsTitleCover = true } }
+            }
             let loaded = await CoverImageCache.shared.load(url, maxPixel: pixelSize)
-            if !Task.isCancelled, let loaded { image = loaded }
+            patience.cancel()
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                if let loaded { image = loaded } else { showsTitleCover = true }
+            }
         }
     }
 }

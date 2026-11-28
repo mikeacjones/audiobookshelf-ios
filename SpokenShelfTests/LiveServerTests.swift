@@ -126,6 +126,41 @@ final class LiveServerTests: XCTestCase {
         XCTAssertNotNil(UIImage(data: data))
     }
 
+    /// The preloader's URLs (resized WebP, as the grid asks for them)
+    /// against the real server: books with a cover end up in memory, a
+    /// book without one fails quietly, and the batch finishes.
+    func test_preloadingCoversFillsTheCacheAndSurvivesMissingCovers() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let books = try await allBooks(service)
+        let base = try XCTUnwrap(auth.serverStore.config.baseURL)
+        LibraryService.coverBase = base
+        defer { LibraryService.coverBase = nil }
+        let cache = CoverImageCache.shared
+        cache.removeAll()
+        cache.session = .shared
+
+        var requests = books.compactMap { CoverRequest(item: $0, width: 190, scale: 3) }
+        XCTAssertEqual(requests.count, books.count)
+        // A book that does not exist, twice, and every real request twice.
+        let ghost = CoverRequest(url: try XCTUnwrap(CoverURL.url(base: base.appendingPathComponent("api/items/no-such-book/cover"), width: 190)), maxPixel: 570)
+        requests += [ghost, ghost] + requests
+
+        await cache.preload(requests)?.value
+
+        for book in books {
+            let request = try XCTUnwrap(CoverRequest(item: book, width: 190, scale: 3))
+            if book.coverAvailable {
+                let image = try XCTUnwrap(cache.memoryHit(request.url), "\(book.title) should be preloaded")
+                XCTAssertLessThanOrEqual(max(image.size.width, image.size.height), 570, "decoded at the displayed size")
+            }
+        }
+        XCTAssertTrue(books.contains(where: \.coverAvailable), "the server needs at least one book with a cover")
+        XCTAssertNil(cache.memoryHit(ghost.url))
+        // Everything is in memory now, so a second pass has nothing to do.
+        XCTAssertNil(cache.preload(requests.filter { $0 != ghost }.filter { cache.memoryHit($0.url) != nil }))
+    }
+
     // MARK: - Playback
 
     func test_multiFileBookPlaysAcrossAFileBoundaryAndSyncsProgress() async throws {

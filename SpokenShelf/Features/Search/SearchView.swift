@@ -61,15 +61,18 @@ struct SearchView: View {
                             .accessibilityLabel("Clear recent searches")
                         }
                     }
+                    .themedGroupedRows()
                 }
             } else if results.isEmpty && serverBooks.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowSeparator(.hidden)
+                    .themedGroupedRows()
             } else {
-                resultSections
+                resultSections.themedGroupedRows()
             }
         }
         .listStyle(.insetGrouped)
+        .themedScreen()
         .navigationTitle("Search")
         .searchable(text: $query, prompt: "Titles, authors, narrators, series")
         .onSubmit(of: .search) { recentStore.add(query); recents = recentStore.items }
