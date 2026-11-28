@@ -77,6 +77,8 @@ TEST_RUNNER_WATCH_LIVE_PHONE=1 xcodebuild -project SpokenShelf.xcodeproj -scheme
   -only-testing:SpokenShelfWatchUITests/WatchLivePhoneUITests test
 ```
 
+The watch signs in for itself: when the iPhone app is signed in with a password, it tells the watch which account it is on and hands over the address, user name and password, and the watch signs in with its own session (its line at the bottom of the Shelf says "Signed in as …"). To sign a phone simulator in to a test server without typing, `SpokenShelfUITests/LiveSignInUITests` does it when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS`.
+
 The simulators carry the shelf, the player state and commands. They do not deliver file transfers, so covers (sent with `WCSession.transferFile`) only show on real devices; `log stream --predicate 'category == "watchlink"'` shows each cover being sent and received.
 
 ### CI runner

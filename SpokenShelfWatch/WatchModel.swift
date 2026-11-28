@@ -11,6 +11,9 @@ final class WatchModel {
     /// A short message when a command could not be sent; cleared by the
     /// next one that goes through.
     private(set) var notice: String?
+    /// The watch's own sign-in, kept in step with the phone's account. Nil
+    /// in demo mode, which has no server.
+    let account: WatchAccountSession?
     /// Keeps the stand-in phone alive in demo mode.
     @ObservationIgnored private let demoPhone: DemoPhone?
 
@@ -21,15 +24,18 @@ final class WatchModel {
             let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
             demoPhone = DemoPhone(transport: phoneWire)
             link = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("DemoShelfCovers"))
+            account = nil
         } else {
             demoPhone = nil
             link = WatchSideLink(transport: WatchConnectivityTransport.makeIfSupported() ?? InMemoryWatchLinkTransport())
+            account = WatchAccountSession(link: link, auth: AuthStore())
         }
     }
 
-    func start() {
+    func start() async {
         link.start()
         demoPhone?.start()
+        await account?.start()
     }
 
     /// The phone's loaded book joined with its chapters, or nil.

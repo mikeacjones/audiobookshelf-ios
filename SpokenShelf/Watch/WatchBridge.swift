@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import ShelfCore
@@ -24,12 +25,17 @@ final class WatchBridge {
         self.model = model
         self.link = link
         link.onCommand = { [weak self] command in self?.perform(command) }
+        link.credentials = { [weak self] in
+            guard let model = self?.model else { return nil }
+            return WatchAccount.credentials(auth: model.auth, isDemo: model.isDemo)
+        }
     }
 
     func start() {
         link.start()
         publishShelf()
         publishPlayer()
+        publishAccount()
     }
 
     // MARK: Publishing
@@ -80,6 +86,16 @@ final class WatchBridge {
             Task { @MainActor in self?.publishPlayer() }
         }
         link.publish(player: state)
+    }
+
+    private func publishAccount() {
+        guard let model else { return }
+        let marker = withObservationTracking {
+            WatchAccount.marker(auth: model.auth, isDemo: model.isDemo)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.publishAccount() }
+        }
+        link.publish(account: marker)
     }
 
     // MARK: Commands
@@ -191,5 +207,55 @@ extension PhonePlayerState {
             sleepTimer: timer,
             undo: undo
         )
+    }
+}
+
+/// The phone's account as the watch is told about it.
+@MainActor
+enum WatchAccount {
+    /// Which account the phone is on. The demo library counts as signed
+    /// out: it lives inside the phone app, and a watch cannot sign in to
+    /// it.
+    static func marker(auth: AuthStore, isDemo: Bool, defaults: UserDefaults = .standard) -> WatchAccountMarker {
+        guard !isDemo, case .signedIn(let user) = auth.state, auth.serverStore.config.primaryURL != nil else { return .signedOut }
+        let config = auth.serverStore.config
+        let password = auth.serverStore.storedPassword() ?? ""
+        return WatchAccountMarker(
+            kind: password.isEmpty ? .singleSignOn : .password,
+            username: user.username,
+            revision: revision(of: [config.url, config.localURL, config.username, password] + config.customHeaders.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] },
+                               defaults: defaults)
+        )
+    }
+
+    /// What the watch needs to sign in, or nil when there is no password
+    /// to hand over.
+    static func credentials(auth: AuthStore, isDemo: Bool, defaults: UserDefaults = .standard) -> WatchCredentials? {
+        let marker = marker(auth: auth, isDemo: isDemo, defaults: defaults)
+        guard marker.kind == .password, let password = auth.serverStore.storedPassword() else { return nil }
+        let config = auth.serverStore.config
+        return WatchCredentials(serverURL: config.url, localURL: config.localURL, username: config.username, password: password,
+                                customHeaders: config.customHeaders, revision: marker.revision)
+    }
+
+    /// A keyed hash of the account's details: it changes when any of them
+    /// does, and without the key, which never leaves this phone, it says
+    /// nothing about them.
+    static func revision(of fields: [String], defaults: UserDefaults) -> String {
+        let keyName = "watch.account.revisionKey"
+        let keyData: Data
+        if let stored = defaults.data(forKey: keyName), stored.count == 32 {
+            keyData = stored
+        } else {
+            keyData = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            defaults.set(keyData, forKey: keyName)
+        }
+        var hmac = HMAC<SHA256>(key: SymmetricKey(data: keyData))
+        for field in fields {
+            // Length-prefixed, so ["ab", "c"] and ["a", "bc"] differ.
+            hmac.update(data: Data("\(field.utf8.count):".utf8))
+            hmac.update(data: Data(field.utf8))
+        }
+        return Data(hmac.finalize()).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }

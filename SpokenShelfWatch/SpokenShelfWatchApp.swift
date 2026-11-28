@@ -10,7 +10,7 @@ struct SpokenShelfWatchApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(model: model)
-                .task { model.start() }
+                .task { await model.start() }
         }
     }
 }

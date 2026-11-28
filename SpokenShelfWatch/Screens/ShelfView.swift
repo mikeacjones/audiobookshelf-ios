@@ -35,9 +35,32 @@ struct ShelfView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .bottom) {
+            if let status = model.account?.status, let line = Self.accountLine(status) {
+                Text(line)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("watch.account")
+            }
+        }
         .navigationTitle("Shelf")
         .navigationDestination(for: String.self) { id in
             BookView(model: model, bookID: id, showNowPlaying: showNowPlaying)
+        }
+    }
+
+    /// One line about this watch's own sign-in. Nil when there is nothing
+    /// the listener needs to know or do.
+    static func accountLine(_ status: WatchAccountSession.Status) -> String? {
+        switch status {
+        case .waitingForPhone, .signedOut: nil
+        case .needsPhone: "Bring your iPhone near to sign this watch in."
+        case .signingIn: "Signing in…"
+        case .signedIn(let username): "Signed in as \(username)"
+        case .singleSignOn: "Single sign-on accounts can't sign in on the watch yet."
+        case .failed(let message): "Couldn't sign in: \(message)"
         }
     }
 
