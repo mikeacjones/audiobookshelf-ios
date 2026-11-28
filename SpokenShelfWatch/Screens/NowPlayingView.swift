@@ -1,9 +1,9 @@
 import ShelfCore
 import SwiftUI
 
-/// The phone's player, on the wrist: what is playing, how far through the
-/// chapter it is, and the controls. Everything shown is the phone's state
-/// as last heard; every control sends the phone a command.
+/// Now Playing, for whichever player is in use: the phone's, which this
+/// watch remotes, or the watch's own. The layout and controls are the
+/// same; only where the state comes from and where the taps go differ.
 struct NowPlayingView: View {
     let model: WatchModel
 
@@ -12,8 +12,10 @@ struct NowPlayingView: View {
 
     var body: some View {
         Group {
-            if let playing = model.nowPlaying {
-                content(playing)
+            if model.source == .watch, let player = model.listening?.player, let item = player.loadedItem {
+                local(player, title: item.title)
+            } else if let playing = model.nowPlaying {
+                remote(playing)
             } else {
                 ContentUnavailableView {
                     Label("Nothing Playing", systemImage: "headphones")
@@ -21,14 +23,6 @@ struct NowPlayingView: View {
                     Text(model.link.player == nil ? "Open SpokenShelf on your iPhone." : "Pick a book from the shelf below.")
                 }
                 .accessibilityIdentifier("watch.nowPlaying.empty")
-            }
-        }
-        .sheet(isPresented: $showsChapters) {
-            if let playing = model.nowPlaying {
-                ChapterListView(chapters: playing.chapters, currentID: playing.chapter(at: .now)?.id) { chapter in
-                    model.send(.seek(to: chapter.start))
-                    showsChapters = false
-                }
             }
         }
         .sheet(isPresented: $showsSleepTimer) {
@@ -39,52 +33,34 @@ struct NowPlayingView: View {
         }
     }
 
-    private func content(_ playing: RemoteNowPlaying) -> some View {
+    // MARK: The phone's player
+
+    private func remote(_ playing: RemoteNowPlaying) -> some View {
         // Once a second is enough for a position readout, and the watch
         // stops the timeline by itself when the screen is off.
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let now = timeline.date
-            VStack(spacing: 4) {
-                VStack(spacing: 1) {
-                    Text(playing.state.title)
-                        .font(.headline)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("watch.nowPlaying.title")
-                    if let chapter = playing.chapter(at: now) {
-                        Text(chapter.title)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .accessibilityIdentifier("watch.nowPlaying.chapter")
-                    }
-                }
-
-                ProgressView(value: playing.progress(at: now))
-                    .tint(.accentColor)
-                    .accessibilityLabel(playing.chapters.isEmpty ? "Book progress" : "Chapter progress")
-                    .accessibilityValue("\(TimeFormat.spoken(playing.elapsed(at: now))) of \(TimeFormat.spoken(playing.elapsed(at: now) + playing.remaining(at: now)))")
-                HStack {
-                    Text(TimeFormat.clock(playing.elapsed(at: now)))
-                    Spacer()
-                    Text(TimeFormat.remaining(playing.remaining(at: now)))
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-                transport(playing)
-
-                status(playing, now: now)
+            NowPlayingLayout(
+                title: playing.state.title,
+                chapterTitle: playing.chapter(at: now)?.title,
+                hasChapters: !playing.chapters.isEmpty,
+                progress: playing.progress(at: now),
+                elapsed: playing.elapsed(at: now),
+                remaining: playing.remaining(at: now),
+                isPlaying: playing.state.isPlaying,
+                skipBack: playing.state.skipBack,
+                skipForward: playing.state.skipForward,
+                controlsEnabled: model.link.isPhoneReachable,
+                onSkipBack: { model.send(.skipBackward) },
+                onPlayPause: { model.send(playing.state.isPlaying ? .pause : .play) },
+                onSkipForward: { model.send(.skipForward) }
+            ) {
+                remoteStatus(playing, now: now)
             }
-            .padding(.horizontal, 4)
         }
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
-                Button { showsChapters = true } label: { Image(systemName: "list.bullet") }
-                    .disabled(playing.chapters.isEmpty)
-                    .accessibilityLabel("Chapters")
-                    .accessibilityIdentifier("watch.chapters")
+                chaptersButton(enabled: !playing.chapters.isEmpty)
                 Spacer()
                 Button { showsSleepTimer = true } label: {
                     Image(systemName: playing.isSleepTimerOn ? "moon.zzz.fill" : "moon.zzz")
@@ -94,37 +70,18 @@ struct NowPlayingView: View {
                 .accessibilityIdentifier("watch.sleepTimer")
             }
         }
-    }
-
-    private func transport(_ playing: RemoteNowPlaying) -> some View {
-        HStack(spacing: 6) {
-            Button { model.send(.skipBackward) } label: {
-                Image(systemName: Self.skipSymbol("gobackward", playing.state.skipBack)).font(.title3)
+        .sheet(isPresented: $showsChapters) {
+            ChapterListView(chapters: playing.chapters, currentID: playing.chapter(at: .now)?.id) { chapter in
+                model.send(.seek(to: chapter.start))
+                showsChapters = false
             }
-            .accessibilityLabel("Skip back \(Int(playing.state.skipBack)) seconds")
-            .accessibilityIdentifier("watch.skipBack")
-
-            Button { model.send(playing.state.isPlaying ? .pause : .play) } label: {
-                Image(systemName: playing.state.isPlaying ? "pause.fill" : "play.fill").font(.title2)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityLabel(playing.state.isPlaying ? "Pause" : "Play")
-            .accessibilityIdentifier("watch.playPause")
-
-            Button { model.send(.skipForward) } label: {
-                Image(systemName: Self.skipSymbol("goforward", playing.state.skipForward)).font(.title3)
-            }
-            .accessibilityLabel("Skip forward \(Int(playing.state.skipForward)) seconds")
-            .accessibilityIdentifier("watch.skipForward")
         }
-        .buttonBorderShape(.circle)
-        .disabled(!model.link.isPhoneReachable)
     }
 
     /// One line under the controls, in order of urgency: the phone cannot
     /// be reached, a jump can be undone, the sleep timer is running.
     @ViewBuilder
-    private func status(_ playing: RemoteNowPlaying, now: Date) -> some View {
+    private func remoteStatus(_ playing: RemoteNowPlaying, now: Date) -> some View {
         if !model.link.isPhoneReachable || model.notice != nil {
             Text(model.notice ?? "iPhone not reachable")
                 .font(.caption2)
@@ -142,6 +99,138 @@ struct NowPlayingView: View {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("watch.sleepStatus")
         }
+    }
+
+    // MARK: The watch's own player
+
+    private func local(_ player: PlayerEngine, title: String) -> some View {
+        let chapter = player.currentChapter
+        let span: (start: Double, end: Double) = chapter.map { ($0.start, $0.end) } ?? (0, player.duration)
+        let length = max(span.end - span.start, 0)
+        return NowPlayingLayout(
+            title: title,
+            chapterTitle: chapter?.title,
+            hasChapters: !player.chapters.isEmpty,
+            progress: length > 0 ? min(max((player.currentTime - span.start) / length, 0), 1) : 0,
+            elapsed: max(player.currentTime - span.start, 0),
+            remaining: max(span.end - player.currentTime, 0),
+            isPlaying: player.isPlaying,
+            skipBack: player.skipBackInterval,
+            skipForward: player.skipForwardInterval,
+            controlsEnabled: true,
+            onSkipBack: { player.skipBackward() },
+            onPlayPause: {
+                if player.isPlaying { model.listening?.pause() } else if let id = player.loadedItem?.id { Task { await model.playOnWatch(id) } }
+            },
+            onSkipForward: { player.skipForward() }
+        ) {
+            if let notice = model.notice {
+                Text(notice).font(.caption2).foregroundStyle(.orange).accessibilityIdentifier("watch.notice")
+            } else {
+                Text("Playing on this watch").font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("watch.local")
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .bottomBar) {
+                chaptersButton(enabled: !player.chapters.isEmpty)
+                Spacer()
+                // The watch's own sleep timer comes with storage and
+                // settings; until then the slot shows where audio is going.
+                Image(systemName: "applewatch.radiowaves.left.and.right")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Playing on this watch")
+            }
+        }
+        .sheet(isPresented: $showsChapters) {
+            ChapterListView(chapters: player.chapters, currentID: player.currentChapter?.id) { chapter in
+                player.seekToChapter(chapter)
+                showsChapters = false
+            }
+        }
+    }
+
+    private func chaptersButton(enabled: Bool) -> some View {
+        Button { showsChapters = true } label: { Image(systemName: "list.bullet") }
+            .disabled(!enabled)
+            .accessibilityLabel("Chapters")
+            .accessibilityIdentifier("watch.chapters")
+    }
+}
+
+/// The Now Playing screen's layout: title, chapter, progress with times,
+/// the three transport buttons and one status line.
+private struct NowPlayingLayout<Status: View>: View {
+    let title: String
+    let chapterTitle: String?
+    let hasChapters: Bool
+    let progress: Double
+    let elapsed: Double
+    let remaining: Double
+    let isPlaying: Bool
+    let skipBack: Double
+    let skipForward: Double
+    let controlsEnabled: Bool
+    let onSkipBack: () -> Void
+    let onPlayPause: () -> Void
+    let onSkipForward: () -> Void
+    @ViewBuilder let status: () -> Status
+
+    var body: some View {
+        VStack(spacing: 4) {
+            VStack(spacing: 1) {
+                Text(title)
+                    .font(.headline)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("watch.nowPlaying.title")
+                if let chapterTitle {
+                    Text(chapterTitle)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("watch.nowPlaying.chapter")
+                }
+            }
+
+            ProgressView(value: progress)
+                .tint(.accentColor)
+                .accessibilityLabel(hasChapters ? "Chapter progress" : "Book progress")
+                .accessibilityValue("\(TimeFormat.spoken(elapsed)) of \(TimeFormat.spoken(elapsed + remaining))")
+            HStack {
+                Text(TimeFormat.clock(elapsed))
+                Spacer()
+                Text(TimeFormat.remaining(remaining))
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .accessibilityHidden(true)
+
+            HStack(spacing: 6) {
+                Button(action: onSkipBack) {
+                    Image(systemName: Self.skipSymbol("gobackward", skipBack)).font(.title3)
+                }
+                .accessibilityLabel("Skip back \(Int(skipBack)) seconds")
+                .accessibilityIdentifier("watch.skipBack")
+
+                Button(action: onPlayPause) {
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                }
+                .buttonStyle(.borderedProminent)
+                .accessibilityLabel(isPlaying ? "Pause" : "Play")
+                .accessibilityIdentifier("watch.playPause")
+
+                Button(action: onSkipForward) {
+                    Image(systemName: Self.skipSymbol("goforward", skipForward)).font(.title3)
+                }
+                .accessibilityLabel("Skip forward \(Int(skipForward)) seconds")
+                .accessibilityIdentifier("watch.skipForward")
+            }
+            .buttonBorderShape(.circle)
+            .disabled(!controlsEnabled)
+
+            status()
+        }
+        .padding(.horizontal, 4)
     }
 
     /// "gobackward.15" where SF Symbols has that number, else the plain

@@ -63,6 +63,13 @@ public final class WatchSideLink {
         try await transport.send(try encoder.encode(WatchLinkMessage.command(command)))
     }
 
+    /// Forwards a line of the watch's device log to the phone, if it is
+    /// in reach; the line stays in the watch's own log either way.
+    public func forward(deviceLog line: String) {
+        guard transport.isReachable, let message = try? encoder.encode(WatchLinkMessage.deviceLog(line)) else { return }
+        Task { try? await transport.send(message) }
+    }
+
     /// Asks the phone for the credentials of its current account. They
     /// arrive through `onCredentials`.
     public func requestCredentials() async throws {

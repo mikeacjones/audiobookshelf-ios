@@ -1,5 +1,6 @@
 import ShelfCore
 import SwiftUI
+import WatchKit
 
 /// The watch shelf as the phone published it: the phone's current book,
 /// Up Next, then the books in progress.
@@ -36,14 +37,26 @@ struct ShelfView: View {
             }
         }
         .safeAreaInset(edge: .bottom) {
-            if let status = model.account?.status, let line = Self.accountLine(status) {
-                Text(line)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 8)
-                    .accessibilityIdentifier("watch.account")
+            VStack(spacing: 2) {
+                if let status = model.account?.status, let line = Self.accountLine(status) {
+                    Text(line)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("watch.account")
+                }
+                if model.listening != nil {
+                    NavigationLink("Device Log", value: ShelfDestination.deviceLog)
+                        .font(.caption2)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        .accessibilityIdentifier("watch.deviceLog")
+                }
             }
+            .padding(.horizontal, 8)
+        }
+        .navigationDestination(for: ShelfDestination.self) { _ in
+            if let listening = model.listening { DeviceLogView(model: model, listening: listening) }
         }
         .navigationTitle("Shelf")
         .navigationDestination(for: String.self) { id in
@@ -166,6 +179,9 @@ struct BookView: View {
                         Text("iPhone not reachable").font(.caption2).foregroundStyle(.orange)
                     }
                 }
+                if let listening = model.listening, model.isSignedInOnWatch {
+                    OnThisWatchSection(model: model, listening: listening, bookID: book.id, showNowPlaying: showNowPlaying)
+                }
                 if !book.chapters.isEmpty {
                     Section("Chapters") {
                         ForEach(book.chapters) { chapter in
@@ -188,5 +204,119 @@ struct BookView: View {
             // The book left the shelf while its page was open.
             ContentUnavailableView("No Longer on the Shelf", systemImage: "books.vertical")
         }
+    }
+}
+
+/// Having the book on the watch itself: download it straight from the
+/// server, play it here, or take it off again.
+private struct OnThisWatchSection: View {
+    let model: WatchModel
+    let listening: WatchListening
+    let bookID: String
+    let showNowPlaying: () -> Void
+
+    var body: some View {
+        Section("On This Watch") {
+            switch listening.state(of: bookID) {
+            case .notDownloaded:
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Download to Watch", systemImage: "arrow.down.circle")
+                }
+                .accessibilityIdentifier("watch.book.download")
+            case .downloading(let progress):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Downloading \(Int(progress * 100))%").font(.footnote)
+                    ProgressView(value: progress).tint(.accentColor)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Downloading")
+                .accessibilityValue("\(Int(progress * 100)) percent")
+                .accessibilityIdentifier("watch.book.downloading")
+                Button("Cancel Download", role: .destructive) { listening.removeDownload(bookID: bookID) }
+            case .paused:
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Resume Download", systemImage: "arrow.down.circle")
+                }
+            case .failed(let reason):
+                Text(reason).font(.caption2).foregroundStyle(.orange)
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                }
+            case .downloaded:
+                Button {
+                    Task {
+                        await model.playOnWatch(bookID)
+                        if model.source == .watch { showNowPlaying() }
+                    }
+                } label: {
+                    Label("Play on Watch", systemImage: "applewatch")
+                }
+                .accessibilityIdentifier("watch.book.playHere")
+                Button("Remove from Watch", role: .destructive) { listening.removeDownload(bookID: bookID) }
+                    .accessibilityIdentifier("watch.book.remove")
+            }
+            if let notice = model.notice {
+                Text(notice).font(.caption2).foregroundStyle(.orange)
+            }
+        }
+        .onChange(of: listening.downloads.records) { _, _ in listening.downloadsChanged() }
+    }
+}
+
+enum ShelfDestination: Hashable { case deviceLog }
+
+/// What this watch did while downloading and playing, newest first, and a
+/// button to check how it reaches the server right now. The same lines go
+/// to the iPhone's diagnostics export when it is in reach.
+struct DeviceLogView: View {
+    let model: WatchModel
+    let listening: WatchListening
+    @State private var isChecking = false
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    isChecking = true
+                    Task {
+                        WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
+                        let battery = Int(WKInterfaceDevice.current().batteryLevel * 100)
+                        let line = await ServerReachCheck.run(auth: listening.auth)
+                        listening.log.record(line + (battery >= 0 ? "; battery \(battery)%" : "") + "; iPhone \(model.link.isPhoneReachable ? "in reach" : "out of reach")")
+                        isChecking = false
+                    }
+                } label: {
+                    Label(isChecking ? "Checking…" : "Check Server", systemImage: "network")
+                }
+                .disabled(isChecking)
+                .accessibilityIdentifier("watch.deviceLog.check")
+            }
+            Section {
+                if listening.log.entries.isEmpty {
+                    Text("Nothing yet. Downloads, playback and audio route changes are noted here.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(listening.log.entries.reversed()) { entry in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.date, format: .dateTime.month().day().hour().minute().second())
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text(entry.text).font(.caption2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if !listening.log.entries.isEmpty {
+                Button("Clear Log", role: .destructive) { listening.log.clear() }
+            }
+        }
+        .navigationTitle("Device Log")
     }
 }

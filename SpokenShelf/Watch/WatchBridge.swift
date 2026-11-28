@@ -25,6 +25,7 @@ final class WatchBridge {
         self.model = model
         self.link = link
         link.onCommand = { [weak self] command in self?.perform(command) }
+        link.onDeviceLog = { line in DiagnosticsLog.shared.record("Watch: \(line)") }
         link.credentials = { [weak self] in
             guard let model = self?.model else { return nil }
             return WatchAccount.credentials(auth: model.auth, isDemo: model.isDemo)

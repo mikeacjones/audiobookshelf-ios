@@ -113,6 +113,13 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: tv.cruzjones.spokenshelf
         ITSAppUsesNonExemptEncryption: false
+        # Books play with the screen off.
+        WKBackgroundModes:
+          - audio
+        # As on the phone: the listener's own server, often plain HTTP on
+        # the home network.
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoads: true
     dependencies:
       - package: ShelfCore
     settings:
