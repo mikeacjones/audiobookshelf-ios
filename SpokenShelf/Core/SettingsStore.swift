@@ -63,6 +63,7 @@ final class SettingsStore {
         static let darkTheme = "settings.v2.darkTheme"
         static let fontChoice = "settings.v2.fontChoice"
         static let homeLayout = "settings.v2.homeLayout"
+        static let homeShowsFinished = "settings.v2.homeShowsFinished"
     }
 
     /// Keys from before the redesign, read once by `migrate`.
@@ -89,12 +90,21 @@ final class SettingsStore {
     /// each appearance, so following the system switches between them.
     var lightThemeID: String { didSet { store(lightThemeID, Key.lightTheme) } }
     var darkThemeID: String { didSet { store(darkThemeID, Key.darkTheme) } }
-    var fontChoice: FontChoice { didSet { store(fontChoice.rawValue, Key.fontChoice) } }
+    var fontChoice: FontChoice {
+        didSet {
+            AppFontState.shared.face = fontChoice.faceNames.first
+            store(fontChoice.rawValue, Key.fontChoice)
+        }
+    }
 
     /// Which Home sections show and in what order.
     var homeLayout: HomeLayout {
         didSet { if let data = try? JSONEncoder().encode(homeLayout) { store(data, Key.homeLayout) } }
     }
+
+    /// Off by default: Home is for what to listen to next, so Recently
+    /// Added and Downloaded leave out books already finished.
+    var homeShowsFinished: Bool { didSet { store(homeShowsFinished, Key.homeShowsFinished) } }
 
     /// The theme to draw with in the given appearance; `nil` is the
     /// system look.
@@ -145,8 +155,12 @@ final class SettingsStore {
         appearance = string(Key.appearance).flatMap(AppearanceMode.init(rawValue:)) ?? .system
         lightThemeID = string(Key.lightTheme) ?? Theme.systemID
         darkThemeID = string(Key.darkTheme) ?? Theme.systemID
-        fontChoice = string(Key.fontChoice).flatMap(FontChoice.init(rawValue:)) ?? .standard
+        let storedFont = string(Key.fontChoice).flatMap(FontChoice.init(rawValue:)) ?? .standard
+        fontChoice = storedFont
+        // didSet does not run in init.
+        AppFontState.shared.face = storedFont.faceNames.first
         homeLayout = defaults.data(forKey: Key.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .standard
+        homeShowsFinished = bool(Key.homeShowsFinished, false)
         skipBackInterval = int(Key.skipBack, 15)
         skipForwardInterval = int(Key.skipForward, 30)
         smartRewind = bool(Key.smartRewind, true)
@@ -227,7 +241,7 @@ final class SettingsStore {
             "downloadCellular=\(downloadOverCellular)", "removeFinished=\(removeFinished.rawValue)",
             "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)",
             "autoSleep=\(autoSleepTimer)",
-            "appearance=\(appearance.rawValue)", "lightTheme=\(lightThemeID)", "darkTheme=\(darkThemeID)", "font=\(fontChoice.rawValue)",
+            "appearance=\(appearance.rawValue)", "lightTheme=\(lightThemeID)", "darkTheme=\(darkThemeID)", "font=\(fontChoice.rawValue)", "homeShowsFinished=\(homeShowsFinished)",
             "home=\(homeLayout.shown(offline: false).map(\.rawValue).joined(separator: ","))",
         ]
     }

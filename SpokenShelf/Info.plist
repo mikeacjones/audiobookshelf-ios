@@ -34,7 +34,16 @@
 	<key>NSMotionUsageDescription</key>
 	<string>Shaking your phone near the end of a sleep timer adds more time.</string>
 	<key>UIAppFonts</key>
-	<array/>
+	<array>
+		<string>JetBrainsMono-Regular.ttf</string>
+		<string>JetBrainsMono-Medium.ttf</string>
+		<string>JetBrainsMono-SemiBold.ttf</string>
+		<string>JetBrainsMono-Bold.ttf</string>
+		<string>IosevkaTerm-Regular.ttf</string>
+		<string>IosevkaTerm-Medium.ttf</string>
+		<string>IosevkaTerm-SemiBold.ttf</string>
+		<string>IosevkaTerm-Bold.ttf</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

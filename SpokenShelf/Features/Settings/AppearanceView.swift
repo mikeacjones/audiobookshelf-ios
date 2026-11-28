@@ -54,7 +54,7 @@ struct AppearanceView: View {
             }
 
             Section {
-                HStack(spacing: Spacing.s) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: Spacing.s)], spacing: Spacing.s) {
                     ForEach(FontChoice.allCases) { choice in
                         FontTile(choice: choice, isSelected: settings.fontChoice == choice) {
                             settings.fontChoice = choice
@@ -143,7 +143,7 @@ struct ThemeSwatch: View {
             VStack(alignment: .leading, spacing: unit) {
                 HStack(spacing: unit) {
                     Text("Aa")
-                        .font(.system(size: unit * 3.6, weight: .semibold, design: font?.design))
+                        .font((font ?? .standard).sample(size: unit * 3.6, weight: .semibold))
                         .foregroundStyle(text)
                     Spacer(minLength: 0)
                     Circle().fill(accent).frame(width: unit * 2.2, height: unit * 2.2)
@@ -176,12 +176,15 @@ private struct FontTile: View {
         Button(action: action) {
             VStack(spacing: Spacing.xs) {
                 Text("Aa")
-                    .font(.system(.title, design: choice.design).weight(.semibold))
+                    .font(choice.sample(size: 28, weight: .semibold))
                 Text(choice.label)
-                    .font(.system(.caption, design: choice.design))
+                    .font(choice.sample(size: 12))
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
+            // Each tile shows its own typeface, whatever the app is set to:
+            // the environment's design would otherwise restyle them all.
+            .fontDesign(choice.family == nil ? choice.design : nil)
             .frame(maxWidth: .infinity, minHeight: 64)
             .padding(.vertical, Spacing.s)
             .overlay {
@@ -203,6 +206,7 @@ struct HomeLayoutView: View {
     @Environment(SettingsStore.self) private var settings
 
     var body: some View {
+        @Bindable var settings = settings
         ThemedList {
             Section {
                 ForEach(settings.homeLayout.order) { section in
@@ -217,8 +221,17 @@ struct HomeLayoutView: View {
                 Text("Drag to reorder. The book you're listening to is always first, a section with nothing in it is left out, and Downloaded always shows when you're offline.")
             }
             Section {
-                Button("Reset to Default") { settings.homeLayout = .standard }
-                    .disabled(settings.homeLayout == .standard)
+                Toggle("Show Finished Books", isOn: $settings.homeShowsFinished)
+                    .accessibilityIdentifier("homeLayout.showsFinished")
+            } footer: {
+                Text("Off, Recently Added and Downloaded leave out books you've finished. Up Next always shows what you queued.")
+            }
+            Section {
+                Button("Reset to Default") {
+                    settings.homeLayout = .standard
+                    settings.homeShowsFinished = false
+                }
+                .disabled(settings.homeLayout == .standard && !settings.homeShowsFinished)
                     .accessibilityIdentifier("homeLayout.reset")
             }
         }

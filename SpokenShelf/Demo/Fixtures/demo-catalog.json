@@ -225,7 +225,7 @@
       "description": "A young scientist builds a living being from dead matter, then abandons it, and spends the rest of his life paying for that choice."
     },
     {
-      "id": "li-dracula", "title": "Dracula", "authors": ["Bram Stoker"], "narrators": ["LibriVox Volunteers"],
+      "id": "li-dracula", "title": "Dracula", "authors": ["Bram Stoker"], "narrators": ["LibriVox Volunteers", "Hearthside Reader", "Lantern Lane Reader", "Harbour Reader", "Juniper Hill Reader", "Quillfeather Reader", "Emberside Reader", "Marlowe Street Reader", "Fennel Court Reader"],
       "genres": ["Horror", "Classics"], "year": "1897", "publisher": "LibriVox", "addedAt": "2025-10-30T23:00:00Z", "audio": ["holmes1"],
       "description": "Told in letters and diaries: a young solicitor travels to Transylvania on business, and the count he visits follows him back to England."
     },

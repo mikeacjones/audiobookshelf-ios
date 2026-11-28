@@ -49,7 +49,16 @@ targets:
           - arm64
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        UIAppFonts: []
+        # Subsets of two open-source families; see SpokenShelf/Resources/Fonts.
+        UIAppFonts:
+          - JetBrainsMono-Regular.ttf
+          - JetBrainsMono-Medium.ttf
+          - JetBrainsMono-SemiBold.ttf
+          - JetBrainsMono-Bold.ttf
+          - IosevkaTerm-Regular.ttf
+          - IosevkaTerm-Medium.ttf
+          - IosevkaTerm-SemiBold.ttf
+          - IosevkaTerm-Bold.ttf
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
         # CarPlay runs as its own scene; SwiftUI supplies the phone's

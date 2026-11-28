@@ -57,6 +57,25 @@ final class AppModelTests: XCTestCase {
         XCTAssertTrue(Set(sections.recentlyAdded.map(\.id)).isDisjoint(with: shown), "no book twice")
     }
 
+    func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
+        let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let target = try XCTUnwrap(before.recentlyAdded.first)
+        model.markFinished(target, true)
+
+        let hidden = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertFalse(hidden.recentlyAdded.contains { $0.id == target.id }, "finished books are left out by default")
+        let shown = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil, hidesFinished: false)
+        XCTAssertTrue(shown.recentlyAdded.contains { $0.id == target.id }, "the setting brings them back")
+
+        // Up Next is the listener's own queue: a finished book stays in it.
+        model.queue.append(target.id)
+        let queued = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertTrue(queued.upNext.contains { $0.id == target.id })
+        model.queue.removeAll()
+        model.markFinished(target, false)
+        XCTAssertFalse(model.settings.homeShowsFinished, "off by default")
+    }
+
     func test_removeFromContinueHidesTheBookAtOnce() throws {
         let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(sections.continueListening.first ?? sections.now)

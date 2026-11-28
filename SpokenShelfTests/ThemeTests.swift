@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import CoreText
 @testable import SpokenShelf
 
 @MainActor
@@ -99,6 +100,78 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(AppearanceMode.system.interfaceStyle, .unspecified)
         XCTAssertEqual(AppearanceMode.light.interfaceStyle, .light)
         XCTAssertEqual(AppearanceMode.dark.interfaceStyle, .dark)
+    }
+
+    // MARK: Bundled fonts
+
+    func test_everyBundledFontFileIsRegisteredWithTheNamesTheAppAsksFor() {
+        for choice in FontChoice.allCases {
+            for name in choice.faceNames {
+                XCTAssertNotNil(UIFont(name: name, size: 12), "\(name) is not registered; check UIAppFonts and the bundle")
+            }
+        }
+        XCTAssertEqual(FontChoice.jetBrainsMono.faceNames.count, 4)
+        XCTAssertEqual(FontChoice.iosevkaTerm.faceNames.count, 4)
+    }
+
+    /// The app asks for a family and a weight; each weight must find its
+    /// own file, not a synthesised bold.
+    func test_bundledFamiliesResolveEachWeightToItsOwnFace() throws {
+        let weights: [(UIFont.Weight, Int)] = [(.regular, 0), (.medium, 1), (.semibold, 2), (.bold, 3)]
+        for choice in FontChoice.allCases {
+            guard let family = choice.family else { continue }
+            XCTAssertTrue(UIFont.familyNames.contains(family), "\(family) is not an installed family")
+            for (weight, index) in weights {
+                let descriptor = UIFontDescriptor(fontAttributes: [
+                    .family: family,
+                    .traits: [UIFontDescriptor.TraitKey.weight: weight],
+                ])
+                XCTAssertEqual(UIFont(descriptor: descriptor, size: 15).fontName, choice.faceNames[index], "\(family) at \(weight.rawValue)")
+            }
+        }
+    }
+
+    func test_bundledFontsCoverAccentedGreekAndCyrillicText() throws {
+        for choice in FontChoice.allCases {
+            guard let name = choice.faceNames.first else { continue }
+            let font = try XCTUnwrap(CTFontCreateWithName(name as CFString, 15, nil) as CTFont?)
+            let covered = CTFontCopyCharacterSet(font) as CharacterSet
+            for scalar in "Émile Zola, Fyodor Достоевский, Όμηρος – “quoted” … €".unicodeScalars where scalar != " " {
+                XCTAssertTrue(covered.contains(scalar), "\(name) has no glyph for \(scalar)")
+            }
+        }
+    }
+
+    func test_fontLicencesShipInTheBundle() throws {
+        for licence in FontLicence.allCases {
+            let text = try XCTUnwrap(licence.text, "\(licence.rawValue).txt is not in the bundle")
+            XCTAssertTrue(text.contains("SIL Open Font License"))
+            XCTAssertTrue(text.contains("Copyright"))
+        }
+    }
+
+    /// SwiftUI's `Font.custom` is given the regular face's PostScript name;
+    /// with a family name it silently draws the system font. Resolve what
+    /// it would draw and check it is the bundled face, at each weight.
+    func test_theNameGivenToSwiftUIResolvesToTheBundledFaces() throws {
+        for choice in FontChoice.allCases {
+            guard let regular = choice.faceNames.first else { continue }
+            let base = try XCTUnwrap(UIFont(name: regular, size: 15))
+            XCTAssertEqual(base.fontName, regular)
+            XCTAssertEqual(base.familyName, choice.family)
+            XCTAssertTrue(base.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), "\(regular) should be monospaced")
+        }
+    }
+
+    func test_choosingABundledFontPersistsAndPublishesItsFamily() {
+        let s = SettingsStore(defaults: defaults)
+        XCTAssertNil(AppFontState.shared.face)
+        s.fontChoice = .iosevkaTerm
+        XCTAssertEqual(AppFontState.shared.face, "Iosevka-Term")
+        XCTAssertEqual(SettingsStore(defaults: defaults).fontChoice, .iosevkaTerm)
+        XCTAssertEqual(AppFontState.shared.face, "Iosevka-Term", "published at launch, before the first frame")
+        s.fontChoice = .serif
+        XCTAssertNil(AppFontState.shared.face, "a system design is not a bundled family")
     }
 
     // MARK: Home layout

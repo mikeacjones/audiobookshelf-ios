@@ -40,7 +40,8 @@ struct HomeView: View {
     }
 
     var body: some View {
-        let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
+        let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
+                                    hidesFinished: !settings.homeShowsFinished)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
                 if cache.isOffline {
@@ -160,9 +161,13 @@ struct HomeSections {
         now == nil && upNext.isEmpty && continueListening.isEmpty && continueSeries.isEmpty && recentlyAdded.isEmpty && downloaded.isEmpty
     }
 
-    init(cache: LibraryCache, downloads: DownloadStore, queue: UpNextQueue, loadedID: String?) {
+    /// `hidesFinished` keeps finished books out of the sections Home fills
+    /// by itself (Recently Added, Downloaded). Up Next is the listener's
+    /// own queue and is shown as queued.
+    init(cache: LibraryCache, downloads: DownloadStore, queue: UpNextQueue, loadedID: String?, hidesFinished: Bool = true) {
         let books = cache.books
         let progress = cache.progress
+        func isHidden(_ id: String) -> Bool { hidesFinished && progress[id]?.isFinished == true }
 
         // In progress: started, not finished, not hidden; newest first.
         let inProgress = books
@@ -194,8 +199,9 @@ struct HomeSections {
         continueSeries = nextInSeries.map(\.book)
         continueSeriesIDs = Dictionary(nextInSeries.map { ($0.book.id, $0.seriesID) }, uniquingKeysWith: { first, _ in first })
         let shownSoFar = Set(([now].compactMap { $0 } + upNext + continueListening + continueSeries).map(\.id))
-        recentlyAdded = Array(recent.filter { !shownSoFar.contains($0.id) }.prefix(20))
-        downloaded = downloads.completed.compactMap { cache.book(id: $0.id) ?? $0.cachedItem }.filter { $0.id != now?.id }
+        recentlyAdded = Array(recent.filter { !shownSoFar.contains($0.id) && !isHidden($0.id) }.prefix(20))
+        downloaded = downloads.completed.compactMap { cache.book(id: $0.id) ?? $0.cachedItem }
+            .filter { $0.id != now?.id && !isHidden($0.id) }
     }
 
     /// The next unstarted book of every series with a finished book, most
@@ -221,40 +227,43 @@ struct HomeSections {
     }
 }
 
-/// The book in progress: large cover, title, author, time left and one
-/// button. Resume starts playback without opening the player; tapping
-/// the card opens it.
+/// The book in progress, as a raised panel so it leads the screen: cover,
+/// title, author, the chapter, a progress line with time left, and the
+/// transport. Resume starts playback without opening the player; tapping
+/// the cover opens the player (or the book when it is not loaded). For the
+/// loaded book the panel is a small player: skip back and forward sit
+/// either side of play and pause.
 private struct NowCard: View {
     let item: LibraryItem
     let inProgress: Bool
 
     @Environment(AppModel.self) private var model
-    @Environment(LibraryCache.self) private var cache
-    @Environment(DownloadStore.self) private var downloads
     @Environment(PlayerEngine.self) private var player
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.theme) private var theme
 
     var body: some View {
         let playable = model.isPlayable(item)
+        let isLoaded = player.loadedItem?.id == item.id
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.l))
             : AnyLayout(HStackLayout(alignment: .center, spacing: Spacing.l))
-        layout {
-            Button {
-                if player.loadedItem?.id == item.id { model.isPlayerPresented = true } else { model.show(.book(item.id)) }
-            } label: {
-                CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: Radius.coverLarge,
-                           dimmed: !playable)
-                    .frame(width: CoverSize.hero * (typeSize.isAccessibilitySize ? 1 : 0.62))
-                    .shadow(color: .black.opacity(0.15), radius: 8, y: 4)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open \(item.title)")
+        VStack(alignment: .leading, spacing: Spacing.l) {
+            layout {
+                Button {
+                    if isLoaded { model.isPlayerPresented = true } else { model.show(.book(item.id)) }
+                } label: {
+                    CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: Radius.coverLarge,
+                               dimmed: !playable)
+                        .frame(width: CoverSize.hero * (typeSize.isAccessibilitySize ? 1 : 0.62))
+                        .shadow(color: .black.opacity(0.2), radius: 10, y: 5)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(item.title)")
 
-            VStack(alignment: .leading, spacing: Spacing.s) {
                 VStack(alignment: .leading, spacing: Spacing.s) {
                     Text(inProgress ? "Now" : "Start Something New")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.tint)
                         .textCase(.uppercase)
                     Text(item.title)
                         .font(.title3.weight(.bold))
@@ -262,9 +271,19 @@ private struct NowCard: View {
                     if !item.authorName.isEmpty {
                         Text(item.authorName).font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
                     }
-                    NowTimeLeft(item: item)
+                    if isLoaded { NowChapter() }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("home.now")
+            }
+
+            if inProgress { NowProgress(item: item) }
+
+            HStack(spacing: Spacing.m) {
+                if isLoaded {
+                    NowSkipButton(forward: false)
+                }
                 Button {
                     model.togglePlayOrStart(item)
                 } label: {
@@ -276,14 +295,100 @@ private struct NowCard: View {
                 .controlSize(.large)
                 .disabled(!playable)
                 .accessibilityIdentifier("home.resume")
-                if !playable {
-                    Text("Not downloaded").font(.caption).foregroundStyle(.secondary)
+                if isLoaded {
+                    NowSkipButton(forward: true)
                 }
             }
+            if !playable {
+                Text("Not downloaded").font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .padding(Spacing.l)
         .frame(maxWidth: 640, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: Radius.card + 4, style: .continuous)
+                .fill(theme?.surface.color ?? Color(.secondarySystemBackground))
+        }
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card + 4, style: .continuous)
+                .strokeBorder(.tint.opacity(0.35), lineWidth: 1)
+        }
         .themedText()
         .bookMenu(item)
+    }
+}
+
+/// The loaded book's chapter. Reads `currentTime` through the chapter, so
+/// it is its own leaf.
+private struct NowChapter: View {
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        if let title = player.currentChapter?.title, !title.isEmpty {
+            Text(title).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+/// How far through the book, and the time left at the current speed. The
+/// loaded book updates live from the player, so this is its own leaf.
+private struct NowProgress: View {
+    let item: LibraryItem
+    @Environment(PlayerEngine.self) private var player
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        let isLoaded = player.loadedItem?.id == item.id
+        let stored = cache.progress(for: item.id)
+        let fraction = isLoaded ? player.progress : (stored?.effectiveProgress ?? 0)
+        let left: Double? = isLoaded ? player.timeLeftInBook
+            : stored.map { max(item.duration - $0.currentTime, 0) } ?? (item.duration > 0 ? item.duration : nil)
+        VStack(alignment: .leading, spacing: Spacing.xs + 2) {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.25))
+                    Capsule().fill(.tint).frame(width: max(geo.size.width * min(max(fraction, 0), 1), 4))
+                }
+            }
+            .frame(height: 5)
+            HStack {
+                Text("\(Int((min(max(fraction, 0), 1) * 100).rounded()))%")
+                Spacer()
+                if let left { Text(TimeFormat.left(left)) }
+            }
+            .font(.footnote.monospacedDigit())
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(Int((min(max(fraction, 0), 1) * 100).rounded())) percent\(left.map { ", \(TimeFormat.spoken($0)) left" } ?? "")")
+    }
+}
+
+/// Skip back or forward by the configured interval, for the loaded book.
+private struct NowSkipButton: View {
+    let forward: Bool
+    @Environment(PlayerEngine.self) private var player
+
+    var body: some View {
+        let seconds = Int(forward ? player.skipForwardInterval : player.skipBackInterval)
+        Button {
+            if forward { player.skipForward() } else { player.skipBackward() }
+        } label: {
+            Image(systemName: Self.symbol(forward ? "goforward" : "gobackward", seconds))
+                .font(.title2.weight(.medium))
+                .frame(width: 48, height: 48)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.tint)
+        .accessibilityLabel("Skip \(forward ? "forward" : "back") \(seconds) seconds")
+        .accessibilityIdentifier(forward ? "home.skipForward" : "home.skipBack")
+    }
+
+    /// The numbered symbol when SF Symbols has one for the interval.
+    static func symbol(_ base: String, _ seconds: Int) -> String {
+        [5, 10, 15, 30, 45, 60, 75, 90].contains(seconds) ? "\(base).\(seconds)" : base
     }
 }
 
@@ -298,25 +403,6 @@ private struct NowButtonLabel: View {
             Label("Pause", systemImage: "pause.fill")
         } else {
             Label(inProgress ? "Resume" : "Play", systemImage: "play.fill")
-        }
-    }
-}
-
-/// Time left in the book at the current speed; the loaded book's updates
-/// live from the player.
-private struct NowTimeLeft: View {
-    let item: LibraryItem
-    @Environment(PlayerEngine.self) private var player
-    @Environment(LibraryCache.self) private var cache
-
-    var body: some View {
-        let left: Double? = player.loadedItem?.id == item.id
-            ? player.timeLeftInBook
-            : cache.progress(for: item.id).map { max(item.duration - $0.currentTime, 0) } ?? (item.duration > 0 ? item.duration : nil)
-        if let left {
-            Text(TimeFormat.left(left))
-                .font(.footnote.monospacedDigit())
-                .foregroundStyle(.secondary)
         }
     }
 }
