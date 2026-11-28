@@ -66,6 +66,7 @@ final class AppModel {
     var lowStorageBlocked: Set<String> { automaticDownloads.blockedByLowStorage }
     /// Download errors already shown once.
     @ObservationIgnored private var reportedDownloadFailures: Set<String> = []
+    @ObservationIgnored private var watchBridge: WatchBridge?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
@@ -231,6 +232,19 @@ final class AppModel {
         removeFinishedDownloads()
         preloadCovers()
         MetricKitReporter.shared.start()
+        startWatchBridge()
+    }
+
+    /// The Apple Watch app's link to this phone, when the device can pair
+    /// with a watch at all.
+    private func startWatchBridge() {
+        // The unit tests build app models of their own; none of them should
+        // take over the simulator's real session with a watch.
+        guard watchBridge == nil, !SpokenShelfApp.isHostingUnitTests,
+              let transport = WatchConnectivityTransport.makeIfSupported() else { return }
+        let bridge = WatchBridge(model: self, link: PhoneSideLink(transport: transport))
+        watchBridge = bridge
+        bridge.start()
     }
 
     /// After sign-in is known: sync, flush queued changes, upload offline
