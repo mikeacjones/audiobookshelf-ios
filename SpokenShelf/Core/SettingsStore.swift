@@ -25,6 +25,36 @@ final class SettingsStore {
         }
     }
 
+    /// When the next book of a series is downloaded while listening to
+    /// the one before it.
+    enum NextInSeriesDownload: String, CaseIterable, Identifiable, Sendable {
+        case off, atStart, atHalf, atEighty
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .off: "Off"
+            case .atStart: "When I Start a Book"
+            case .atHalf: "Halfway Through"
+            case .atEighty: "80% Through"
+            }
+        }
+
+        /// How far through the current book playback must be; nil is never.
+        var threshold: Double? {
+            switch self {
+            case .off: nil
+            case .atStart: 0
+            case .atHalf: 0.5
+            case .atEighty: 0.8
+            }
+        }
+
+        func isDue(progress: Double) -> Bool {
+            guard let threshold, progress.isFinite else { return false }
+            return progress >= threshold
+        }
+    }
+
     enum HeadphonePresses: String, CaseIterable, Identifiable, Sendable {
         case skip, chapters
         var id: String { rawValue }
@@ -49,7 +79,9 @@ final class SettingsStore {
         static let headphonePresses = "settings.v2.headphonePresses"
         static let limitLockScreenControls = "settings.v2.limitLockScreenControls"
         static let autoDownload = "settings.v2.autoDownload"
+        /// The on/off switch this setting used to be; read once, as "80% Through".
         static let autoDownloadNext = "settings.v2.autoDownloadNext"
+        static let nextInSeriesDownload = "settings.v2.nextInSeriesDownload"
         static let downloadCellular = "settings.v2.downloadCellular"
         static let removeFinished = "settings.v2.removeFinished"
         static let sleepMinutes = "settings.v2.sleepMinutes"
@@ -131,7 +163,7 @@ final class SettingsStore {
 
     // Downloads
     var autoDownload: Bool { didSet { store(autoDownload, Key.autoDownload) } }
-    var autoDownloadNextInSeries: Bool { didSet { store(autoDownloadNextInSeries, Key.autoDownloadNext) } }
+    var nextInSeriesDownload: NextInSeriesDownload { didSet { store(nextInSeriesDownload.rawValue, Key.nextInSeriesDownload) } }
     var downloadOverCellular: Bool { didSet { store(downloadOverCellular, Key.downloadCellular) } }
     var removeFinished: RemoveFinished { didSet { store(removeFinished.rawValue, Key.removeFinished) } }
 
@@ -173,7 +205,9 @@ final class SettingsStore {
         headphonePresses = string(Key.headphonePresses).flatMap(HeadphonePresses.init(rawValue:)) ?? .skip
         limitLockScreenControls = bool(Key.limitLockScreenControls, false)
         autoDownload = bool(Key.autoDownload, true)
-        autoDownloadNextInSeries = bool(Key.autoDownloadNext, false)
+        // The earlier on/off switch downloaded at 80%, so "on" carries over as that.
+        nextInSeriesDownload = string(Key.nextInSeriesDownload).flatMap(NextInSeriesDownload.init(rawValue:))
+            ?? (bool(Key.autoDownloadNext, false) ? .atEighty : .off)
         downloadOverCellular = bool(Key.downloadCellular, false)
         removeFinished = string(Key.removeFinished).flatMap(RemoveFinished.init(rawValue:)) ?? .afterOneDay
         sleepTimerMinutes = int(Key.sleepMinutes, 30)
@@ -237,7 +271,7 @@ final class SettingsStore {
             "scrubberScope=\(scrubberScope.rawValue)", "continueSeries=\(continueToNextInSeries)",
             "lockScreenScrubbing=\(lockScreenScrubbing)", "lockScreenButtons=\(lockScreenButtons.rawValue)",
             "headphonePresses=\(headphonePresses.rawValue)", "limitLockScreenControls=\(limitLockScreenControls)",
-            "autoDownload=\(autoDownload)", "autoDownloadNext=\(autoDownloadNextInSeries)",
+            "autoDownload=\(autoDownload)", "nextInSeriesDownload=\(nextInSeriesDownload.rawValue)",
             "downloadCellular=\(downloadOverCellular)", "removeFinished=\(removeFinished.rawValue)",
             "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)",
             "autoSleep=\(autoSleepTimer)",

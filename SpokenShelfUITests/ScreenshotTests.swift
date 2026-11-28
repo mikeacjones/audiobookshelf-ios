@@ -47,7 +47,17 @@ final class ScreenshotTests: XCTestCase {
         app.buttons["Series"].firstMatch.tap()
         XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 5))
         capture(app, "04-Series")
-        app.buttons["Books"].firstMatch.tap()
+
+        // A series part-way through: progress, the next book, ticked covers.
+        app.staticTexts["Sherlock Holmes"].firstMatch.tap()
+        XCTAssertTrue(app.element("series.primary").waitForExistence(timeout: 5))
+        capture(app, "09-SeriesDetail")
+        // Start again rather than back out, as for Appearance below.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
 
         app.element("library.grid").buttons.element(boundBy: 2).tap()
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))

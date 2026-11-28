@@ -432,6 +432,28 @@ final class SeriesSummaryTests: XCTestCase {
         XCTAssertEqual(summary.fractionFinished, 1)
     }
 
+    func test_bulkActionsTakeTheRemainingBooksInListeningOrder() {
+        let books = ["1", "2", "3", "4", "5"].map { book($0) }
+        // 1 finished, 2 skipped, 3 in progress (so it is next), 4 and 5 untouched.
+        let p = ["1": progress("1", time: 3600, finished: true), "3": progress("3", time: 600)]
+        let remaining = SeriesBulk.remaining(books, progress: p, nextBookID: "3")
+        XCTAssertEqual(remaining.map(\.id), ["3", "4", "5", "2"], "from the next book on; a skipped book comes last")
+
+        // Books already on the device or downloading are not asked for again.
+        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 3, hasDownload: { $0 == "4" }).map(\.id), ["3", "5", "2"])
+        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 3, hasDownload: { _ in true }), [])
+        XCTAssertEqual(SeriesBulk.toDownload(remaining, hasDownload: { _ in false }).count, 4)
+        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 0, hasDownload: { _ in false }), [])
+
+        // Not what is already queued, and not the book in the player.
+        XCTAssertEqual(SeriesBulk.toQueue(remaining, queued: { $0 == "5" }, loadedID: "3").map(\.id), ["4", "2"])
+
+        // A finished series has nothing left; an unknown next keeps series order.
+        let done = Dictionary(uniqueKeysWithValues: books.map { ($0.id, progress($0.id, time: 3600, finished: true)) })
+        XCTAssertEqual(SeriesBulk.remaining(books, progress: done, nextBookID: nil), [])
+        XCTAssertEqual(SeriesBulk.remaining(books, progress: p, nextBookID: "gone").map(\.id), ["2", "3", "4", "5"])
+    }
+
     func test_oddDataDoesNotBreakTheSummary() {
         // No books left in the cache.
         let empty = SeriesSummary(series: series(["1", "2"]), books: [], progress: [:])

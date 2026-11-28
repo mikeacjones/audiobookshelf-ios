@@ -17,6 +17,33 @@ final class SettingsTests: XCTestCase {
         super.tearDown()
     }
 
+    func test_nextInSeriesDownloadIsDueAtItsPoint() {
+        typealias When = SettingsStore.NextInSeriesDownload
+        XCTAssertFalse(When.off.isDue(progress: 1))
+        XCTAssertTrue(When.atStart.isDue(progress: 0), "as soon as the book is playing")
+        XCTAssertFalse(When.atHalf.isDue(progress: 0.49))
+        XCTAssertTrue(When.atHalf.isDue(progress: 0.5))
+        XCTAssertFalse(When.atEighty.isDue(progress: 0.79))
+        XCTAssertTrue(When.atEighty.isDue(progress: 0.8))
+        XCTAssertFalse(When.atStart.isDue(progress: .nan), "a book with no known length")
+    }
+
+    func test_theOldNextInSeriesSwitchCarriesOverAsEightyPercent() {
+        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .off)
+        defaults.set(true, forKey: SettingsStore.Key.autoDownloadNext)
+        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atEighty, "it used to download at 80%")
+
+        // A choice made with the new setting wins over the old switch, and persists.
+        let s = SettingsStore(defaults: defaults)
+        s.nextInSeriesDownload = .atStart
+        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atStart)
+        s.nextInSeriesDownload = .off
+        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .off, "off stays off although the old switch says on")
+
+        defaults.set("whenever", forKey: SettingsStore.Key.nextInSeriesDownload)
+        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atEighty, "an unknown value falls back to the old switch")
+    }
+
     func test_everySettingHasTheDesignDefault() {
         let s = SettingsStore(defaults: defaults)
         XCTAssertEqual(s.skipBackInterval, 15)
@@ -31,7 +58,7 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(s.headphonePresses, .skip)
         XCTAssertFalse(s.limitLockScreenControls)
         XCTAssertTrue(s.autoDownload)
-        XCTAssertFalse(s.autoDownloadNextInSeries)
+        XCTAssertEqual(s.nextInSeriesDownload, .off)
         XCTAssertFalse(s.downloadOverCellular)
         XCTAssertEqual(s.removeFinished, .afterOneDay)
         XCTAssertEqual(s.sleepTimerMinutes, 30)

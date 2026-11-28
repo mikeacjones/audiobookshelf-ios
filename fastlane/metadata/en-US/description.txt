@@ -12,7 +12,7 @@ KEEPS PLAYING OFFLINE
 NEVER LOSE YOUR PLACE
 - Your position is saved on the device first. Listening done offline is synced to your server later as listening sessions, so your progress is never reset.
 - Any jump of more than a minute can be undone with one tap ("Back to 3:12:04"): a scrub, a chapter jump, a lock-screen or headphone press, or a sync from another device.
-- The scrubber covers the current chapter, so small moves stay small.
+- The progress bar covers the current chapter, so small moves stay small. One tap switches it to the whole book.
 
 LOCK SCREEN AND HEADPHONES, YOUR WAY
 - Lock-screen scrubbing is off by default; turn it on if you want it.
@@ -26,12 +26,20 @@ LISTENING
 - Sleep timer with a gentle fade, shake to extend, and an automatic start each night.
 - Bookmarks with notes, synced with your server.
 - Up Next queue, and automatic continue to the next book in a series.
+- Download the next book in a series when you start one, halfway through, or near the end.
 
 YOUR LIBRARY
 - Browse Books, Series, Authors and Collections, with sort and filter.
+- A series page shows how far through it you are and continues with one tap. Download or queue the rest of a series at once.
 - Search answers instantly from your device, then merges in results from your server.
 
+MAKE IT YOURS
+- Light or dark, or follow your iPhone, with ten colour themes for each drawn from well-known open-source palettes, including Dracula, Tokyo Night, Solarized, Gruvbox, Nord and Catppuccin.
+- Six typefaces: the system font in four styles, plus JetBrains Mono and Iosevka Term.
+- Choose which sections Home shows and in what order. Finished books stay out of the way unless you ask for them.
+
 FITS YOUR SETUP
+- Test your server's address before you sign in.
 - Add a local network address and SpokenShelf uses it whenever it can reach your server there.
 - Custom request headers for reverse proxies, and single sign-on (OpenID).
 - CarPlay, Siri and Shortcuts, a Home Screen widget, and Control Center controls.

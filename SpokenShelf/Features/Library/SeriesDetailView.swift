@@ -62,12 +62,82 @@ struct SeriesSummary: Equatable {
     }
 }
 
+/// What the series menu acts on, in reading order. Pure, so it is unit
+/// tested.
+enum SeriesBulk {
+    /// Books still to hear, from the next book on: the next one first,
+    /// then every later unfinished book, then earlier unfinished ones
+    /// (a book that was skipped is not lost, it comes last).
+    static func remaining(_ books: [LibraryItem], progress: [String: MediaProgress], nextBookID: String?) -> [LibraryItem] {
+        let unfinished = books.filter { progress[$0.id]?.isFinished != true }
+        guard let nextBookID, let start = unfinished.firstIndex(where: { $0.id == nextBookID }) else { return unfinished }
+        return Array(unfinished[start...] + unfinished[..<start])
+    }
+
+    /// The first `limit` of the remaining books that are not on the
+    /// device yet (complete or already downloading).
+    static func toDownload(_ remaining: [LibraryItem], limit: Int? = nil, hasDownload: (String) -> Bool) -> [LibraryItem] {
+        let missing = remaining.filter { !hasDownload($0.id) }
+        return limit.map { Array(missing.prefix($0)) } ?? missing
+    }
+
+    /// The remaining books not already queued, and not the one loaded in
+    /// the player (it is playing, not waiting).
+    static func toQueue(_ remaining: [LibraryItem], queued: (String) -> Bool, loadedID: String?) -> [LibraryItem] {
+        remaining.filter { !queued($0.id) && $0.id != loadedID }
+    }
+}
+
 /// A series: what it is and how far through it the listener is, one button
 /// for the obvious next thing, then its books in order with each one's
 /// state shown rather than spelled out.
 struct SeriesDetailView: View {
     let seriesID: String
     @Environment(LibraryCache.self) private var cache
+    @Environment(AppModel.self) private var model
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(UpNextQueue.self) private var queue
+    @Environment(PlayerEngine.self) private var player
+
+    /// How many books "Download Next" takes.
+    static let downloadBatch = 3
+
+    /// Download the next few or all of what is left, or queue it.
+    @ViewBuilder
+    private func bulkMenu(books: [LibraryItem], nextBookID: String?) -> some View {
+        let remaining = SeriesBulk.remaining(books, progress: cache.progress, nextBookID: nextBookID)
+        let hasDownload: (String) -> Bool = { downloads.record(for: $0) != nil }
+        let nextFew = SeriesBulk.toDownload(remaining, limit: Self.downloadBatch, hasDownload: hasDownload)
+        let allMissing = SeriesBulk.toDownload(remaining, hasDownload: hasDownload)
+        let toQueue = SeriesBulk.toQueue(remaining, queued: { queue.contains($0) }, loadedID: player.loadedItem?.id)
+        Menu {
+            Section {
+                Button(nextFew.count == 1 ? "Download Next Book" : "Download Next \(nextFew.count) Books", systemImage: "arrow.down.circle") {
+                    nextFew.forEach { model.download($0) }
+                    model.showToast(nextFew.count == 1 ? "Downloading 1 book" : "Downloading \(nextFew.count) books")
+                }
+                .disabled(nextFew.isEmpty || cache.isOffline)
+                if allMissing.count > nextFew.count {
+                    Button("Download All \(allMissing.count) Remaining", systemImage: "arrow.down.circle.fill") {
+                        allMissing.forEach { model.download($0) }
+                        model.showToast("Downloading \(allMissing.count) books")
+                    }
+                    .disabled(cache.isOffline)
+                }
+            }
+            Section {
+                Button(toQueue.count == 1 ? "Add Remaining Book to Up Next" : "Add \(toQueue.count) Remaining to Up Next", systemImage: "text.badge.plus") {
+                    toQueue.forEach { queue.append($0.id) }
+                    model.showToast(toQueue.count == 1 ? "Added 1 book to Up Next" : "Added \(toQueue.count) books to Up Next")
+                }
+                .disabled(toQueue.isEmpty)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel("Series actions")
+        .accessibilityIdentifier("series.more")
+    }
 
     var body: some View {
         if let series = cache.series.first(where: { $0.id == seriesID }) {
@@ -97,6 +167,9 @@ struct SeriesDetailView: View {
             .themedScreen()
             .navigationTitle(series.name)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { bulkMenu(books: books, nextBookID: summary.nextBookID) }
+            }
             .accessibilityIdentifier("series.detail")
         } else {
             ContentUnavailableView("Series Not Found", systemImage: "square.stack")
@@ -169,7 +242,11 @@ private struct CoverFan: View {
             }
         }
         .frame(width: size + CGFloat(max(items.count - 1, 0)) * step, height: size, alignment: .leading)
-        .accessibilityHidden(true)
+        // One image with the titles as its description: the covers show
+        // text, and hidden text is text VoiceOver users never get.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Covers: " + items.map(\.title).joined(separator: ", "))
+        .accessibilityAddTraits(.isImage)
     }
 }
 
