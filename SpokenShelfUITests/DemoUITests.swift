@@ -202,6 +202,37 @@ final class DemoUITests: XCTestCase {
         add(expanded)
     }
 
+    /// The leave/sign-out confirmation appears next to the button that asks
+    /// for it, not somewhere else in Settings.
+    func testSignOutConfirmationAppearsAtItsButton() {
+        let app = launchHome()
+        app.element("home.settings").tap()
+        let signOut = app.element("settings.signOut")
+        var tries = 0
+        while !(signOut.exists && signOut.isHittable) && tries < 10 {
+            app.swipeUp()
+            tries += 1
+        }
+        XCTAssertTrue(signOut.isHittable)
+        let buttonFrame = signOut.frame
+        signOut.tap()
+        let title = app.staticTexts["Leave the demo library?"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        let confirm = app.buttons.matching(NSPredicate(format: "label == 'Leave Demo'")).allElementsBoundByIndex
+            .first { $0.frame != buttonFrame && $0.isHittable }
+        let confirmFrame = try? XCTUnwrap(confirm).frame
+        XCTAssertNotNil(confirmFrame, "the confirmation has its own Leave Demo button")
+        // Close to the row: within a third of the screen of it, vertically.
+        if let confirmFrame {
+            XCTAssertLessThan(abs(confirmFrame.midY - buttonFrame.midY), app.frame.height / 3,
+                              "the confirmation is far from the button that opened it")
+        }
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "S1-SignOut-Confirmation"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testLongPressMenuOffersTheBookActions() {
         let app = launchHome()
         let shelf = app.element("shelf.continueSeries")

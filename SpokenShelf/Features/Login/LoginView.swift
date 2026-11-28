@@ -1,9 +1,11 @@
 import SwiftUI
 import AuthenticationServices
 
-/// Sign-in, with the saved server address and user name prefilled. Offers
-/// single sign-on when the server advertises OpenID, and the built-in
-/// demo library.
+/// Sign-in, with the saved server address and user name prefilled. The
+/// address can be tested before any credentials are sent. Advanced, closed
+/// until asked for, sets the local address that Settings also offers.
+/// Offers single sign-on when the server advertises OpenID, and the
+/// built-in demo library.
 struct LoginView: View {
     let onTryDemo: () -> Void
 
@@ -11,6 +13,8 @@ struct LoginView: View {
     @State private var url = ""
     @State private var username = ""
     @State private var password = ""
+    @State private var localURL = ""
+    @State private var showsAdvanced = false
     @State private var isSubmitting = false
     @State private var offersSSO = false
     @FocusState private var focus: Field?
@@ -36,10 +40,48 @@ struct LoginView: View {
                         .onSubmit { focus = .username }
                         .accessibilityLabel("Server address")
                         .accessibilityIdentifier("login.url")
+                    ConnectionTest(address: url, headers: auth.serverStore.customHeaders, identifier: "login.url")
                 } header: {
                     Text("Server")
                 } footer: {
                     Text("Your AudiobookShelf server's address.")
+                }
+                Section {
+                    // A plain row, not a DisclosureGroup: the whole row is
+                    // the button, and VoiceOver hears one control.
+                    Button {
+                        withAnimation { showsAdvanced.toggle() }
+                    } label: {
+                        HStack {
+                            Text("Advanced").foregroundStyle(.primary)
+                            Spacer()
+                            if !showsAdvanced, !localURL.trimmingCharacters(in: .whitespaces).isEmpty {
+                                Text("Local address set").font(.footnote).foregroundStyle(.secondary)
+                            }
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .rotationEffect(.degrees(showsAdvanced ? 90 : 0))
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Advanced")
+                    .accessibilityValue(showsAdvanced ? "Expanded" : "Collapsed")
+                    .accessibilityIdentifier("login.advanced")
+                    if showsAdvanced {
+                        TextField("http://192.168.1.10:13378", text: $localURL)
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityLabel("Local address")
+                            .accessibilityIdentifier("login.localURL")
+                        ConnectionTest(address: localURL, headers: auth.serverStore.customHeaders, identifier: "login.localURL")
+                    }
+                } footer: {
+                    if showsAdvanced {
+                        Text("Optional. A second address for the same server on your home network. It is tried first and used only while it answers as the same server; otherwise the address above is used. You can change it later in Settings.")
+                    }
                 }
                 Section("Account") {
                     TextField("User name", text: $username)
@@ -90,6 +132,7 @@ struct LoginView: View {
             .onAppear {
                 url = auth.serverStore.config.url
                 username = auth.serverStore.config.username
+                localURL = auth.serverStore.config.localURL
                 focus = url.isEmpty ? .url : (username.isEmpty ? .username : .password)
             }
             .task(id: url) { await checkSSO() }
@@ -99,6 +142,9 @@ struct LoginView: View {
     private func submit() {
         guard canSubmit else { return }
         isSubmitting = true
+        // Saved first: once signed in, the app picks between the two
+        // addresses straight away.
+        auth.serverStore.setLocalURL(localURL)
         Task {
             await auth.signIn(url: url, username: username.trimmingCharacters(in: .whitespaces), password: password)
             isSubmitting = false
@@ -114,6 +160,7 @@ struct LoginView: View {
     private func signInWithSSO() async {
         isSubmitting = true
         defer { isSubmitting = false }
+        auth.serverStore.setLocalURL(localURL)
         await auth.signInWithOpenID(url: url)
     }
 }
