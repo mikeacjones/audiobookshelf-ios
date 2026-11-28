@@ -16,15 +16,16 @@ permissions:
 
 jobs:
   test:
-    # The project needs Xcode 27 and the iOS 27 SDK. The hosted macos-latest
-    # image did not ship Xcode 27 when this was written, so the job runs on
-    # the xcode-27 runner image (the label the earlier Tests workflow used).
-    # Switch to macos-latest once its image lists Xcode 27.2; the
-    # DEVELOPER_DIR below has to name an Xcode that exists on the image.
-    runs-on: xcode-27
+    # Runs on the project's own Mac, a self-hosted runner labelled
+    # xcode-27-local, so macOS jobs use no hosted-runner minutes. It uses
+    # whichever Xcode is selected on that machine (xcode-select), which must
+    # have the iOS 27.2 simulator runtime. The repository is public, so
+    # Actions is set to require approval before any workflow from an
+    # outside contributor runs: do not relax that while this job is
+    # self-hosted. See "CI runner" in the README.
+    runs-on: [self-hosted, xcode-27-local]
     timeout-minutes: 30
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
     steps:
       - uses: actions/checkout@v4
@@ -36,7 +37,7 @@ jobs:
       # when someone edited one without the other.
       - name: Check the project matches project.yml
         run: |
-          brew install xcodegen
+          command -v xcodegen >/dev/null || brew install xcodegen
           xcodegen generate
           changes="$(git status --porcelain -- SpokenShelf.xcodeproj SpokenShelf/Info.plist)"
           if [ -n "$changes" ]; then

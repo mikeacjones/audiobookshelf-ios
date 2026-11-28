@@ -61,6 +61,12 @@ xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
 
 Pull requests run the unit tests and the UI smoke tests (`.github/workflows/ci.yml`). The detailed UI flows play audio and use long presses and drags, which a shared CI machine does not do reliably, so they are run locally or by hand from the "Full UI tests" workflow (`.github/workflows/ui-full.yml`) before a release. Unit tests do not assert how fast something runs; speed is measured by `PerformanceTests` on a known device.
 
+### CI runner
+
+The macOS jobs (`ci.yml`, `ui-full.yml`) run on a self-hosted GitHub Actions runner on the project's Mac, labelled `xcode-27-local`, so they use no hosted-runner minutes. It is installed in `~/actions-runner/audiobookshelf-ios` and starts at login as a launch agent (`./svc.sh status|stop|start|uninstall` in that folder). It runs one job at a time, as the logged-in user, with the Xcode that `xcode-select` points at, and needs the iOS 27.2 simulator runtime and Homebrew.
+
+The repository is public, and a self-hosted runner executes whatever a workflow says on that machine. Settings, Actions, General, "Approval for running fork pull request workflows" is therefore set to require approval for all external contributors; read a fork's changes to `.github/workflows` and the build scripts before approving its run. The jobs that hold secrets (`listing.yml`'s upload, `release.yml`) stay on GitHub-hosted runners.
+
 Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads, library sync, offline sessions, bookmarks, stream-to-download switch) run only when credentials are passed to the test runner; otherwise they skip:
 
 ```sh
