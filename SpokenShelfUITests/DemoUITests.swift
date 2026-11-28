@@ -272,6 +272,33 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         list.buttons.firstMatch.tap()
         XCTAssertTrue(app.element("series.detail").waitForExistence(timeout: 5))
+        // The summary, one button for the next thing to do, and the books.
+        XCTAssertTrue(app.element("series.progress").exists)
+        let primary = app.element("series.primary")
+        XCTAssertTrue(primary.exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "E1-Series"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        // The button plays without leaving the page, and becomes Pause.
+        primary.tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10), "the series button didn't start playback")
+        XCTAssertTrue(app.element("series.detail").exists)
+        primary.tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Play", timeout: 20))
+
+        // A series that is part-way through: finished books are ticked and
+        // the bar says how many.
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(list.waitForExistence(timeout: 5))
+        app.staticTexts["Sherlock Holmes"].firstMatch.tap()
+        let progress = app.element("series.progress")
+        XCTAssertTrue(progress.waitForExistence(timeout: 5))
+        XCTAssertTrue((progress.value as? String ?? "").contains("finished"), "progress was \(String(describing: progress.value))")
+        let partWay = XCTAttachment(screenshot: app.screenshot())
+        partWay.name = "E2-Series-PartWay"
+        partWay.lifetime = .keepAlways
+        add(partWay)
     }
 
     func testSearchFindsBooksAuthorsAndNarrators() {

@@ -384,34 +384,6 @@ private struct CollectionList: View {
     }
 }
 
-/// A series' books in sequence order (decimal sequences included), with
-/// the next book to play marked.
-struct SeriesDetailView: View {
-    let seriesID: String
-    @Environment(LibraryCache.self) private var cache
-
-    var body: some View {
-        if let series = cache.series.first(where: { $0.id == seriesID }) {
-            let books = series.books.compactMap { member in cache.book(id: member.bookID).map { (member, $0) } }
-            let next = SeriesProgress.nextBookID(in: series, progress: cache.progress)
-            List(books, id: \.1.id) { member, item in
-                BookLink(item: item) {
-                    BookRow(item: item, subtitle: [member.sequence.map { "Book \($0)" }, next == item.id ? "Up next" : nil]
-                        .compactMap { $0 }.joined(separator: " · ").nonEmptyString ?? item.authorName)
-                }
-                .bookMenu(item)
-                .themedPlainRows()
-            }
-            .listStyle(.plain)
-            .themedScreen()
-            .navigationTitle(series.name)
-            .accessibilityIdentifier("series.detail")
-        } else {
-            ContentUnavailableView("Series Not Found", systemImage: "square.stack")
-        }
-    }
-}
-
 enum SeriesProgress {
     /// The book to play next: the first in-progress one, else the first
     /// unfinished one.
