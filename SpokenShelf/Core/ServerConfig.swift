@@ -42,6 +42,8 @@ final class ServerConfigStore {
         keychain.get(Keychain.Key.password)
     }
 
+    /// Forgets the saved password. The URL and username stay so the login
+    /// form can be prefilled.
     func clear() {
         keychain.delete(Keychain.Key.password)
     }

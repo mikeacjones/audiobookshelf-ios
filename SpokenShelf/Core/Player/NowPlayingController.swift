@@ -19,12 +19,25 @@ final class NowPlayingController {
         didSet { updateCommandAvailability() }
     }
 
+    /// Seconds the lock-screen skip buttons move by.
+    var skipInterval: Double = 30 {
+        didSet { applySkipInterval() }
+    }
+
     init() {
         setupCommands()
     }
 
+    private func applySkipInterval() {
+        let center = MPRemoteCommandCenter.shared()
+        let interval = [NSNumber(value: skipInterval)]
+        center.skipForwardCommand.preferredIntervals = interval
+        center.skipBackwardCommand.preferredIntervals = interval
+    }
+
     func bind(to player: PlayerEngine) {
         self.player = player
+        skipInterval = player.skipInterval
         updateCommandAvailability()
     }
 
@@ -48,13 +61,13 @@ final class NowPlayingController {
         center.skipForwardCommand.preferredIntervals = [30]
         center.skipForwardCommand.addTarget { [weak self] _ in
             guard let self, let player = self.player else { return .commandFailed }
-            player.skipForward(seconds: 30)
+            player.skipForward()
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [30]
         center.skipBackwardCommand.addTarget { [weak self] _ in
             guard let self, let player = self.player else { return .commandFailed }
-            player.skipBackward(seconds: 30)
+            player.skipBackward()
             return .success
         }
         center.changePlaybackPositionCommand.addTarget { [weak self] event in

@@ -63,7 +63,11 @@ struct Keychain {
 
 extension Keychain {
     enum Key {
+        /// Legacy non-expiring token from servers older than 2.26, or from
+        /// installs that signed in before the app used refresh tokens.
         static let token = "auth.token"
+        static let accessToken = "auth.accessToken"
+        static let refreshToken = "auth.refreshToken"
         static let serverURL = "server.url"
         static let username = "server.username"
         static let password = "server.password"

@@ -7,20 +7,41 @@ struct APIClient {
     let decoder: JSONDecoder
     let encoder: JSONEncoder
 
-    static func `default`(config: ServerConfig, token: String?) -> APIClient {
-        let base = config.baseURL ?? URL(string: "https://invalid.local")!
-        let decoder = JSONDecoder()
-        let encoder = JSONEncoder()
+    /// When set, supplies the bearer token for each request instead of the
+    /// `token` snapshot. Access tokens expire (one hour by default on
+    /// AudiobookShelf 2.26+), so long-lived clients must read the current one.
+    var currentToken: (() -> String?)?
+
+    /// Called with the rejected token when the server answers 401. Returns a
+    /// replacement token to retry the request with, or nil when the session
+    /// can't be recovered.
+    var authRecovery: ((String?) async -> String?)?
+
+    /// One session for every client. `AuthStore.client` builds a new
+    /// `APIClient` per call, and a `URLSession` per client is never
+    /// invalidated.
+    private static let sharedSession: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 20
         cfg.waitsForConnectivity = false
+        return URLSession(configuration: cfg)
+    }()
+
+    static func `default`(config: ServerConfig, token: String?) -> APIClient {
+        let base = config.baseURL ?? URL(string: "https://invalid.local")!
         return APIClient(
             baseURL: base,
             token: token,
-            session: URLSession(configuration: cfg),
-            decoder: decoder,
-            encoder: encoder
+            session: sharedSession,
+            decoder: JSONDecoder(),
+            encoder: JSONEncoder()
         )
+    }
+
+    /// The token requests are sent with right now.
+    var bearerToken: String? {
+        let value = currentToken?() ?? token
+        return value?.isEmpty == false ? value : nil
     }
 
     func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
@@ -36,7 +57,7 @@ struct APIClient {
         return url
     }
 
-    private func request(_ method: String, path: String, query: [URLQueryItem], body: Data?) throws -> URLRequest {
+    private func request(_ method: String, path: String, query: [URLQueryItem], body: Data?, headers: [String: String] = [:]) throws -> URLRequest {
         let url = try url(path, query: query)
         var req = URLRequest(url: url)
         req.httpMethod = method
@@ -45,13 +66,16 @@ struct APIClient {
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
             req.httpBody = body
         }
-        if let token, !token.isEmpty {
+        if let token = bearerToken {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        for (name, value) in headers {
+            req.setValue(value, forHTTPHeaderField: name)
         }
         return req
     }
 
-    private func send<R: Decodable>(_ req: URLRequest, as: R.Type = R.self) async throws -> R {
+    private func perform(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await session.data(for: req)
@@ -60,6 +84,20 @@ struct APIClient {
         }
         guard let http = response as? HTTPURLResponse else {
             throw APIError.http(status: -1, message: "Invalid response")
+        }
+        return (data, http)
+    }
+
+    private func send<R: Decodable>(_ req: URLRequest, as: R.Type = R.self) async throws -> R {
+        var (data, http) = try await perform(req)
+        if http.statusCode == 401,
+           let authRecovery,
+           let sent = req.value(forHTTPHeaderField: "Authorization"),
+           let fresh = await authRecovery(String(sent.dropFirst("Bearer ".count))),
+           "Bearer \(fresh)" != sent {
+            var retry = req
+            retry.setValue("Bearer \(fresh)", forHTTPHeaderField: "Authorization")
+            (data, http) = try await perform(retry)
         }
         guard (200..<300).contains(http.statusCode) else {
             let message = String(data: data, encoding: .utf8)
@@ -80,9 +118,9 @@ struct APIClient {
         return try await send(req)
     }
 
-    func post<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws -> R {
+    func post<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> R {
         let data = try encoder.encode(body)
-        let req = try request("POST", path: path, query: query, body: data)
+        let req = try request("POST", path: path, query: query, body: data, headers: headers)
         return try await send(req)
     }
 
@@ -100,3 +138,5 @@ struct APIClient {
 }
 
 struct EmptyResponse: Decodable {}
+
+struct EmptyBody: Encodable {}

@@ -12,8 +12,19 @@ final class DownloadStore {
         self.directory = directory
         self.metadataURL = directory.appendingPathComponent("downloads.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Self.excludeFromBackup(directory)
         Self.migrateLegacyIfNeeded(to: directory)
         load()
+    }
+
+    /// Downloads can be re-fetched from the server, so keep gigabytes of
+    /// audio out of iCloud and Finder backups. The flag on a directory
+    /// covers everything inside it.
+    nonisolated static func excludeFromBackup(_ directory: URL) {
+        var url = directory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
     }
 
     /// Downloads live under `Documents/Downloads` so they show up in the
@@ -68,24 +79,40 @@ final class DownloadStore {
     }
 
     func isComplete(_ id: String) -> Bool {
-        guard let rec = records[id], rec.status == .completed else { return false }
-        return FileManager.default.fileExists(atPath: localURL(for: rec).path)
+        localTracks(for: id) != nil
+    }
+
+    func localURL(for part: DownloadPart) -> URL {
+        directory.appendingPathComponent(part.fileName)
+    }
+
+    /// The book's downloaded files in playback order, or nil unless the
+    /// download finished and every file is still on disk.
+    func localTracks(for id: String) -> [LocalTrack]? {
+        guard let rec = records[id], rec.status == .completed else { return nil }
+        let tracks = rec.resolvedParts.map {
+            LocalTrack(url: localURL(for: $0), startOffset: $0.startOffset, duration: $0.duration)
+        }
+        let fm = FileManager.default
+        guard !tracks.isEmpty, tracks.allSatisfy({ fm.fileExists(atPath: $0.url.path) }) else { return nil }
+        return tracks
     }
 
     func localURL(for record: DownloadRecord) -> URL {
         directory.appendingPathComponent(record.fileName)
     }
 
+    /// The first downloaded file, or nil unless the whole book is on disk.
     func localURL(for id: String) -> URL? {
-        guard let rec = records[id], rec.status == .completed else { return nil }
-        let url = localURL(for: rec)
-        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+        localTracks(for: id)?.first?.url
     }
 
+    /// `persist: false` is for byte-count updates during a download, which
+    /// arrive many times a second and aren't worth a disk write each.
     @discardableResult
-    func upsert(_ record: DownloadRecord) -> DownloadRecord {
+    func upsert(_ record: DownloadRecord, persist shouldPersist: Bool = true) -> DownloadRecord {
         records[record.id] = record
-        persist()
+        if shouldPersist { persist() }
         return record
     }
 
@@ -110,10 +137,16 @@ final class DownloadStore {
 
     func remove(id: String) {
         if let rec = records[id] {
-            try? FileManager.default.removeItem(at: localURL(for: rec))
+            removeFiles(for: rec)
         }
         records.removeValue(forKey: id)
         persist()
+    }
+
+    func removeFiles(for record: DownloadRecord) {
+        for part in record.resolvedParts {
+            try? FileManager.default.removeItem(at: localURL(for: part))
+        }
     }
 
     private func persist() {
@@ -127,11 +160,36 @@ final class DownloadStore {
         }
     }
 
+    /// Earlier builds saved the download URL with `?token=` in this
+    /// user-visible, backed-up file. Strip it from existing records.
+    private func scrubTokensFromRemoteURLs() {
+        var changed = false
+        for (id, record) in records {
+            let scrubbed = Self.removingToken(from: record.remoteURL)
+            if scrubbed != record.remoteURL {
+                records[id]?.remoteURL = scrubbed
+                changed = true
+            }
+        }
+        if changed { persist() }
+    }
+
+    nonisolated static func removingToken(from urlString: String) -> String {
+        guard var comps = URLComponents(string: urlString),
+              let items = comps.queryItems,
+              items.contains(where: { $0.name == "token" })
+        else { return urlString }
+        let kept = items.filter { $0.name != "token" }
+        comps.queryItems = kept.isEmpty ? nil : kept
+        return comps.string ?? urlString
+    }
+
     private func load() {
         guard let data = try? Data(contentsOf: metadataURL) else { return }
         do {
             let list = try JSONDecoder().decode([DownloadRecord].self, from: data)
-            records = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+            records = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+            scrubTokensFromRemoteURLs()
         } catch {
             #if DEBUG
             print("[DownloadStore] load failed: \(error)")

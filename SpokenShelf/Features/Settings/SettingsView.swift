@@ -81,7 +81,7 @@ struct SettingsView: View {
             }
             SettingsRow(
                 title: "Disable Skip Buttons",
-                detail: "Hides ±30s buttons on lock screen",
+                detail: "Hides the skip buttons on the lock screen",
                 showsDivider: false
             ) {
                 Toggle("", isOn: settings.disableSkipButtons)
@@ -109,7 +109,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func offlineSection(_ settings: Bindable<SettingsStore>) -> some View {
         SettingsSection(label: "Offline & Downloads") {
-            SettingsRow(title: "Auto-Download on WiFi") {
+            SettingsRow(title: "Auto-Download on WiFi", detail: "Downloads a book when you start playing it") {
                 Toggle("", isOn: settings.autoDownload)
                     .labelsHidden()
                     .tint(theme.accent)

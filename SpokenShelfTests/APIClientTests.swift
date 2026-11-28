@@ -45,6 +45,25 @@ final class LoginDecodingTests: XCTestCase {
         XCTAssertEqual(resp.user.id, "abc")
         XCTAssertEqual(resp.user.token, "jwt.token.here")
         XCTAssertEqual(resp.user.type, "root")
+        XCTAssertEqual(resp.user.bearerToken, "jwt.token.here")
+    }
+
+    func test_login_response_prefers_access_token_over_legacy_token() throws {
+        let json = """
+        {"user": {"id": "abc", "username": "mjones", "token": "legacy", "accessToken": "access", "refreshToken": "refresh"}}
+        """.data(using: .utf8)!
+        let user = try JSONDecoder().decode(LoginResponse.self, from: json).user
+        XCTAssertEqual(user.bearerToken, "access")
+        XCTAssertEqual(user.refreshToken, "refresh")
+    }
+
+    func test_login_response_decodes_once_the_legacy_token_is_gone() throws {
+        let json = """
+        {"user": {"id": "abc", "username": "mjones", "accessToken": "access", "refreshToken": null}}
+        """.data(using: .utf8)!
+        let user = try JSONDecoder().decode(LoginResponse.self, from: json).user
+        XCTAssertEqual(user.bearerToken, "access")
+        XCTAssertNil(user.refreshToken)
     }
 }
 
