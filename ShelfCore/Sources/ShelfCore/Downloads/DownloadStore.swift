@@ -1,22 +1,21 @@
 import Foundation
 import Observation
-import ShelfCore
 
 @Observable
 @MainActor
-final class DownloadStore {
-    private(set) var records: [String: DownloadRecord] = [:]
+public final class DownloadStore {
+    public private(set) var records: [String: DownloadRecord] = [:]
     /// The downloads folder: audio files, `downloads.json`, and the
     /// `.resume` folder of partial-transfer resume data.
-    let directory: URL
-    let metadataURL: URL
+    public let directory: URL
+    public let metadataURL: URL
     /// Free space on the device in bytes, nil when unknown. Injected by
     /// tests; the default asks the volume holding the downloads folder.
-    @ObservationIgnored let freeSpaceProvider: @MainActor () -> Int64?
+    @ObservationIgnored public let freeSpaceProvider: @MainActor () -> Int64?
 
-    static let metadataFileName = "downloads.json"
+    public static let metadataFileName = "downloads.json"
 
-    init(
+    public init(
         directory: URL = DownloadStore.defaultDirectory(),
         freeSpaceProvider: (@MainActor () -> Int64?)? = nil
     ) {
@@ -32,7 +31,7 @@ final class DownloadStore {
     /// Downloads can be re-fetched from the server, so keep gigabytes of
     /// audio out of iCloud and Finder backups. The flag on a directory
     /// covers everything inside it.
-    nonisolated static func excludeFromBackup(_ directory: URL) {
+    public nonisolated static func excludeFromBackup(_ directory: URL) {
         var url = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -43,7 +42,7 @@ final class DownloadStore {
     /// iOS Files app under "On My iPhone -> SpokenShelf". This matches the
     /// `UIFileSharingEnabled` + `LSSupportsOpeningDocumentsInPlace` Info.plist
     /// flags that actually make the folder user-visible.
-    nonisolated static func defaultDirectory() -> URL {
+    public nonisolated static func defaultDirectory() -> URL {
         let fm = FileManager.default
         let docs = (try? fm.url(for: .documentDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
@@ -53,7 +52,7 @@ final class DownloadStore {
     /// Earlier builds stored downloads under Application Support; move any
     /// leftover files + metadata into the user-visible Documents location
     /// so existing downloads survive the relocation.
-    nonisolated static func migrateLegacyIfNeeded(to newDir: URL) {
+    public nonisolated static func migrateLegacyIfNeeded(to newDir: URL) {
         let fm = FileManager.default
         guard let support = try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false) else { return }
         let legacy = support.appendingPathComponent("Downloads", isDirectory: true)
@@ -68,39 +67,39 @@ final class DownloadStore {
         try? fm.removeItem(at: legacy)
     }
 
-    var completed: [DownloadRecord] {
+    public var completed: [DownloadRecord] {
         records.values.filter { $0.status == .completed }.sorted { $0.startedAt > $1.startedAt }
     }
 
-    var active: [DownloadRecord] {
+    public var active: [DownloadRecord] {
         records.values
             .filter { $0.status == .downloading || $0.status == .queued }
             .sorted { $0.startedAt < $1.startedAt }
     }
 
-    func record(for id: String) -> DownloadRecord? {
+    public func record(for id: String) -> DownloadRecord? {
         records[id]
     }
 
-    func cachedItem(for id: String) -> LibraryItem? {
+    public func cachedItem(for id: String) -> LibraryItem? {
         records[id]?.cachedItem
     }
 
-    func chapters(for id: String) -> [BookChapter] {
+    public func chapters(for id: String) -> [BookChapter] {
         records[id]?.chapters ?? []
     }
 
-    func isComplete(_ id: String) -> Bool {
+    public func isComplete(_ id: String) -> Bool {
         localTracks(for: id) != nil
     }
 
-    func localURL(for part: DownloadPart) -> URL {
+    public func localURL(for part: DownloadPart) -> URL {
         directory.appendingPathComponent(FileNameSanitizer.storedName(part.fileName))
     }
 
     /// The book's downloaded files in playback order, or nil unless the
     /// download finished and every file is still on disk.
-    func localTracks(for id: String) -> [LocalTrack]? {
+    public func localTracks(for id: String) -> [LocalTrack]? {
         guard let rec = records[id], rec.status == .completed else { return nil }
         let tracks = rec.resolvedParts.map {
             LocalTrack(url: localURL(for: $0), startOffset: $0.startOffset, duration: $0.duration)
@@ -110,25 +109,25 @@ final class DownloadStore {
         return tracks
     }
 
-    func localURL(for record: DownloadRecord) -> URL {
+    public func localURL(for record: DownloadRecord) -> URL {
         directory.appendingPathComponent(FileNameSanitizer.storedName(record.fileName))
     }
 
     /// The first downloaded file, or nil unless the whole book is on disk.
-    func localURL(for id: String) -> URL? {
+    public func localURL(for id: String) -> URL? {
         localTracks(for: id)?.first?.url
     }
 
     /// `persist: false` is for byte-count updates during a download, which
     /// arrive many times a second and aren't worth a disk write each.
     @discardableResult
-    func upsert(_ record: DownloadRecord, persist shouldPersist: Bool = true) -> DownloadRecord {
+    public func upsert(_ record: DownloadRecord, persist shouldPersist: Bool = true) -> DownloadRecord {
         records[record.id] = record
         if shouldPersist { persist() }
         return record
     }
 
-    func cacheMetadata(for item: LibraryItem, chapters: [BookChapter]? = nil) {
+    public func cacheMetadata(for item: LibraryItem, chapters: [BookChapter]? = nil) {
         guard var record = records[item.id] else { return }
         record.cachedItem = item
         if let chapters {
@@ -138,7 +137,7 @@ final class DownloadStore {
         persist()
     }
 
-    func cacheMetadata(for items: [LibraryItem]) {
+    public func cacheMetadata(for items: [LibraryItem]) {
         var changed = false
         for item in items where records[item.id] != nil {
             records[item.id]?.cachedItem = item
@@ -148,7 +147,7 @@ final class DownloadStore {
     }
 
     /// Removes the record, its audio files and any resume data together.
-    func remove(id: String) {
+    public func remove(id: String) {
         if let rec = records[id] {
             removeFiles(for: rec)
         }
@@ -159,19 +158,19 @@ final class DownloadStore {
 
     /// Forgets records without touching any file, for maintenance code that
     /// has already removed or kept the files deliberately.
-    func dropRecords(_ ids: [String]) {
+    public func dropRecords(_ ids: [String]) {
         guard !ids.isEmpty else { return }
         for id in ids { records.removeValue(forKey: id) }
         persist()
     }
 
-    func removeFiles(for record: DownloadRecord) {
+    public func removeFiles(for record: DownloadRecord) {
         for part in record.resolvedParts {
             try? FileManager.default.removeItem(at: localURL(for: part))
         }
     }
 
-    func persist() {
+    public func persist() {
         do {
             let data = try JSONEncoder().encode(Array(records.values))
             try data.write(to: metadataURL, options: .atomic)
@@ -196,7 +195,7 @@ final class DownloadStore {
         if changed { persist() }
     }
 
-    nonisolated static func removingToken(from urlString: String) -> String {
+    public nonisolated static func removingToken(from urlString: String) -> String {
         guard var comps = URLComponents(string: urlString),
               let items = comps.queryItems,
               items.contains(where: { $0.name == "token" })

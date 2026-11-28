@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// Three tabs and nothing else in the bar; the mini player is the system

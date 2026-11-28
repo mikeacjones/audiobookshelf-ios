@@ -14,17 +14,7 @@ final class SettingsStore {
         var label: String { self == .chapter ? "Chapter" : "Whole Book" }
     }
 
-    enum LockScreenButtons: String, CaseIterable, Identifiable, Sendable {
-        case skip, chapters, none
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .skip: "Skip"
-            case .chapters: "Chapters"
-            case .none: "None"
-            }
-        }
-    }
+    typealias LockScreenButtons = ShelfCore.LockScreenButtons
 
     /// When the next book of a series is downloaded while listening to
     /// the one before it.
@@ -56,15 +46,11 @@ final class SettingsStore {
         }
     }
 
-    enum HeadphonePresses: String, CaseIterable, Identifiable, Sendable {
-        case skip, chapters
-        var id: String { rawValue }
-        var label: String { self == .skip ? "Skip" : "Chapters" }
-    }
+    typealias HeadphonePresses = ShelfCore.HeadphonePresses
 
     static let skipIntervalOptions: [Int] = [5, 10, 15, 30, 45, 60, 90]
-    static let speedRange: ClosedRange<Double> = 0.5...3.0
-    static let speedStep = 0.05
+    static let speedRange = PlaybackSpeed.range
+    static let speedStep = PlaybackSpeed.step
 
     enum Key {
         static let version = "settings.version"
@@ -219,11 +205,7 @@ final class SettingsStore {
         autoSleepEnd = int(Key.autoSleepEnd, 6 * 60)
     }
 
-    static func clampSpeed(_ speed: Double) -> Double {
-        guard speed.isFinite else { return 1 }
-        let stepped = (speed / speedStep).rounded() * speedStep
-        return min(max(stepped, speedRange.lowerBound), speedRange.upperBound)
-    }
+    static func clampSpeed(_ speed: Double) -> Double { PlaybackSpeed.clamp(speed) }
 
     private func store(_ value: Any, _ key: String) {
         defaults.set(value, forKey: key)
@@ -283,7 +265,7 @@ final class SettingsStore {
 }
 
 extension RemoveFinished: Identifiable {
-    var id: String { rawValue }
+    public var id: String { rawValue }
     var label: String {
         switch self {
         case .never: "Never"

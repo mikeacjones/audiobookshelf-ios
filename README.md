@@ -109,16 +109,17 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 
 ## Project layout
 
-- `ShelfCore/` — a local Swift package with the code the iPhone app shares with the Apple Watch app (iOS and watchOS; no UIKit)
+- `ShelfCore/` — a local Swift package with the code the iPhone app shares with the Apple Watch app. It builds for iOS and watchOS and imports no UIKit; where it needs the platform, the app hands it in (see "Platform seams" below)
   - `Sources/ShelfCore/API/` — networking layer, server address and Codable models
   - `Sources/ShelfCore/Auth/` — sign-in and token refresh, the Keychain, the saved server address and the address probe
   - `Sources/ShelfCore/Store/` — the on-device SQLite store: library cache and sync, search index, series order, queue, bookmarks, offline operations
-  - `Sources/ShelfCore/Player/` — listening journal, saved positions and position history
-  - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting
+  - `Sources/ShelfCore/Player/` — `PlayerEngine`, listening journal, saved positions and position history, sleep timer, per-book speed, voice boost, the remote-control policy
+  - `Sources/ShelfCore/Downloads/` — download records, store, manager and the background `URLSession` transport
+  - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting, device id
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
-  - `Core/` — settings, single sign-on, player engine, downloads, MetricKit
-    - `Core/Player/` — `PlayerEngine`, sleep timer, Now Playing publishers, voice boost
+  - `Core/` — settings, single sign-on, MetricKit
+    - `Core/Player/` — the iPhone sides of the player: Now Playing publishers (MediaPlayer and the NowPlaying framework) and shake detection
   - `Features/` — one folder per screen: Shell, Home, Library, Search, BookDetail, Player, Settings, Login
   - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, the font override (`AppFonts.swift`), cover images and their preloading
   - `Resources/Fonts/` — the bundled font subsets and their licences
@@ -128,6 +129,21 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)
+
+### Platform seams
+
+`ShelfCore` reaches the platform only through these, each implemented in the app target:
+
+| What the package asks for | iPhone implementation |
+| --- | --- |
+| `AppLifecycle`: the notifications for active, background and terminate, passed to `PlayerEngine` | `App/AppLifecycle+iPhone.swift` (`UIApplication`'s) |
+| `NowPlayingPublishing`: publish the book and route remote commands, under a `RemoteControlPolicy` | `Core/Player/NowPlayingController.swift`, `NowPlayingFrameworkPublisher.swift` (artwork as `UIImage`) |
+| `ShakeDetecting`: shake to extend the sleep timer | `Core/Player/MotionShakeDetector.swift` (CoreMotion); the haptic is played by `AppModel` |
+| `BackgroundDownloadEvents`: the system's "background downloads finished" callback | `App/AppDelegate.swift` (`UIApplicationDelegate`) |
+| `DownloadManager.prefetchCover`: cache a book's cover when its download starts | `AppModel` (`CoverImageCache`) |
+| `AuthStore.completeExternalSignIn`: finish a sign-in done elsewhere | `Core/OpenIDSignIn.swift` (`ASWebAuthenticationSession` from a window scene) |
+
+Two things are conditional inside the package instead: voice boost's audio tap is compiled only where MediaToolbox exists (not watchOS), and free space on watchOS is read without the "important usage" figure.
 
 ## Contribution flow
 

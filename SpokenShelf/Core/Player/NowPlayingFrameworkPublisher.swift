@@ -1,6 +1,7 @@
 import Foundation
 import NowPlaying
 import Observation
+import ShelfCore
 import UIKit
 
 /// iOS 27 publisher built on the NowPlaying framework: a `MediaSession`

@@ -1,7 +1,7 @@
 import AVFoundation
 
-enum AudioSession {
-    static func configureForPlayback() {
+public enum AudioSession {
+    public static func configureForPlayback() {
         let session = AVAudioSession.sharedInstance()
         do {
             try session.setCategory(.playback, mode: .spokenAudio, options: [])
@@ -13,7 +13,7 @@ enum AudioSession {
         }
     }
 
-    static func deactivate() {
+    public static func deactivate() {
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         } catch {

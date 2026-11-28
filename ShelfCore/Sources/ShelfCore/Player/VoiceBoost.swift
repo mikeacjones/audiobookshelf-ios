@@ -1,5 +1,7 @@
 import AVFoundation
+#if canImport(MediaToolbox)
 import MediaToolbox
+#endif
 
 /// Voice boost: raises quiet narration with an audio processing tap that
 /// applies gain and a soft limiter, so loud passages don't clip.
@@ -7,11 +9,15 @@ import MediaToolbox
 /// A tap rather than an `AVAudioMix` volume ramp, because mix volume can
 /// only attenuate (it is capped at 1.0). The tap works on files and
 /// progressive streams; HLS transcodes are skipped by the caller.
-enum VoiceBoost {
+///
+/// watchOS has no MediaToolbox, so there is no tap there: `audioMix`
+/// answers nil and the book plays unboosted.
+public enum VoiceBoost {
     /// About +7.5 dB before limiting.
-    static let gain: Float = 2.4
+    public static let gain: Float = 2.4
 
-    static func audioMix(for asset: AVAsset) async -> AVAudioMix? {
+    #if canImport(MediaToolbox)
+    public static func audioMix(for asset: AVAsset) async -> AVAudioMix? {
         guard let track = try? await asset.loadTracks(withMediaType: .audio).first else { return nil }
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
@@ -31,11 +37,14 @@ enum VoiceBoost {
         mix.inputParameters = [parameters]
         return mix
     }
+    #else
+    public static func audioMix(for asset: AVAsset) async -> AVAudioMix? { nil }
+    #endif
 
     /// Gain then a smooth limiter: linear up to the knee, then compressed
     /// towards 1.0 so the output never exceeds full scale.
     @inline(__always)
-    static func process(_ sample: Float) -> Float {
+    public static func process(_ sample: Float) -> Float {
         let boosted = sample * gain
         let knee: Float = 0.7
         let magnitude = abs(boosted)
@@ -46,6 +55,7 @@ enum VoiceBoost {
     }
 }
 
+#if canImport(MediaToolbox)
 /// Per-tap state: whether the processing format is 32-bit float.
 private final class TapState {
     var isFloat = false
@@ -81,3 +91,4 @@ private let tapProcess: MTAudioProcessingTapProcessCallback = { tap, frameCount,
         }
     }
 }
+#endif

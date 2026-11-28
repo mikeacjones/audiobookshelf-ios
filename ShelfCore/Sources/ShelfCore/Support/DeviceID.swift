@@ -3,10 +3,10 @@ import Foundation
 /// A stable per-install device identifier used when starting playback sessions.
 /// Stored in UserDefaults (not Keychain) because the server treats this as a
 /// device fingerprint, not a secret.
-enum DeviceID {
+public enum DeviceID {
     private static let key = "abs.deviceID"
 
-    static var current: String {
+    public static var current: String {
         let defaults = UserDefaults.standard
         if let existing = defaults.string(forKey: key), !existing.isEmpty {
             return existing

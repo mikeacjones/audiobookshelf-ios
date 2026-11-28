@@ -1,13 +1,11 @@
 import Foundation
 import AVFoundation
 import Observation
-import ShelfCore
-import UIKit
 
 @Observable
 @MainActor
-final class PlayerEngine {
-    enum State: Equatable {
+public final class PlayerEngine {
+    public enum State: Equatable {
         case idle
         case loading
         case ready
@@ -22,38 +20,38 @@ final class PlayerEngine {
     // `loadedItem` is not invalidated by the twice-a-second `currentTime`.
     // Keep `currentTime` reads in leaf views.
 
-    private(set) var state: State = .idle
-    private(set) var loadedItem: LibraryItem?
-    private(set) var session: PlaybackSession?
-    private(set) var chapters: [BookChapter] = []
-    private(set) var duration: Double = 0
-    private(set) var currentTime: Double = 0
-    private(set) var rate: Float = 1.0
-    private(set) var coverURL: URL?
-    private(set) var lastError: String?
+    public private(set) var state: State = .idle
+    public private(set) var loadedItem: LibraryItem?
+    public private(set) var session: PlaybackSession?
+    public private(set) var chapters: [BookChapter] = []
+    public private(set) var duration: Double = 0
+    public private(set) var currentTime: Double = 0
+    public private(set) var rate: Float = 1.0
+    public private(set) var coverURL: URL?
+    public private(set) var lastError: String?
     /// True while the audio comes from the server rather than a download.
-    private(set) var isStreaming = false
-    private(set) var voiceBoost = false
+    public private(set) var isStreaming = false
+    public private(set) var voiceBoost = false
 
-    var isPlaying: Bool { state == .playing }
-    var progress: Double {
+    public var isPlaying: Bool { state == .playing }
+    public var progress: Double {
         guard duration > 0 else { return 0 }
         return min(max(currentTime / duration, 0), 1)
     }
 
-    var currentChapter: BookChapter? {
+    public var currentChapter: BookChapter? {
         Self.chapter(at: currentTime, in: chapters)
     }
 
-    var currentChapterIndex: Int? {
+    public var currentChapterIndex: Int? {
         guard let current = currentChapter else { return nil }
         return chapters.firstIndex(of: current)
     }
 
     /// Time left in the book at the current speed.
-    var timeLeftInBook: Double { max(duration - currentTime, 0) / Double(max(rate, 0.1)) }
+    public var timeLeftInBook: Double { max(duration - currentTime, 0) / Double(max(rate, 0.1)) }
 
-    nonisolated static func chapter(at time: Double, in chapters: [BookChapter]) -> BookChapter? {
+    public nonisolated static func chapter(at time: Double, in chapters: [BookChapter]) -> BookChapter? {
         chapters.chapter(at: time)
     }
 
@@ -62,40 +60,40 @@ final class PlayerEngine {
     private let service: @MainActor () -> LibraryService
     private let tokenProvider: @MainActor () -> String?
     private let deviceID: String
-    var downloadStore: DownloadStore?
-    var progressStore = PlaybackProgressStore()
-    @ObservationIgnored var journal: ProgressJournal?
-    @ObservationIgnored var history: PositionHistory?
-    @ObservationIgnored var speeds: SpeedStore?
-    @ObservationIgnored var sleepTimer: SleepTimer? {
+    public var downloadStore: DownloadStore?
+    public var progressStore = PlaybackProgressStore()
+    @ObservationIgnored public var journal: ProgressJournal?
+    @ObservationIgnored public var history: PositionHistory?
+    @ObservationIgnored public var speeds: SpeedStore?
+    @ObservationIgnored public var sleepTimer: SleepTimer? {
         didSet { sleepTimer?.host = self }
     }
     /// Extra request headers for streams (the server's custom headers).
-    @ObservationIgnored var extraHeaders: @MainActor () -> [String: String] = { [:] }
+    @ObservationIgnored public var extraHeaders: @MainActor () -> [String: String] = { [:] }
     /// Maps a stream URL to a local file, for the demo library.
-    @ObservationIgnored var localURLResolver: (@Sendable (URL) -> URL?)?
+    @ObservationIgnored public var localURLResolver: (@Sendable (URL) -> URL?)?
     /// Chapters from the library cache, for a downloaded book whose record
     /// predates chapter caching.
-    @ObservationIgnored var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
-    @ObservationIgnored var pauseMarker = PauseMarker()
-    @ObservationIgnored var smartRewindEnabled = true
-    @ObservationIgnored var defaultSpeed: Float = 1.0
-    @ObservationIgnored var rememberSpeedPerBook = true
+    @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
+    @ObservationIgnored public var pauseMarker = PauseMarker()
+    @ObservationIgnored public var smartRewindEnabled = true
+    @ObservationIgnored public var defaultSpeed: Float = 1.0
+    @ObservationIgnored public var rememberSpeedPerBook = true
 
     /// Seconds the skip buttons move by. Back and forward are separate.
-    var skipBackInterval: Double = 15
-    var skipForwardInterval: Double = 30
+    public var skipBackInterval: Double = 15
+    public var skipForwardInterval: Double = 30
 
     /// Called after a book has been loaded for streaming (not from a
     /// download). The app uses it for auto-download.
-    @ObservationIgnored var onStreamingLoad: ((LibraryItem) -> Void)?
+    @ObservationIgnored public var onStreamingLoad: ((LibraryItem) -> Void)?
     /// Called when the last file of a book plays to its end.
-    @ObservationIgnored var onBookFinished: ((LibraryItem) -> Void)?
+    @ObservationIgnored public var onBookFinished: ((LibraryItem) -> Void)?
     /// Called whenever a position is saved locally.
-    @ObservationIgnored var onPositionSaved: ((String) -> Void)?
+    @ObservationIgnored public var onPositionSaved: ((String) -> Void)?
     /// Called on each time tick while playing (about twice a second).
-    @ObservationIgnored var onTick: (() -> Void)?
-    @ObservationIgnored private(set) var nowPlaying: NowPlayingPublishing?
+    @ObservationIgnored public var onTick: (() -> Void)?
+    @ObservationIgnored public private(set) var nowPlaying: NowPlayingPublishing?
 
     // MARK: - AVFoundation
 
@@ -148,25 +146,26 @@ final class PlayerEngine {
     /// rewind on the next resume.
     @ObservationIgnored private var suppressNextRewind = false
 
-    init(
+    public init(
         service: @escaping @MainActor () -> LibraryService,
         tokenProvider: @escaping @MainActor () -> String?,
-        deviceID: String
+        deviceID: String,
+        lifecycle: AppLifecycle? = nil
     ) {
         self.service = service
         self.tokenProvider = tokenProvider
         self.deviceID = deviceID
-        observeSystemEvents()
+        observeSystemEvents(lifecycle: lifecycle)
     }
 
-    func attach(nowPlaying: NowPlayingPublishing) {
+    public func attach(nowPlaying: NowPlayingPublishing) {
         self.nowPlaying = nowPlaying
         nowPlaying.bind(to: self)
     }
 
     // MARK: - System events
 
-    private func observeSystemEvents() {
+    private func observeSystemEvents(lifecycle: AppLifecycle?) {
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { @Sendable [weak self] note in
             // Read the payload here: `Notification` can't cross to the main actor.
@@ -182,7 +181,8 @@ final class PlayerEngine {
         observers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { @Sendable [weak self] _ in
             Task { @MainActor in self?.rebuildAfterMediaServicesReset() }
         })
-        observers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { @Sendable [weak self] _ in
+        guard let lifecycle else { return }
+        observers.append(center.addObserver(forName: lifecycle.didBecomeActive, object: nil, queue: .main) { @Sendable [weak self] _ in
             Task { @MainActor in
                 guard let self, self.loadedItem != nil else { return }
                 if self.isPlaying { AudioSession.configureForPlayback() }
@@ -190,14 +190,16 @@ final class PlayerEngine {
                 self.nowPlaying?.refreshMetadata()
             }
         })
-        observers.append(center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { @Sendable [weak self] _ in
+        observers.append(center.addObserver(forName: lifecycle.didEnterBackground, object: nil, queue: .main) { @Sendable [weak self] _ in
             Task { @MainActor in self?.saveNow() }
         })
-        observers.append(center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { @Sendable [weak self] _ in
-            // Delivered on the main thread; save synchronously, before the
-            // process goes.
-            MainActor.assumeIsolated { self?.saveNow() }
-        })
+        if let willTerminate = lifecycle.willTerminate {
+            observers.append(center.addObserver(forName: willTerminate, object: nil, queue: .main) { @Sendable [weak self] _ in
+                // Delivered on the main thread; save synchronously, before the
+                // process goes.
+                MainActor.assumeIsolated { self?.saveNow() }
+            })
+        }
     }
 
     private func handleInterruption(type: AVAudioSession.InterruptionType?, options: AVAudioSession.InterruptionOptions) {
@@ -251,7 +253,7 @@ final class PlayerEngine {
     /// Loads a book. A downloaded book starts from its files at once and
     /// opens the server session in the background; a streamed one waits
     /// for the session.
-    func load(item: LibraryItem) async {
+    public func load(item: LibraryItem) async {
         if loadedItem?.id == item.id, !needsLoadOnPlay {
             switch state {
             case .idle, .failed: break
@@ -318,7 +320,7 @@ final class PlayerEngine {
     /// Restores the last book at launch, paused and ready, without a
     /// network call. A downloaded book gets its player now; a streamed one
     /// opens its session on the first play.
-    func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
+    public func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
         guard loadedItem == nil else { return }
         loadedItem = item
         duration = Self.sane(item.duration) ?? 0
@@ -620,7 +622,7 @@ final class PlayerEngine {
 
     /// A download of the loaded book finished: move playback onto the files
     /// at the current position. Not a jump, so no history entry.
-    func switchToDownloadedFilesIfAvailable() {
+    public func switchToDownloadedFilesIfAvailable() {
         guard isStreaming, let item = loadedItem, let local = downloadStore?.localTracks(for: item.id) else { return }
         let wasPlaying = isPlaying
         let position = currentTime
@@ -635,11 +637,11 @@ final class PlayerEngine {
 
     // MARK: - Transport
 
-    func play() {
+    public func play() {
         play(applyingSmartRewind: true)
     }
 
-    func play(applyingSmartRewind: Bool) {
+    public func play(applyingSmartRewind: Bool) {
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
             Task {
@@ -674,7 +676,7 @@ final class PlayerEngine {
         if target < currentTime { seek(to: target, cause: .smartRewind) }
     }
 
-    func pause() {
+    public func pause() {
         player?.pause()
         if state == .playing { state = .paused }
         markPaused()
@@ -687,12 +689,12 @@ final class PlayerEngine {
         if let item = loadedItem { pauseMarker.set(itemID: item.id, at: Date()) }
     }
 
-    func togglePlay() { isPlaying ? pause() : play() }
+    public func togglePlay() { isPlaying ? pause() : play() }
 
     /// Moves the position. Every move except natural playback comes through
     /// here with its cause, so jumps of more than a minute are recorded in
     /// the position history and can be undone.
-    func seek(to seconds: Double, cause: SeekCause = .scrub) {
+    public func seek(to seconds: Double, cause: SeekCause = .scrub) {
         // NaN and infinities reach here from arithmetic on bad server data
         // or an odd lock-screen event; a CMTime built from one makes
         // AVPlayer throw.
@@ -719,30 +721,30 @@ final class PlayerEngine {
     }
 
     /// Takes the position back to where a history entry left from.
-    func undo(_ entry: PositionHistoryEntry) {
+    public func undo(_ entry: PositionHistoryEntry) {
         guard loadedItem?.id == entry.itemID else { return }
         history?.dismissOffer()
         seek(to: entry.from, cause: .undo)
     }
 
-    func skipForward(seconds: Double? = nil, cause: SeekCause = .skip) {
+    public func skipForward(seconds: Double? = nil, cause: SeekCause = .skip) {
         seek(to: currentTime + (seconds ?? skipForwardInterval), cause: cause)
     }
 
-    func skipBackward(seconds: Double? = nil, cause: SeekCause = .skip) {
+    public func skipBackward(seconds: Double? = nil, cause: SeekCause = .skip) {
         seek(to: currentTime - (seconds ?? skipBackInterval), cause: cause)
     }
 
-    func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
+    public func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
 
-    func nextChapter(cause: SeekCause = .chapter) {
+    public func nextChapter(cause: SeekCause = .chapter) {
         guard let index = currentChapterIndex, chapters.indices.contains(index + 1) else { return }
         seekToChapter(chapters[index + 1], cause: cause)
     }
 
     /// To the start of the current chapter, or the previous one when within
     /// three seconds of the start.
-    func previousChapter(cause: SeekCause = .chapter) {
+    public func previousChapter(cause: SeekCause = .chapter) {
         guard let index = currentChapterIndex else { return }
         let chapter = chapters[index]
         if currentTime - chapter.start > 3 || index == 0 {
@@ -752,17 +754,17 @@ final class PlayerEngine {
         }
     }
 
-    static let rateOptions: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    public static let rateOptions: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
-    func cycleRate() {
+    public func cycleRate() {
         let ordered = Self.rateOptions
         let idx = ordered.firstIndex(where: { abs($0 - rate) < 0.001 }) ?? 1
         let next = ordered[(idx + 1) % ordered.count]
         setRate(next)
     }
 
-    func setRate(_ newRate: Float) {
-        let clamped = Float(SettingsStore.clampSpeed(Double(newRate)))
+    public func setRate(_ newRate: Float) {
+        let clamped = Float(PlaybackSpeed.clamp(Double(newRate)))
         rate = clamped
         if isPlaying { player?.rate = clamped }
         if let item = loadedItem, rememberSpeedPerBook { speeds?.setSpeed(clamped, for: item.id) }
@@ -774,7 +776,7 @@ final class PlayerEngine {
         rate = stored ?? defaultSpeed
     }
 
-    func setVoiceBoost(_ enabled: Bool) {
+    public func setVoiceBoost(_ enabled: Bool) {
         voiceBoost = enabled
         if let item = loadedItem { speeds?.setVoiceBoost(enabled, for: item.id) }
         if let current = player?.currentItem { applyVoiceBoost(to: current) }
@@ -822,7 +824,7 @@ final class PlayerEngine {
     /// server acknowledges it) and a journal entry with the listening time
     /// since the previous one. Synchronous, so it is safe in
     /// `applicationWillTerminate`.
-    func saveNow() {
+    public func saveNow() {
         accumulateListeningTime()
         saveLocal()
     }
@@ -867,7 +869,7 @@ final class PlayerEngine {
 
     /// Waits for the position sync and session close that are under way.
     /// The app never needs this; tests use it to know the server is quiet.
-    func waitForPendingServerCalls() async {
+    public func waitForPendingServerCalls() async {
         await syncTask?.value
         await closeTask?.value
         await sessionTask?.value
@@ -920,7 +922,7 @@ final class PlayerEngine {
     /// Sends every unacknowledged journal stretch that no live session
     /// covers as a local session (`POST /api/session/local-all`), so time
     /// listened offline reaches the server. Then compacts the journal.
-    func uploadOfflineListening() async {
+    public func uploadOfflineListening() async {
         guard let journal else { return }
         let liveSession = sessionIsOpen ? session?.id : nil
         let entries = journal.unsynced().filter { $0.sessionID == nil || $0.sessionID != liveSession }
@@ -1000,7 +1002,7 @@ final class PlayerEngine {
     /// server has newer progress from another device, it wins, and the
     /// local position is kept in the position history so it can be
     /// reached again.
-    func syncPendingProgress() async {
+    public func syncPendingProgress() async {
         let pending = progressStore.pendingRecords
         guard !pending.isEmpty else {
             await uploadOfflineListening()
@@ -1040,7 +1042,7 @@ final class PlayerEngine {
 
     // MARK: - Teardown
 
-    func teardown() {
+    public func teardown() {
         syncRequested = false
         stopSaveLoop()
         sleepTimer?.cancel()
@@ -1061,24 +1063,24 @@ final class PlayerEngine {
 // MARK: - Sleep timer host
 
 extension PlayerEngine: SleepTimerHost {
-    var playbackRate: Float { rate }
-    var currentChapterEnd: Double? { currentChapter?.end }
+    public var playbackRate: Float { rate }
+    public var currentChapterEnd: Double? { currentChapter?.end }
 
-    func sleepTimerPause() { pause() }
-    func sleepTimerResume() { play(applyingSmartRewind: false) }
+    public func sleepTimerPause() { pause() }
+    public func sleepTimerResume() { play(applyingSmartRewind: false) }
 
-    func setFadeVolume(_ volume: Float) {
+    public func setFadeVolume(_ volume: Float) {
         fadeVolume = min(max(volume, 0), 1)
         player?.volume = fadeVolume
     }
 }
 
-enum PlayerError: LocalizedError {
+public enum PlayerError: LocalizedError {
     case noAudioTracks
     case invalidTrackURL
     case localFileMissing
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .noAudioTracks: return "No audio tracks in playback session"
         case .invalidTrackURL: return "Audio track URL is invalid"
@@ -1088,5 +1090,5 @@ enum PlayerError: LocalizedError {
 }
 
 extension Array {
-    var nonEmpty: Self? { isEmpty ? nil : self }
+    public var nonEmpty: Self? { isEmpty ? nil : self }
 }

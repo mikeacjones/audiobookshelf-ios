@@ -1,31 +1,31 @@
 import Foundation
 
 /// A transfer the transport is running, as reported after a relaunch.
-struct DownloadTransportTask: Sendable, Hashable {
-    let id: Int
+public struct DownloadTransportTask: Sendable, Hashable {
+    public let id: Int
     /// The `TaskTag` the task was started with.
-    let tag: String
+    public let tag: String
 }
 
 /// Why a transfer ended without a file.
-struct DownloadTransportFailure: Sendable, Hashable {
-    let domain: String
-    let code: Int
-    let message: String
+public struct DownloadTransportFailure: Sendable, Hashable {
+    public let domain: String
+    public let code: Int
+    public let message: String
 
-    init(domain: String, code: Int, message: String) {
+    public init(domain: String, code: Int, message: String) {
         self.domain = domain
         self.code = code
         self.message = message
     }
 
-    init(_ error: Error) {
+    public init(_ error: Error) {
         let ns = error as NSError
         self.init(domain: ns.domain, code: ns.code, message: ns.localizedDescription)
     }
 
     /// Network conditions that usually clear up on their own.
-    var isTransient: Bool {
+    public var isTransient: Bool {
         guard domain == NSURLErrorDomain else { return false }
         return Self.transientURLErrors.contains(code)
     }
@@ -48,7 +48,7 @@ struct DownloadTransportFailure: Sendable, Hashable {
 
 /// What a transport reports about a transfer. Events arrive on the main
 /// actor, in the order the transport saw them.
-enum DownloadTransportEvent: Sendable {
+public enum DownloadTransportEvent: Sendable {
     /// `written` counts from the start of the file, including any resumed
     /// prefix. `expected` is the transfer's own size estimate.
     case progress(taskID: Int, tag: String, written: Int64, expected: Int64?)
@@ -66,7 +66,7 @@ enum DownloadTransportEvent: Sendable {
 /// be stubbed with `URLProtocol`, so tests swap in a fake that drives
 /// these events directly.
 @MainActor
-protocol DownloadTransport: AnyObject {
+public protocol DownloadTransport: AnyObject {
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)? { get set }
     /// Starts a transfer, from `resumeData` when given, and returns its id.
     func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int
@@ -82,12 +82,12 @@ protocol DownloadTransport: AnyObject {
 /// `taskDescription` holds its `TaskTag`, which the system persists with
 /// the task.
 @MainActor
-final class URLSessionDownloadTransport: NSObject, DownloadTransport {
-    var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
+    public var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
     private var session: URLSession!
     private var tasks: [Int: URLSessionDownloadTask] = [:]
 
-    init(identifier: String) {
+    public init(identifier: String) {
         super.init()
         let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.isDiscretionary = false
@@ -96,7 +96,7 @@ final class URLSessionDownloadTransport: NSObject, DownloadTransport {
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
-    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+    public func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
         var task: URLSessionDownloadTask?
         if let resumeData {
             // Resume data that's corrupt or from another OS version can
@@ -113,7 +113,7 @@ final class URLSessionDownloadTransport: NSObject, DownloadTransport {
         return resolved.taskIdentifier
     }
 
-    func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void) {
+    public func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void) {
         guard let task = tasks.removeValue(forKey: taskID) else {
             completion(nil)
             return
@@ -130,7 +130,7 @@ final class URLSessionDownloadTransport: NSObject, DownloadTransport {
         }
     }
 
-    func existingTasks(_ completion: @escaping @MainActor ([DownloadTransportTask]) -> Void) {
+    public func existingTasks(_ completion: @escaping @MainActor ([DownloadTransportTask]) -> Void) {
         session.getAllTasks { @Sendable existing in
             let downloads = existing
                 .compactMap { $0 as? URLSessionDownloadTask }
@@ -159,7 +159,7 @@ final class URLSessionDownloadTransport: NSObject, DownloadTransport {
     }
 
     /// The full size of the file the response is for.
-    nonisolated static func expectedFileSize(from response: HTTPURLResponse?) -> Int64? {
+    public nonisolated static func expectedFileSize(from response: HTTPURLResponse?) -> Int64? {
         guard let response else { return nil }
         if response.statusCode == 206,
            let range = response.value(forHTTPHeaderField: "Content-Range"),
@@ -175,13 +175,13 @@ final class URLSessionDownloadTransport: NSObject, DownloadTransport {
 }
 
 extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+    public nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let tag = downloadTask.taskDescription else { return }
         let expected = totalBytesExpectedToWrite > 0 ? totalBytesExpectedToWrite : nil
         deliver(.progress(taskID: downloadTask.taskIdentifier, tag: tag, written: totalBytesWritten, expected: expected))
     }
 
-    nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+    public nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let tag = downloadTask.taskDescription else { return }
         let response = downloadTask.response as? HTTPURLResponse
         // Move synchronously: the system deletes `location` when this
@@ -201,7 +201,7 @@ extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
         )
     }
 
-    nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+    public nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error, let tag = task.taskDescription else { return }
         let ns = error as NSError
         // Cancellations are the manager's own (pause, cancel, remove).
@@ -213,7 +213,7 @@ extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
         )
     }
 
-    nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
+    public nonisolated func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
         guard let identifier = session.configuration.identifier else { return }
         DispatchQueue.main.async {
             MainActor.assumeIsolated { BackgroundDownloadEvents.finish(identifier) }
