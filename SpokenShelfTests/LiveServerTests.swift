@@ -1,0 +1,430 @@
+import XCTest
+@testable import SpokenShelf
+
+/// End-to-end checks against a real AudiobookShelf server: sign-in, token
+/// refresh, streaming a multi-file book across a file boundary, progress
+/// sync, and a download. They exercise the real `AVPlayer` and background
+/// `URLSession`, which the stubbed unit tests can't.
+///
+/// Skipped unless credentials are supplied. With `xcodebuild`, pass them to
+/// the test runner as `TEST_RUNNER_SPOKENSHELF_LIVE_URL`,
+/// `TEST_RUNNER_SPOKENSHELF_LIVE_USER` and `TEST_RUNNER_SPOKENSHELF_LIVE_PASS`.
+///
+/// The playback tests move the account's position in one book and put it
+/// back afterwards.
+///
+/// AudiobookShelf rate-limits its auth endpoints (40 requests per 10 minutes
+/// per address by default) and a full run makes about 20, so two runs close
+/// together can lock sign-in out for a few minutes. When that happens the
+/// tests skip rather than fail.
+@MainActor
+final class LiveServerTests: XCTestCase {
+    private struct Creds {
+        let url: String
+        let user: String
+        let pass: String
+    }
+
+    private var tempDir: URL!
+    private var keychain: Keychain!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+    }
+
+    override func tearDown() async throws {
+        for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken,
+                    Keychain.Key.serverURL, Keychain.Key.username, Keychain.Key.password] {
+            keychain.delete(key)
+        }
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func creds() throws -> Creds {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["SPOKENSHELF_LIVE_URL"],
+              let user = env["SPOKENSHELF_LIVE_USER"],
+              let pass = env["SPOKENSHELF_LIVE_PASS"]
+        else { throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run live server tests") }
+        return Creds(url: url, user: user, pass: pass)
+    }
+
+    private func signedInAuth() async throws -> AuthStore {
+        let creds = try creds()
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        await auth.signIn(url: creds.url, username: creds.user, password: creds.pass)
+        guard case .signedIn = auth.state else {
+            throw XCTSkip("Could not sign in to the live server: \(auth.lastError ?? "unknown error")")
+        }
+        return auth
+    }
+
+    private func wait(
+        _ what: String,
+        timeout: TimeInterval,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        until condition: () -> Bool
+    ) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTFail("Timed out waiting for \(what)", file: file, line: line)
+        throw CancellationError()
+    }
+
+    private func allBooks(_ service: LibraryService) async throws -> [SpokenShelf.LibraryItem] {
+        var books: [SpokenShelf.LibraryItem] = []
+        for library in try await service.libraries() where library.mediaType == "book" {
+            books += try await service.items(libraryId: library.id, limit: 500).results
+        }
+        return books
+    }
+
+    // MARK: - Auth
+
+    func test_signInStoresTokensAndAnExpiredAccessTokenIsRefreshed() async throws {
+        let auth = try await signedInAuth()
+        let firstAccess = try XCTUnwrap(auth.token)
+        let firstRefresh = try XCTUnwrap(keychain.get(Keychain.Key.refreshToken), "server should return a refresh token")
+
+        // Make the stored access token unusable, as if it had expired.
+        try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let me: MeResponse = try await auth.client.get("/api/me")
+
+        XCTAssertFalse(me.username.isEmpty)
+        let newAccess = try XCTUnwrap(auth.token)
+        XCTAssertNotEqual(newAccess, "not.a.valid-token")
+        XCTAssertNotEqual(newAccess, firstAccess)
+        XCTAssertNotEqual(keychain.get(Keychain.Key.refreshToken), firstRefresh, "refresh token is rotated on use")
+
+        // Concurrent requests behind one dead token share a single refresh.
+        try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let client = auth.client
+        async let a: MeResponse = client.get("/api/me")
+        async let b: MeResponse = client.get("/api/me")
+        async let c: LibrariesResponse = client.get("/api/libraries")
+        _ = try await (a, b, c)
+
+        auth.signOut()
+        XCTAssertEqual(auth.state, .signedOut)
+    }
+
+    func test_coverLoadsWithoutAToken() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let books = try await allBooks(service)
+        let book = try XCTUnwrap(books.first(where: \.coverAvailable))
+        let url = try XCTUnwrap(service.coverURL(itemId: book.id))
+        XCTAssertNil(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertNotNil(UIImage(data: data))
+    }
+
+    // MARK: - Playback
+
+    func test_multiFileBookPlaysAcrossAFileBoundaryAndSyncsProgress() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        guard let book = try await allBooks(service).first(where: { ($0.media.numAudioFiles ?? 0) > 1 }) else {
+            throw XCTSkip("No multi-file book on this server")
+        }
+        let expanded = try await service.expandedItem(id: book.id)
+        let tracks = try XCTUnwrap(expanded.media.tracks).sorted { $0.index < $1.index }
+        let boundary = try XCTUnwrap(tracks.dropFirst().first?.startOffset)
+        let original = try await service.me().progressByItem[book.id]
+
+        let engine = PlayerEngine(
+            service: { LibraryService(client: auth.client) },
+            tokenProvider: { auth.token },
+            deviceID: "spokenshelf-live-tests"
+        )
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+
+        do {
+            await engine.load(item: book)
+            XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+            XCTAssertEqual(engine.duration, tracks.reduce(0) { $0 + $1.duration }, accuracy: 5, "duration covers every file")
+
+            // Starts and advances in the first file.
+            engine.seek(to: 5)
+            engine.play()
+            try await wait("playback to advance in the first file", timeout: 30) { engine.currentTime > 7 }
+
+            // Plays through the end of the first file into the second.
+            engine.seek(to: boundary - 3)
+            try await wait("playback to cross into the second file", timeout: 40) { engine.currentTime > boundary + 2 }
+            XCTAssertTrue(engine.isPlaying)
+
+            // Seeks backwards across the boundary and forwards deep into the book.
+            engine.seek(to: boundary - 20)
+            try await wait("playback to resume in the first file", timeout: 30) {
+                engine.currentTime > boundary - 19 && engine.currentTime < boundary
+            }
+            let deep = boundary + 120
+            engine.seek(to: deep)
+            try await wait("playback to resume after a forward seek", timeout: 30) { engine.currentTime > deep + 2 }
+
+            // Pausing syncs the position to the server through the session.
+            engine.pause()
+            let position = engine.currentTime
+            var synced: Double?
+            for _ in 0..<40 {
+                synced = try await service.me().progressByItem[book.id]?.currentTime
+                if let synced, abs(synced - position) < 3 { break }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            XCTAssertEqual(try XCTUnwrap(synced), position, accuracy: 3, "server has the paused position")
+        } catch {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+            await restore(original, for: book, service: service, client: auth.client)
+            throw error
+        }
+
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        await restore(original, for: book, service: service, client: auth.client)
+        auth.signOut()
+    }
+
+    /// Puts the account's progress for `book` back to what it was.
+    private func restore(_ original: MediaProgress?, for book: SpokenShelf.LibraryItem, service: LibraryService, client: APIClient) async {
+        do {
+            if let original {
+                try await service.updateProgress(
+                    itemId: book.id,
+                    update: MediaProgressUpdate(
+                        duration: original.duration,
+                        currentTime: original.currentTime,
+                        progress: original.progress,
+                        isFinished: original.isFinished,
+                        hideFromContinueListening: original.hideFromContinueListening
+                    )
+                )
+            } else if let created = try await service.me().progressByItem[book.id] {
+                try await client.delete("/api/me/progress/\(created.id)")
+            }
+            // Nothing may arrive late and undo the restore.
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            let after = try await service.me().progressByItem[book.id]
+            XCTAssertEqual(after?.id, original?.id, "progress record is the one that was there before")
+            XCTAssertEqual(after?.currentTime ?? 0, original?.currentTime ?? 0, accuracy: 0.5, "position was put back")
+        } catch {
+            XCTFail("Could not restore progress for \(book.id): \(error)")
+        }
+    }
+
+    // MARK: - Downloads
+
+    func test_smallestBookDownloadsAndIsPlayableOffline() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let candidates = try await allBooks(service).filter { ($0.size ?? $0.media.size ?? 0) > 0 }
+        guard let book = candidates.min(by: { ($0.size ?? $0.media.size ?? 0) < ($1.size ?? $1.media.size ?? 0) }),
+              (book.size ?? book.media.size ?? .max) < 400 * 1024 * 1024
+        else { throw XCTSkip("No book under 400 MB to download") }
+
+        let store = DownloadStore(directory: tempDir.appendingPathComponent("downloads"))
+        let manager = DownloadManager(store: store, identifier: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+        try await manager.startDownload(item: book, auth: auth, allowsCellular: true)
+
+        try await wait("the download to finish", timeout: 300) {
+            let status = store.record(for: book.id)?.status
+            return status == .completed || status == .failed
+        }
+        let record = try XCTUnwrap(store.record(for: book.id))
+        XCTAssertEqual(record.status, .completed, record.lastError ?? "")
+        XCTAssertFalse(record.remoteURL.contains("token"))
+        let tracks = try XCTUnwrap(store.localTracks(for: book.id))
+        XCTAssertEqual(tracks.count, max(book.media.numAudioFiles ?? 1, 1))
+
+        // The downloaded files play with no session and no network calls.
+        let engine = PlayerEngine(
+            service: { LibraryService(client: APIClient.default(config: ServerConfig(url: "https://invalid.invalid", username: ""), token: nil)) },
+            tokenProvider: { nil },
+            deviceID: "spokenshelf-live-tests"
+        )
+        engine.downloadStore = store
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("offline-progress"))
+        await engine.load(item: book)
+        XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+        engine.play()
+        try await wait("offline playback to advance", timeout: 30) { engine.currentTime > 2 }
+        engine.teardown()
+
+        manager.remove(id: book.id)
+        XCTAssertNil(store.record(for: book.id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tracks[0].url.path))
+        auth.signOut()
+    }
+
+    // MARK: - Adversarial
+
+    func test_wrongPasswordIsRejectedAndLeavesNoSession() async throws {
+        let creds = try creds()
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        await auth.signIn(url: creds.url, username: creds.user, password: "definitely-not-the-password")
+        guard case .signedIn = auth.state else {
+            XCTAssertNotNil(auth.lastError)
+            XCTAssertNil(auth.token)
+            XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+            return
+        }
+        XCTFail("Signed in with a wrong password")
+    }
+
+    func test_unreachableServerFailsSignInWithAnErrorNotAHang() async throws {
+        _ = try creds()
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        let started = Date()
+        await auth.signIn(url: "https://no-such-host.invalid", username: "u", password: "p")
+        XCTAssertNotNil(auth.lastError)
+        XCTAssertNil(auth.token)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 30)
+        for garbage in ["", "   ", "http://", "https://[::1"] {
+            await auth.signIn(url: garbage, username: "u", password: "p")
+            XCTAssertNil(auth.token, "url: \(garbage)")
+            guard case .signedIn = auth.state else { continue }
+            XCTFail("Signed in to \(garbage)")
+        }
+    }
+
+    func test_revokedTokensRecoverWithThePasswordAndSignOutWithoutIt() async throws {
+        // With the password saved, forged tokens are replaced silently.
+        let auth = try await signedInAuth()
+        try keychain.set("forged.access.token", for: Keychain.Key.accessToken)
+        try keychain.set("forged.refresh.token", for: Keychain.Key.refreshToken)
+        let me: MeResponse = try await auth.client.get("/api/me")
+        XCTAssertFalse(me.username.isEmpty)
+        XCTAssertNotEqual(keychain.get(Keychain.Key.refreshToken), "forged.refresh.token")
+        guard case .signedIn = auth.state else { return XCTFail("Session should have recovered") }
+
+        // Without it, the server's rejection ends the session.
+        keychain.delete(Keychain.Key.password)
+        try keychain.set("forged.access.token", for: Keychain.Key.accessToken)
+        try keychain.set("forged.refresh.token", for: Keychain.Key.refreshToken)
+        do {
+            let _: MeResponse = try await auth.client.get("/api/me")
+            XCTFail("Forged tokens were accepted")
+        } catch APIError.http(let status, _) {
+            XCTAssertEqual(status, 401)
+        }
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.token)
+    }
+
+    func test_seekAndTransportStormAcrossFilesEndsAtTheRightPositionStillPlaying() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        guard let book = try await allBooks(service).first(where: { ($0.media.numAudioFiles ?? 0) > 2 }) else {
+            throw XCTSkip("No book with three or more files on this server")
+        }
+        let expanded = try await service.expandedItem(id: book.id)
+        let tracks = try XCTUnwrap(expanded.media.tracks).sorted { $0.index < $1.index }
+        let original = try await service.me().progressByItem[book.id]
+        let engine = PlayerEngine(
+            service: { LibraryService(client: auth.client) },
+            tokenProvider: { auth.token },
+            deviceID: "spokenshelf-live-tests"
+        )
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+
+        do {
+            await engine.load(item: book)
+            XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+            engine.play()
+
+            // Hammer it: seeks landing in different files with no time to
+            // settle, mixed with pauses, plays, rate changes and skips.
+            var generator = SystemRandomNumberGenerator()
+            for step in 0..<60 {
+                let track = tracks[Int.random(in: 0..<min(tracks.count, 6), using: &generator)]
+                let start = track.startOffset ?? 0
+                engine.seek(to: start + Double.random(in: 0..<max(track.duration - 1, 1), using: &generator))
+                switch step % 6 {
+                case 0: engine.pause()
+                case 1: engine.play()
+                case 2: engine.skipForward()
+                case 3: engine.skipBackward()
+                case 4: engine.cycleRate()
+                default: engine.togglePlay()
+                }
+                if step % 10 == 0 { try await Task.sleep(nanoseconds: 30_000_000) }
+            }
+
+            // The last instruction wins: playing, in the third file.
+            engine.setRate(1.0)
+            let target = (tracks[2].startOffset ?? 0) + 42
+            engine.seek(to: target)
+            engine.play()
+            try await wait("playback to settle and advance after the storm", timeout: 45) {
+                engine.currentTime > target + 3
+            }
+            XCTAssertLessThan(engine.currentTime, target + 30, "position follows the last seek, not an earlier one")
+            XCTAssertTrue(engine.isPlaying)
+
+            // Position keeps moving at roughly real time: no stale file is
+            // feeding the clock.
+            let before = engine.currentTime
+            try await Task.sleep(nanoseconds: 3_000_000_000)
+            XCTAssertEqual(engine.currentTime - before, 3, accuracy: 1.5)
+        } catch {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+            await restore(original, for: book, service: service, client: auth.client)
+            throw error
+        }
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        await restore(original, for: book, service: service, client: auth.client)
+        auth.signOut()
+    }
+
+    func test_cancelledAndUnauthorisedDownloadsLeaveNoFilesBehind() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let books = try await allBooks(service)
+        let dir = tempDir.appendingPathComponent("downloads")
+        let store = DownloadStore(directory: dir)
+        let manager = DownloadManager(store: store, identifier: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+        func audioFiles() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0 != "downloads.json" }
+        }
+
+        // Start the largest book twice in a row, then cancel straight away.
+        let big = try XCTUnwrap(books.max(by: { ($0.size ?? 0) < ($1.size ?? 0) }))
+        try await manager.startDownload(item: big, auth: auth, allowsCellular: true)
+        try await manager.startDownload(item: big, auth: auth, allowsCellular: true)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        manager.cancel(id: big.id)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(store.record(for: big.id)?.status, .paused)
+        XCTAssertEqual(try audioFiles(), [], "a cancelled download leaves nothing in the folder")
+        XCTAssertNil(store.localTracks(for: big.id))
+        manager.remove(id: big.id)
+
+        // A download the server refuses must fail, not save the error body
+        // as an audio file.
+        let small = try XCTUnwrap(books.min(by: { ($0.size ?? .max) < ($1.size ?? .max) }))
+        let expanded = try await service.expandedItem(id: small.id)
+        let track = try XCTUnwrap(expanded.media.tracks?.first)
+        let url = try XCTUnwrap(service.contentURL(for: track))
+        manager.start(
+            item: small,
+            parts: [.init(index: track.index, url: url, fileName: "refused.m4b", startOffset: 0, duration: track.duration)],
+            token: "forged.access.token",
+            allowsCellular: true
+        )
+        try await wait("the refused download to fail", timeout: 60) { store.record(for: small.id)?.status == .failed }
+        XCTAssertEqual(try audioFiles(), [])
+        XCTAssertNil(store.localTracks(for: small.id))
+        manager.remove(id: small.id)
+        auth.signOut()
+    }
+}

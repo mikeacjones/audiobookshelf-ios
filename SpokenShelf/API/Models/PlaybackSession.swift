@@ -52,7 +52,8 @@ struct AudioTrack: Decodable, Hashable {
     /// decoder for a local file from its extension, so an MP3 saved as
     /// `.m4b` won't play.
     var fileExtension: String {
-        if let ext = metadata?.ext?.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased(), !ext.isEmpty {
+        // The extension comes from the server and ends up in a file name.
+        if let ext = FileNameSanitizer.fileExtension(metadata?.ext) {
             return ext
         }
         switch mimeType?.lowercased() {

@@ -2,8 +2,9 @@ import XCTest
 
 /// Smoke tests that exercise the redesigned Home, navigating through
 /// book detail to playback, and the settings theme switch.
+@MainActor
 final class PlaybackSmokeTests: XCTestCase {
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         continueAfterFailure = false
     }
 

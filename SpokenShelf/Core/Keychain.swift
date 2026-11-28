@@ -6,7 +6,7 @@ enum KeychainError: Error {
     case encodingFailed
 }
 
-struct Keychain {
+struct Keychain: Sendable {
     let service: String
 
     init(service: String = "tv.cruzjones.spokenshelf") {

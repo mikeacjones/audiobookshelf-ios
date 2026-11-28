@@ -1,6 +1,6 @@
 import Foundation
 
-struct LibraryService {
+struct LibraryService: Sendable {
     let client: APIClient
 
     func me() async throws -> MeResponse {

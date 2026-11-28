@@ -8,7 +8,7 @@ Early development. Built from the design handoff in [`design_handoff_spokenshelf
 
 ## Requirements
 
-- Xcode 27+ (the App Store requires the iOS 27 SDK from April 2027)
+- Xcode 27+ (the App Store requires the iOS 27 SDK from April 2027). The project builds in Swift 6 language mode.
 - iOS 17.0+
 - A running AudiobookShelf server. 2.26.0 or later is recommended: the app signs in with access and refresh tokens there, and falls back to the legacy token on older servers.
 
@@ -47,6 +47,20 @@ xcodebuild -project SpokenShelf.xcodeproj \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   test
 ```
+
+Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads) run only when credentials are passed to the test runner; otherwise they skip:
+
+```sh
+TEST_RUNNER_SPOKENSHELF_LIVE_URL=https://audiobooks.example.com \
+TEST_RUNNER_SPOKENSHELF_LIVE_USER=you \
+TEST_RUNNER_SPOKENSHELF_LIVE_PASS=secret \
+xcodebuild -project SpokenShelf.xcodeproj \
+  -scheme SpokenShelf \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  test
+```
+
+They play a few seconds of one book and restore its position afterwards. The server rate-limits sign-in (40 auth requests per 10 minutes by default), so avoid back-to-back runs.
 
 UI tests self-skip when `/tmp/spokenshelf-uitest.env` isn't present or doesn't contain all three keys.
 

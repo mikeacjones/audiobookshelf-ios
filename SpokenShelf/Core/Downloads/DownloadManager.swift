@@ -162,7 +162,7 @@ final class DownloadManager: NSObject {
     /// happened while the app was dead are delivered to the delegate just
     /// after the session is created.
     private func adoptExistingTasks() {
-        session.getAllTasks { [weak self] existing in
+        session.getAllTasks { @Sendable [weak self] existing in
             let downloads = existing.compactMap { $0 as? URLSessionDownloadTask }
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -192,19 +192,86 @@ final class DownloadManager: NSObject {
     /// Build a Files-app-friendly filename and include a short item id so
     /// same-title books cannot overwrite each other's downloaded audio.
     /// `part` numbers the files of a multi-file book.
+    ///
+    /// The title, id and extension all come from the server, so each is
+    /// reduced to characters that cannot leave the downloads folder, hide
+    /// the file, or exceed the file system's 255-byte name limit.
     nonisolated static func makeFileName(for item: LibraryItem, ext: String, part: Int? = nil) -> String {
-        let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|\0")
-        let trimmedTitle = item.title
-            .components(separatedBy: disallowed)
-            .joined(separator: " ")
-            .replacingOccurrences(of: "  ", with: " ")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let base = trimmedTitle.isEmpty ? item.id : trimmedTitle
-        let suffix = String(item.id.prefix(8))
+        let suffix = FileNameSanitizer.token(item.id, maxLength: 8, fallback: "book")
+        let title = FileNameSanitizer.title(item.title, maxBytes: 150)
+        let base = title.isEmpty ? "Audiobook" : title
+        let safeExt = FileNameSanitizer.fileExtension(ext) ?? "m4b"
         if let part {
-            return "\(base) - \(suffix) - \(String(format: "%03d", part)).\(ext)"
+            return "\(base) - \(suffix) - \(String(format: "%03d", part)).\(safeExt)"
         }
-        return "\(base) - \(suffix).\(ext)"
+        return "\(base) - \(suffix).\(safeExt)"
+    }
+}
+
+/// Reduces server- or file-supplied strings to safe file name pieces.
+enum FileNameSanitizer {
+    private static let disallowed = CharacterSet(charactersIn: "/\\:*?\"<>|")
+        .union(.controlCharacters)
+        .union(.illegalCharacters)
+        .union(.newlines)
+        // Format characters include the bidi overrides that can disguise an
+        // extension ("exe.mp3" shown as "3pm.exe").
+        .union(CharacterSet(charactersIn: "\u{200B}"..."\u{200F}"))
+        .union(CharacterSet(charactersIn: "\u{202A}"..."\u{202E}"))
+        .union(CharacterSet(charactersIn: "\u{2066}"..."\u{2069}"))
+        .union(CharacterSet(charactersIn: "\u{FEFF}"))
+
+    /// A readable title with path separators and control characters turned
+    /// into spaces, no leading dots, cut to `maxBytes` of UTF-8 on a
+    /// character boundary.
+    static func title(_ raw: String, maxBytes: Int) -> String {
+        let cleaned = raw.unicodeScalars
+            .map { disallowed.contains($0) ? " " : String($0) }
+            .joined()
+            .split(separator: " ", omittingEmptySubsequences: true)
+            .joined(separator: " ")
+        var trimmed = Substring(cleaned)
+        while let first = trimmed.first, first == "." || first == " " { trimmed = trimmed.dropFirst() }
+        var result = ""
+        var bytes = 0
+        for character in trimmed {
+            let size = String(character).utf8.count
+            if bytes + size > maxBytes { break }
+            result.append(character)
+            bytes += size
+        }
+        return result.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// ASCII letters, digits, `-` and `_` only.
+    static func token(_ raw: String, maxLength: Int, fallback: String) -> String {
+        let kept = raw.unicodeScalars.filter {
+            $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "-" || $0 == "_")
+        }
+        let token = String(String.UnicodeScalarView(kept.prefix(maxLength)))
+        return token.isEmpty ? fallback : token
+    }
+
+    /// A lowercase ASCII alphanumeric extension of at most 8 characters, or
+    /// nil when nothing usable is left.
+    static func fileExtension(_ raw: String?) -> String? {
+        guard let raw else { return nil }
+        let kept = raw.unicodeScalars.filter { $0.isASCII && CharacterSet.alphanumerics.contains($0) }
+        let ext = String(String.UnicodeScalarView(kept.prefix(8))).lowercased()
+        return ext.isEmpty ? nil : ext
+    }
+
+    /// The name a stored file name may resolve to inside the downloads
+    /// folder: its last path component, never a traversal, never the
+    /// metadata file. Stored names are untrusted because `downloads.json`
+    /// lives in a folder the user can edit from the Files app.
+    static func storedName(_ raw: String) -> String {
+        let last = (raw as NSString).lastPathComponent
+        let cleaned = String(last.unicodeScalars.filter { $0 != "/" && $0 != "\0" }.map(Character.init))
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned == "downloads.json" {
+            return "invalid-download-name"
+        }
+        return cleaned
     }
 }
 
@@ -220,6 +287,7 @@ struct TaskTag {
 
     init?(_ encoded: String?) {
         guard let encoded, let separator = encoded.lastIndex(of: "|"),
+              separator != encoded.startIndex,
               let index = Int(encoded[encoded.index(after: separator)...])
         else { return nil }
         self.recordID = String(encoded[..<separator])

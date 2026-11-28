@@ -1,10 +1,12 @@
 import XCTest
 @testable import SpokenShelf
 
-private final class OfflineURLProtocol: URLProtocol {
+final class OfflineURLProtocol: URLProtocol {
     nonisolated(unsafe) static var statusCode: Int?
     nonisolated(unsafe) static var responseBody = Data()
-    nonisolated(unsafe) static var handler: ((URLRequest) -> (Int, Data))?
+    /// `@Sendable` because it runs on a URL-loading thread: a handler that
+    /// inherited a test's main-actor isolation would trap in Swift 6.
+    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
     nonisolated(unsafe) static var receivedRequests: [URLRequest] = []
     nonisolated(unsafe) static var receivedBodies: [Data] = []
 
@@ -55,7 +57,7 @@ private final class OfflineURLProtocol: URLProtocol {
     }
 }
 
-private extension URLRequest {
+extension URLRequest {
     var capturedBody: Data? {
         if let httpBody { return httpBody }
         guard let stream = httpBodyStream else { return nil }
@@ -76,7 +78,7 @@ private extension URLRequest {
     }
 }
 
-private func offlineClient(config: ServerConfig, token: String?) -> APIClient {
+func offlineClient(config: ServerConfig, token: String?) -> APIClient {
     let sessionConfig = URLSessionConfiguration.ephemeral
     sessionConfig.protocolClasses = [OfflineURLProtocol.self]
     return APIClient(
@@ -135,14 +137,14 @@ final class OfflineAuthTests: XCTestCase {
         return (auth, keychain)
     }
 
-    private static func loginJSON(access: String, refresh: String?) -> Data {
+    private nonisolated static func loginJSON(access: String, refresh: String?) -> Data {
         let refreshJSON = refresh.map { "\"\($0)\"" } ?? "null"
         return Data("""
         {"user": {"id": "user-1", "username": "mjones", "type": "root", "token": "legacy", "accessToken": "\(access)", "refreshToken": \(refreshJSON)}}
         """.utf8)
     }
 
-    private static let meJSON = Data(#"{"id": "user-1", "username": "mjones", "type": "root"}"#.utf8)
+    private nonisolated static let meJSON = Data(#"{"id": "user-1", "username": "mjones", "type": "root"}"#.utf8)
 
     func test_signInAsksForRefreshTokenAndStoresBothTokens() async throws {
         OfflineURLProtocol.handler = { _ in (200, Self.loginJSON(access: "access-1", refresh: "refresh-1")) }
@@ -659,7 +661,7 @@ final class PendingProgressSyncTests: XCTestCase {
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime, 70)
     }
 
-    private static let multiFileSessionJSON = Data("""
+    private nonisolated static let multiFileSessionJSON = Data("""
     {
       "id": "sess-1",
       "libraryItemId": "book-1",
@@ -675,7 +677,7 @@ final class PendingProgressSyncTests: XCTestCase {
     }
     """.utf8)
 
-    private static let bookJSON = Data("""
+    private nonisolated static let bookJSON = Data("""
     {
       "id": "book-1", "libraryId": "lib", "mediaType": "book", "addedAt": 0,
       "media": {"id": "m1", "metadata": {"title": "Book"}, "duration": 100, "chapters": []}
@@ -683,7 +685,7 @@ final class PendingProgressSyncTests: XCTestCase {
     """.utf8)
 
     /// Loads a two-file book against a fake server and returns the engine.
-    private func loadMultiFileBook(sync: @escaping (URLRequest) -> (Int, Data)) async throws -> PlayerEngine {
+    private func loadMultiFileBook(sync: @escaping @Sendable (URLRequest) -> (Int, Data)) async throws -> PlayerEngine {
         OfflineURLProtocol.handler = { request in
             switch request.url?.path {
             case "/api/items/book-1": return (200, Self.bookJSON)
@@ -759,5 +761,27 @@ final class PendingProgressSyncTests: XCTestCase {
         try await waitForRequest(path: "/api/session/sess-1/close")
         let body = try lastBody(path: "/api/session/sess-1/close")
         XCTAssertEqual(body["currentTime"] as? Double, 10)
+    }
+
+    func test_seekStormIsCoalescedAndTheCloseIsTheLastRequest() async throws {
+        let engine = try await loadMultiFileBook { _ in
+            Thread.sleep(forTimeInterval: 0.02)
+            return (200, Data("{}".utf8))
+        }
+
+        for step in 0..<200 {
+            engine.seek(to: Double(step % 100))
+        }
+        engine.seek(to: 77)
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+
+        let paths = OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }
+        let syncs = paths.filter { $0 == "/api/session/sess-1/sync" }
+        XCTAssertLessThanOrEqual(syncs.count, 3, "201 seeks must not become 201 requests")
+        XCTAssertEqual(paths.last, "/api/session/sess-1/close")
+        XCTAssertEqual(try lastBody(path: "/api/session/sess-1/close")["currentTime"] as? Double, 77)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }.last, "/api/session/sess-1/close", "nothing trails in after the close")
     }
 }
