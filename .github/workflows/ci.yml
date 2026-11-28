@@ -47,13 +47,14 @@ jobs:
             exit 1
           fi
 
-      # ShelfCore is shared with the watch app, so it must keep compiling
-      # for watchOS even while only the iPhone app uses it. A generic
-      # destination needs the watchOS SDK but no simulator runtime.
-      - name: Build ShelfCore for watchOS
-        working-directory: ShelfCore
+      # The watch app on its own, for the watch simulator. It compiles all
+      # of ShelfCore for watchOS, so an iOS-only dependency that creeps
+      # into the shared package fails here. A generic destination needs the
+      # watchOS SDK but no booted watch.
+      - name: Build the watch app
         run: |
-          xcodebuild -scheme ShelfCore \
+          xcodebuild -project SpokenShelf.xcodeproj \
+            -scheme SpokenShelfWatch \
             -destination "generic/platform=watchOS Simulator" \
             build
 

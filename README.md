@@ -41,6 +41,10 @@ CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple g
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 
+# The watch app, for the watch simulator
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  -destination 'generic/platform=watchOS Simulator' build
+
 # UI smoke tests: the app launches into the demo library and each main screen opens
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
@@ -132,6 +136,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `CarPlay/`, `Intents/` — CarPlay scene and App Intents
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls
+- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. A placeholder screen for now
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)
