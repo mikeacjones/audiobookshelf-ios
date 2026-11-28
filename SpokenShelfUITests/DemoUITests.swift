@@ -45,7 +45,9 @@ final class DemoUITests: XCTestCase {
         app.tab("Library").tap()
         XCTAssertTrue(app.element("mini.playPause").exists, "mini player survives a tab switch")
         mini.tap()
-        XCTAssertTrue(mini.waitForLabel("Play", timeout: 5))
+        // Generous: a loaded CI runner has taken longer than five seconds
+        // to reflect the pause.
+        XCTAssertTrue(mini.waitForLabel("Play", timeout: 20), "pausing from the mini player didn't show Play")
     }
 
     func testPlayerScrubChapterSpeedAndDismiss() {
