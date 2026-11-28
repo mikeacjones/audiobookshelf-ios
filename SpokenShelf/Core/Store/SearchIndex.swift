@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// Search over the cached library, built once per cache reload. Every
 /// field is folded (case, diacritics, apostrophes, punctuation) ahead of

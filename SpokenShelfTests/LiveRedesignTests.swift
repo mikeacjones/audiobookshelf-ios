@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// Live checks for the redesign's server contracts: library sync, offline
 /// listening uploaded as local sessions, bookmarks, and the switch from
@@ -38,7 +39,7 @@ final class LiveRedesignTests: XCTestCase {
 
     /// A book with no progress on the account, so the test can remove the
     /// progress it creates.
-    private func untouchedBook(_ service: LibraryService) async throws -> SpokenShelf.LibraryItem {
+    private func untouchedBook(_ service: LibraryService) async throws -> ShelfCore.LibraryItem {
         let progress = Set(try await service.allProgress().map(\.libraryItemId))
         for library in try await service.libraries() where !library.isPodcast {
             let page = try await service.itemsPage(libraryId: library.id, limit: 200, page: 0, sort: "media.duration", desc: false)
@@ -149,7 +150,7 @@ final class LiveRedesignTests: XCTestCase {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)
         let progress = Set(try await service.allProgress().map(\.libraryItemId))
-        var candidate: SpokenShelf.LibraryItem?
+        var candidate: ShelfCore.LibraryItem?
         for library in try await service.libraries() where !library.isPodcast {
             let page = try await service.itemsPage(libraryId: library.id, limit: 200, page: 0, sort: "size", desc: false)
             candidate = page.results.first { !progress.contains($0.id) && ($0.size ?? 0) > 0 && ($0.size ?? 0) < 250_000_000 }

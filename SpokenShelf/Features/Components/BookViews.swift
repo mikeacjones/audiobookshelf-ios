@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// A cover in a grid or shelf: cover, title, author, progress and a

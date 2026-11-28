@@ -1,34 +1,6 @@
 import Foundation
 import Observation
-
-struct ServerConfig: Equatable, Sendable {
-    var url: String
-    var username: String
-    /// Optional second address tried first, typically on the home network.
-    var localURL: String = ""
-    /// True while the local address answers as the same server.
-    var useLocal = false
-    /// Extra headers every request carries (for proxies). Values are
-    /// secrets: kept in the Keychain and never logged.
-    var customHeaders: [String: String] = [:]
-
-    var primaryURL: URL? { Self.normalize(url) }
-    var localBaseURL: URL? { Self.normalize(localURL) }
-
-    /// The address requests go to now.
-    var baseURL: URL? {
-        if useLocal, let local = localBaseURL { return local }
-        return primaryURL
-    }
-
-    static func normalize(_ raw: String) -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        let normalized = trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") ? trimmed : "https://" + trimmed
-        guard let url = URL(string: normalized), url.host?.isEmpty == false else { return nil }
-        return url
-    }
-}
+import ShelfCore
 
 @Observable
 @MainActor

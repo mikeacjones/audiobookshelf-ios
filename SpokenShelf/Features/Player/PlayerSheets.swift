@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// Speed (0.5× to 3.0× in 0.05 steps, plus presets) and voice boost.

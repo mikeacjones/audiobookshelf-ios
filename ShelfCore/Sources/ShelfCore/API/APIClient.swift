@@ -1,23 +1,43 @@
 import Foundation
 
-struct APIClient: Sendable {
-    let baseURL: URL
-    let token: String?
-    let session: URLSession
-    let decoder: JSONDecoder
-    let encoder: JSONEncoder
+public struct APIClient: Sendable {
+    public let baseURL: URL
+    public let token: String?
+    public let session: URLSession
+    public let decoder: JSONDecoder
+    public let encoder: JSONEncoder
     /// The server's custom headers, added to every request. Never logged.
-    var extraHeaders: [String: String] = [:]
+    public var extraHeaders: [String: String] = [:]
 
     /// When set, supplies the bearer token for each request instead of the
     /// `token` snapshot. Access tokens expire (one hour by default on
     /// AudiobookShelf 2.26+), so long-lived clients must read the current one.
-    var currentToken: (@Sendable () -> String?)?
+    public var currentToken: (@Sendable () -> String?)?
 
     /// Called with the rejected token when the server answers 401. Returns a
     /// replacement token to retry the request with, or nil when the session
     /// can't be recovered.
-    var authRecovery: (@Sendable (String?) async -> String?)?
+    public var authRecovery: (@Sendable (String?) async -> String?)?
+
+    public init(
+        baseURL: URL,
+        token: String?,
+        session: URLSession,
+        decoder: JSONDecoder,
+        encoder: JSONEncoder,
+        extraHeaders: [String: String] = [:],
+        currentToken: (@Sendable () -> String?)? = nil,
+        authRecovery: (@Sendable (String?) async -> String?)? = nil
+    ) {
+        self.baseURL = baseURL
+        self.token = token
+        self.session = session
+        self.decoder = decoder
+        self.encoder = encoder
+        self.extraHeaders = extraHeaders
+        self.currentToken = currentToken
+        self.authRecovery = authRecovery
+    }
 
     /// One session for every client. `AuthStore.client` builds a new
     /// `APIClient` per call, and a `URLSession` per client is never
@@ -29,7 +49,7 @@ struct APIClient: Sendable {
         return URLSession(configuration: cfg)
     }()
 
-    static func `default`(config: ServerConfig, token: String?) -> APIClient {
+    public static func `default`(config: ServerConfig, token: String?) -> APIClient {
         let base = config.baseURL ?? URL(string: "https://invalid.local")!
         return APIClient(
             baseURL: base,
@@ -42,12 +62,12 @@ struct APIClient: Sendable {
     }
 
     /// The token requests are sent with right now.
-    var bearerToken: String? {
+    public var bearerToken: String? {
         let value = currentToken?() ?? token
         return value?.isEmpty == false ? value : nil
     }
 
-    func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
+    public func url(_ path: String, query: [URLQueryItem] = []) throws -> URL {
         guard var comps = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
             throw APIError.invalidURL
         }
@@ -119,35 +139,37 @@ struct APIClient: Sendable {
         }
     }
 
-    func get<R: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> R {
+    public func get<R: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> R {
         let req = try request("GET", path: path, query: query, body: nil)
         return try await send(req)
     }
 
-    func post<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> R {
+    public func post<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> R {
         let data = try encoder.encode(body)
         let req = try request("POST", path: path, query: query, body: data, headers: headers)
         return try await send(req)
     }
 
-    func patch<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws -> R {
+    public func patch<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws -> R {
         let data = try encoder.encode(body)
         let req = try request("PATCH", path: path, query: query, body: data)
         return try await send(req)
     }
 
-    func delete(_ path: String) async throws {
+    public func delete(_ path: String) async throws {
         let req = try request("DELETE", path: path, query: [], body: nil)
         _ = try await send(req) as EmptyResponse
     }
 
-    func postVoid<B: Encodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws {
+    public func postVoid<B: Encodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws {
         let data = try encoder.encode(body)
         let req = try request("POST", path: path, query: query, body: data)
         _ = try await send(req) as EmptyResponse
     }
 }
 
-struct EmptyResponse: Decodable {}
+public struct EmptyResponse: Decodable, Sendable {}
 
-struct EmptyBody: Encodable {}
+public struct EmptyBody: Encodable, Sendable {
+    public init() {}
+}

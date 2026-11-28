@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// Library options, persisted per library.

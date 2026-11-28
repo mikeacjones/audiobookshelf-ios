@@ -1,6 +1,7 @@
 import Foundation
 import AuthenticationServices
 import CryptoKit
+import ShelfCore
 import UIKit
 
 /// Single sign-on through the server's OpenID mobile flow (checked against

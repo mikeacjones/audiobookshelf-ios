@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// The outbox through its interface, with a transport that records what it
 /// was asked to send and fails on demand. No network, no server stub.

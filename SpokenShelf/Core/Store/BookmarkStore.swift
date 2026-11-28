@@ -1,15 +1,6 @@
 import Foundation
 import Observation
-
-/// A bookmark as the server keys it: by book and whole-second time.
-struct Bookmark: Codable, Hashable, Identifiable, Sendable {
-    let libraryItemId: String
-    var title: String
-    let time: Double
-    let createdAt: Int64?
-
-    var id: String { "\(libraryItemId)@\(Int(time))" }
-}
+import ShelfCore
 
 /// Bookmarks stored locally first. Every create, edit and delete applies
 /// to the local store at once and is handed to the `Outbox`, which sends

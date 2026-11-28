@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import ShelfCore
 import UIKit
 import WidgetKit
 

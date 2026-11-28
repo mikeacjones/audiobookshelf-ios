@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// Everything visible on first appearance comes from the cache; the

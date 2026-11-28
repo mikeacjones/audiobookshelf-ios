@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// The app's rules, run against the in-process demo server: no network.
 @MainActor
@@ -226,10 +227,10 @@ final class PlayerRestoreAndHistoryTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    private func book(_ id: String = "book-1", duration: Double = 3600) -> SpokenShelf.LibraryItem {
+    private func book(_ id: String = "book-1", duration: Double = 3600) -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
                                    "media": ["id": "m", "duration": duration, "metadata": ["title": "T", "authorName": "A"]]]
-        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     private func engine() -> PlayerEngine {

@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 @MainActor
 final class DownloadStoreTests: XCTestCase {
@@ -217,16 +218,16 @@ final class DownloadStoreTests: XCTestCase {
         XCTAssertNil(TaskTag("no-separator"))
     }
 
-    private static func makeItem(id: String, title: String) -> SpokenShelf.LibraryItem {
-        SpokenShelf.LibraryItem(
+    private static func makeItem(id: String, title: String) -> ShelfCore.LibraryItem {
+        ShelfCore.LibraryItem(
             id: id,
             libraryId: "library",
             mediaType: "book",
             addedAt: 0,
             updatedAt: nil,
-            media: SpokenShelf.Media(
+            media: ShelfCore.Media(
                 id: id,
-                metadata: SpokenShelf.MediaMetadata(
+                metadata: ShelfCore.MediaMetadata(
                     title: title,
                     subtitle: nil,
                     authorName: nil,

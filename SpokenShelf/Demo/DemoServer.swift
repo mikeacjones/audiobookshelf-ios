@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// An in-process AudiobookShelf 2.38 server for the demo library.
 ///

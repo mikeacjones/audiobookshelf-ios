@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// A series as the cache holds it: its books in reading order.
 struct SeriesEntry: Identifiable, Hashable, Sendable {

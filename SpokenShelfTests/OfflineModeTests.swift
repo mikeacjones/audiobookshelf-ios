@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 final class OfflineURLProtocol: URLProtocol {
     nonisolated(unsafe) static var statusCode: Int?

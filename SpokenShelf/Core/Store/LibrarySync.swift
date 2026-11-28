@@ -1,5 +1,6 @@
 import Foundation
 import os
+import ShelfCore
 
 /// Refreshes the on-device library from the server. Runs off the main
 /// actor; the cache reloads from the database when a sync finishes.

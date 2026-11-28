@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 struct PlaybackProgressRecord: Codable, Hashable {
     let itemId: String

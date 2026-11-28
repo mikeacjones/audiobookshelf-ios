@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// How the app runs against the built-in demo library. Entered only by the
 /// `-demo` launch argument or the "Try the demo library" link on the

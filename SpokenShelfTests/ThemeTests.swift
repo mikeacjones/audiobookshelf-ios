@@ -2,6 +2,7 @@ import XCTest
 import SwiftUI
 import CoreText
 @testable import SpokenShelf
+@testable import ShelfCore
 
 @MainActor
 final class ThemeTests: XCTestCase {
@@ -218,10 +219,10 @@ final class ThemeTests: XCTestCase {
 
     // MARK: Cover preloading
 
-    private func book(_ id: String) -> SpokenShelf.LibraryItem {
+    private func book(_ id: String) -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
                                    "media": ["id": "m\(id)", "duration": 10, "metadata": ["title": "Book \(id)", "authorName": "A"]]]
-        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     func test_preloadRequestsUseTheURLsTheScreensAskFor() throws {

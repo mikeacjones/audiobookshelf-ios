@@ -1,13 +1,13 @@
 import Foundation
 
-enum APIError: Error, LocalizedError {
+public enum APIError: Error, LocalizedError {
     case missingBaseURL
     case invalidURL
     case http(status: Int, message: String?)
     case decoding(underlying: Error)
     case transport(underlying: Error)
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .missingBaseURL:
             return "Server URL is not configured"

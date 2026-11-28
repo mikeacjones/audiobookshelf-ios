@@ -46,6 +46,16 @@ jobs:
             exit 1
           fi
 
+      # ShelfCore is shared with the watch app, so it must keep compiling
+      # for watchOS even while only the iPhone app uses it. A generic
+      # destination needs the watchOS SDK but no simulator runtime.
+      - name: Build ShelfCore for watchOS
+        working-directory: ShelfCore
+        run: |
+          xcodebuild -scheme ShelfCore \
+            -destination "generic/platform=watchOS Simulator" \
+            build
+
       # Signing stays on: the Keychain tests fail with errSecMissingEntitlement
       # (-34018) in an unsigned simulator build. Simulator builds are signed
       # ad hoc, so no certificate is needed. The live server tests skip

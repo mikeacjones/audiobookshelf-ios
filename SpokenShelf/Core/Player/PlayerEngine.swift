@@ -1,6 +1,7 @@
 import Foundation
 import AVFoundation
 import Observation
+import ShelfCore
 import UIKit
 
 @Observable

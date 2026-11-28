@@ -2,6 +2,7 @@ import AVFoundation
 import UIKit
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// The demo server, exercised through a real `URLSession` with the demo
 /// protocol registered, and decoded with the app's own model types.

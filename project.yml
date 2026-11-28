@@ -7,6 +7,11 @@ options:
   groupSortPosition: top
   generateEmptyDirectories: false
   xcodeVersion: "27.0"
+packages:
+  # The core shared with the watch app. A local package, so it builds for
+  # iOS and watchOS from one set of sources.
+  ShelfCore:
+    path: ShelfCore
 settings:
   base:
     SWIFT_VERSION: "6"
@@ -72,6 +77,7 @@ targets:
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         NSMotionUsageDescription: "Shaking your phone near the end of a sleep timer adds more time."
     dependencies:
+      - package: ShelfCore
       - target: SpokenShelfWidgets
         embed: true
     settings:

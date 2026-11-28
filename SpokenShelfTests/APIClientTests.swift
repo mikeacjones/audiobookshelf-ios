@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 final class APIClientTests: XCTestCase {
     func test_url_composition_with_absolute_path() throws {

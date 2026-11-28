@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// End-to-end checks against a real AudiobookShelf server: sign-in, token
 /// refresh, streaming a multi-file book across a file boundary, progress
@@ -77,8 +78,8 @@ final class LiveServerTests: XCTestCase {
         throw CancellationError()
     }
 
-    private func allBooks(_ service: LibraryService) async throws -> [SpokenShelf.LibraryItem] {
-        var books: [SpokenShelf.LibraryItem] = []
+    private func allBooks(_ service: LibraryService) async throws -> [ShelfCore.LibraryItem] {
+        var books: [ShelfCore.LibraryItem] = []
         for library in try await service.libraries() where library.mediaType == "book" {
             books += try await service.items(libraryId: library.id, limit: 500).results
         }
@@ -229,7 +230,7 @@ final class LiveServerTests: XCTestCase {
     }
 
     /// Puts the account's progress for `book` back to what it was.
-    private func restore(_ original: MediaProgress?, for book: SpokenShelf.LibraryItem, service: LibraryService, client: APIClient) async {
+    private func restore(_ original: MediaProgress?, for book: ShelfCore.LibraryItem, service: LibraryService, client: APIClient) async {
         do {
             if let original {
                 try await service.updateProgress(
