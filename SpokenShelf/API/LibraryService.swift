@@ -28,6 +28,43 @@ struct LibraryService: Sendable {
         )
     }
 
+    /// One page of a library's items, minified (no chapters or files).
+    func itemsPage(libraryId: String, limit: Int, page: Int, sort: String = "updatedAt", desc: Bool = true) async throws -> PagedLibraryItemsResponse {
+        try await client.get(
+            "/api/libraries/\(libraryId)/items",
+            query: [
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "page", value: String(page)),
+                URLQueryItem(name: "sort", value: sort),
+                URLQueryItem(name: "desc", value: desc ? "1" : "0"),
+                URLQueryItem(name: "minified", value: "1"),
+            ]
+        )
+    }
+
+    /// Series, author and narrator names for a library, without the books
+    /// the `/series` endpoint embeds.
+    func filterData(libraryId: String) async throws -> LibraryFilterData {
+        try await client.get("/api/libraries/\(libraryId)/filterdata")
+    }
+
+    /// Every progress entry for the signed-in user.
+    func allProgress() async throws -> [MediaProgress] {
+        let resp: MediaProgressListResponse = try await client.get("/api/me/progress")
+        return resp.mediaProgress
+    }
+
+    func search(libraryId: String, query: String, limit: Int = 12) async throws -> LibrarySearchResponse {
+        try await client.get(
+            "/api/libraries/\(libraryId)/search",
+            query: [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+        )
+    }
+
+    func batchUpdateProgress(_ updates: [MediaProgressBatchUpdate]) async throws {
+        _ = try await client.patch("/api/me/progress/batch/update", body: updates) as EmptyResponse
+    }
+
     func collections(libraryId: String) async throws -> [AbsCollection] {
         let resp: CollectionsResponse = try await client.get("/api/libraries/\(libraryId)/collections")
         return resp.results
@@ -69,6 +106,25 @@ struct LibraryService: Sendable {
     /// user. Returns the updated user (we ignore the body).
     func removeSeriesFromContinueListening(seriesId: String) async throws {
         _ = try await client.get("/api/me/series/\(seriesId)/remove-from-continue-listening") as EmptyResponse
+    }
+
+    // MARK: Bookmarks (keyed by book and whole-second time)
+
+    func createBookmark(itemID: String, time: Double, title: String) async throws {
+        _ = try await client.post("/api/me/item/\(itemID)/bookmark", body: BookmarkBody(time: time, title: title)) as EmptyResponse
+    }
+
+    func updateBookmark(itemID: String, time: Double, title: String) async throws {
+        _ = try await client.patch("/api/me/item/\(itemID)/bookmark", body: BookmarkBody(time: time, title: title)) as EmptyResponse
+    }
+
+    func deleteBookmark(itemID: String, time: Double) async throws {
+        try await client.delete("/api/me/item/\(itemID)/bookmark/\(Int(time))")
+    }
+
+    /// Listening recorded without a live session (offline), as sessions.
+    func uploadLocalSessions(_ sessions: [LocalSessionPayload]) async throws -> LocalSessionsResponse {
+        try await client.post("/api/session/local-all", body: LocalSessionsRequest(sessions: sessions))
     }
 
     func closeSession(sessionId: String, body: SessionCloseBody) async throws {
@@ -125,4 +181,9 @@ struct SessionCloseBody: Encodable {
     let currentTime: Double
     let timeListened: Double
     let duration: Double
+}
+
+struct BookmarkBody: Encodable {
+    let time: Double
+    let title: String
 }

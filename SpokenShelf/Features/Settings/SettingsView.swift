@@ -1,305 +1,366 @@
 import SwiftUI
 
+/// One sheet, five groups, then About.
 struct SettingsView: View {
-    @Environment(AuthStore.self) private var auth
-    @Environment(ThemeManager.self) private var themeManager
+    @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
-    @Environment(PlayerEngine.self) private var player
     @Environment(\.dismiss) private var dismiss
-
-    @State private var editField: EditField?
-
-    private var theme: Theme { themeManager.current }
-
-    enum EditField: String, Identifiable {
-        case serverURL, username, password
-        var id: String { rawValue }
-
-        var label: String {
-            switch self {
-            case .serverURL: return "Server URL"
-            case .username: return "Username"
-            case .password: return "Password"
-            }
-        }
-    }
 
     var body: some View {
         @Bindable var settings = settings
-        ZStack {
-            theme.bg.ignoresSafeArea()
-            ScrollView {
-                VStack(alignment: .leading, spacing: ABSSpacing.sectionGap) {
-                    header
-                    lockScreenSection($settings)
-                    playbackSection($settings)
-                    offlineSection($settings)
-                    appearanceSection
-                    serverSection
-                    signOutSection
-                    Color.clear.frame(height: 40)
+        NavigationStack {
+            Form {
+                Section("Playback") {
+                    Picker("Skip Back", selection: $settings.skipBackInterval) {
+                        ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
+                    }
+                    Picker("Skip Forward", selection: $settings.skipForwardInterval) {
+                        ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
+                    }
+                    Toggle("Smart Rewind After Pause", isOn: $settings.smartRewind)
+                    Toggle("Remember Speed per Book", isOn: $settings.rememberSpeedPerBook)
+                    Picker("Default Speed", selection: $settings.defaultSpeed) {
+                        ForEach([0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text(TimeFormat.speed(Float($0))).tag($0) }
+                    }
+                    Picker("Scrubber Covers", selection: $settings.scrubberScope) {
+                        ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
+                    }
+                    Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
                 }
-                .padding(.top, 24)
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(false)
-        .toolbarBackground(theme.bg, for: .navigationBar)
-        .toolbarBackground(.visible, for: .navigationBar)
-        .toolbarColorScheme(.dark, for: .navigationBar)
-        .sheet(item: $editField) { field in
-            EditFieldSheet(field: field)
-                .presentationDetents([.fraction(0.35)])
-                .presentationBackground(theme.card)
-                .environment(auth)
-                .environment(themeManager)
-        }
-    }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("SETTINGS")
-                .font(ABSFont.sectionLabel)
-                .foregroundStyle(theme.accent)
-            Text("Preferences")
-                .font(ABSFont.pageTitle)
-                .foregroundStyle(theme.text)
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    @ViewBuilder
-    private func lockScreenSection(_ settings: Bindable<SettingsStore>) -> some View {
-        SettingsSection(label: "Lock Screen") {
-            SettingsRow(
-                title: "Disable Scrubbing",
-                detail: "Prevents seeking from the lock screen"
-            ) {
-                Toggle("", isOn: settings.disableScrubbing)
-                    .labelsHidden()
-                    .tint(theme.accent)
-            }
-            SettingsRow(
-                title: "Disable Skip Buttons",
-                detail: "Hides the skip buttons on the lock screen",
-                showsDivider: false
-            ) {
-                Toggle("", isOn: settings.disableSkipButtons)
-                    .labelsHidden()
-                    .tint(theme.accent)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func playbackSection(_ settings: Bindable<SettingsStore>) -> some View {
-        SettingsSection(label: "Playback") {
-            SettingsRow(title: "Default Speed", axis: .vertical) {
-                PillGroup(options: SettingsStore.speedOptions, selection: settings.defaultSpeed) { speed in
-                    let trimmed = speed.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(speed))" : String(format: "%.2g", speed)
-                    return "\(trimmed)×"
-                }
-            }
-            SettingsRow(title: "Skip Interval", showsDivider: false, axis: .vertical) {
-                PillGroup(options: SettingsStore.skipIntervalOptions, selection: settings.skipInterval) { "\($0)s" }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func offlineSection(_ settings: Bindable<SettingsStore>) -> some View {
-        SettingsSection(label: "Offline & Downloads") {
-            SettingsRow(title: "Auto-Download on WiFi", detail: "Downloads a book when you start playing it") {
-                Toggle("", isOn: settings.autoDownload)
-                    .labelsHidden()
-                    .tint(theme.accent)
-            }
-            SettingsRow(title: "Download over Cellular", showsDivider: false) {
-                Toggle("", isOn: settings.downloadCellular)
-                    .labelsHidden()
-                    .tint(theme.accent)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var appearanceSection: some View {
-        SettingsSection(label: "Appearance") {
-            ForEach(Array(Theme.Kind.allCases.enumerated()), id: \.element) { index, kind in
-                Button {
-                    themeManager.kind = kind
-                } label: {
-                    SettingsRow(
-                        title: Theme.of(kind).name,
-                        showsDivider: index < Theme.Kind.allCases.count - 1
-                    ) {
-                        HStack(spacing: 10) {
-                            Circle()
-                                .fill(Theme.of(kind).accent)
-                                .frame(width: 18, height: 18)
-                            if themeManager.kind == kind {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(theme.accent)
-                            } else {
-                                Spacer().frame(width: 14)
-                            }
+                Section {
+                    Toggle("Lock Screen Controls", isOn: Binding(get: { !settings.limitLockScreenControls },
+                                                                 set: { settings.limitLockScreenControls = !$0 }))
+                        .accessibilityIdentifier("settings.lockScreenControls")
+                    if !settings.limitLockScreenControls {
+                        Toggle("Lock Screen Scrubbing", isOn: $settings.lockScreenScrubbing)
+                            .accessibilityIdentifier("settings.lockScreenScrubbing")
+                        Picker("Lock Screen Buttons", selection: $settings.lockScreenButtons) {
+                            ForEach(SettingsStore.LockScreenButtons.allCases) { Text($0.label).tag($0) }
+                        }
+                        Picker("Headphone Double and Triple Press", selection: $settings.headphonePresses) {
+                            ForEach(SettingsStore.HeadphonePresses.allCases) { Text($0.label).tag($0) }
                         }
                     }
-                    .contentShape(Rectangle())
+                } header: {
+                    Text("Lock Screen and Remotes")
+                } footer: {
+                    Text(settings.limitLockScreenControls
+                         ? "The lock screen, Control Center, CarPlay and headphones offer play and pause only."
+                         : "With scrubbing off, the lock screen's progress bar can't be dragged, so a stray touch can't move you hours.")
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("theme-\(kind.rawValue)")
+
+                Section("Downloads") {
+                    Toggle("Download Books When I Start Them", isOn: $settings.autoDownload)
+                    Toggle("Also Download the Next in Series", isOn: $settings.autoDownloadNextInSeries)
+                    Toggle("Download over Cellular", isOn: $settings.downloadOverCellular)
+                    Picker("Remove Finished Downloads", selection: $settings.removeFinished) {
+                        ForEach(RemoveFinished.allCases) { Text($0.label).tag($0) }
+                    }
+                    NavigationLink("Storage") { StorageView() }
+                        .accessibilityIdentifier("settings.storage")
+                }
+
+                Section("Sleep Timer") {
+                    Stepper(value: $settings.sleepTimerMinutes, in: 5...120, step: 5) {
+                        LabeledContent("Default Duration", value: "\(settings.sleepTimerMinutes) min")
+                    }
+                    Toggle("Fade Out", isOn: $settings.sleepTimerFade)
+                    Toggle("Shake to Extend", isOn: $settings.shakeToExtend)
+                    Toggle("Start Automatically", isOn: $settings.autoSleepTimer)
+                    if settings.autoSleepTimer {
+                        DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
+                        DatePicker("Until", selection: minuteBinding($settings.autoSleepEnd), displayedComponents: .hourAndMinute)
+                    }
+                }
+
+                ServerSection()
+
+                Section {
+                    LabeledContent("Version", value: Self.version)
+                    NavigationLink("Licences") { LicencesView() }
+                    ShareLink(item: DiagnosticsExport.write(model: model), preview: SharePreview("SpokenShelf Diagnostics")) {
+                        Text("Export Diagnostics")
+                    }
+                } header: {
+                    Text("About")
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }.accessibilityIdentifier("settings.done")
+                }
             }
         }
     }
 
-    @ViewBuilder
-    private var serverSection: some View {
-        SettingsSection(label: "Server") {
-            Button { editField = .serverURL } label: {
-                SettingsRow(title: "Server URL", detail: auth.serverStore.config.url.isEmpty ? "Not configured" : auth.serverStore.config.url) {
-                    DisclosureIcon()
-                }
-            }
-            .buttonStyle(.plain)
-            Button { editField = .username } label: {
-                SettingsRow(title: "Username", detail: auth.serverStore.config.username.isEmpty ? "Not configured" : auth.serverStore.config.username) {
-                    DisclosureIcon()
-                }
-            }
-            .buttonStyle(.plain)
-            Button { editField = .password } label: {
-                SettingsRow(title: "Password", detail: "••••••", showsDivider: false) {
-                    DisclosureIcon()
-                }
-            }
-            .buttonStyle(.plain)
-        }
+    static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
     }
 
-    @ViewBuilder
-    private var signOutSection: some View {
-        VStack(spacing: 0) {
-            Button { auth.signOut() } label: {
-                Text("Sign Out")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.red)
-                    .frame(maxWidth: .infinity, minHeight: 48)
+    private func minuteBinding(_ minutes: Binding<Int>) -> Binding<Date> {
+        Binding(
+            get: { Calendar.current.date(bySettingHour: minutes.wrappedValue / 60, minute: minutes.wrappedValue % 60, second: 0, of: Date()) ?? Date() },
+            set: {
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: $0)
+                minutes.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
             }
-            .background(theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: ABSSpacing.cardRadius))
-            .overlay(
-                RoundedRectangle(cornerRadius: ABSSpacing.cardRadius)
-                    .stroke(theme.border, lineWidth: 1)
-            )
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
+        )
     }
 }
 
-private struct EditFieldSheet: View {
-    let field: SettingsView.EditField
+/// Address, optional local address, custom headers, signed-in user, Sign
+/// Out. Changing the address goes through sign-in again.
+private struct ServerSection: View {
+    @Environment(AppModel.self) private var model
     @Environment(AuthStore.self) private var auth
-    @Environment(ThemeManager.self) private var themeManager
-    @Environment(\.dismiss) private var dismiss
-    @State private var value: String = ""
-    @State private var showPassword = false
-
-    private var theme: Theme { themeManager.current }
+    @Environment(\.leaveDemo) private var leaveDemo
+    @State private var confirmSignOut = false
+    @State private var changeAddress = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Capsule()
-                .fill(theme.border)
-                .frame(width: 36, height: 5)
-                .frame(maxWidth: .infinity)
-
-            Text(field.label)
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(theme.text)
-
-            HStack {
-                if field == .password && !showPassword {
-                    SecureField("", text: $value, prompt: Text(placeholder).foregroundStyle(theme.textTertiary))
-                } else {
-                    TextField("", text: $value, prompt: Text(placeholder).foregroundStyle(theme.textTertiary))
-                }
-                if field == .password {
-                    Button { showPassword.toggle() } label: {
-                        Image(systemName: showPassword ? "eye.slash" : "eye")
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                }
+        Section {
+            if model.isDemo {
+                LabeledContent("Server", value: "Demo library")
+            } else {
+                LabeledContent("Address", value: auth.serverStore.config.primaryURL?.host() ?? auth.serverStore.config.url)
+                Button("Change Address…") { changeAddress = true }
+                NavigationLink("Local Address") { LocalAddressView() }
+                NavigationLink("Custom Headers") { HeadersView() }
             }
-            .textInputAutocapitalization(.never)
-            .autocorrectionDisabled()
-            .keyboardType(field == .serverURL ? .URL : .default)
-            .padding(14)
-            .background(theme.bg)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(theme.border, lineWidth: 1)
-            )
-
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Text("Cancel")
-                        .font(ABSFont.button)
-                        .foregroundStyle(theme.text)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(theme.pill)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
-                Button { save() } label: {
-                    Text("Save")
-                        .font(ABSFont.button)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity, minHeight: 48)
-                        .background(theme.accent)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                }
+            if case .signedIn(let user) = auth.state {
+                LabeledContent("Signed In As", value: user.username)
             }
+            Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) { confirmSignOut = true }
+                .accessibilityIdentifier("settings.signOut")
+        } header: {
+            Text("Server")
+        } footer: {
+            if model.isDemo { Text("The demo library is built in and works without a server.") }
         }
-        .padding(20)
-        .padding(.bottom, 20)
-        .onAppear {
-            switch field {
-            case .serverURL: value = auth.serverStore.config.url
-            case .username: value = auth.serverStore.config.username
-            case .password: value = auth.serverStore.storedPassword() ?? ""
+        .confirmationDialog(model.isDemo ? "Leave the demo library?" : "Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) {
+                model.signOut()
+                if model.isDemo { leaveDemo() }
             }
+        } message: {
+            Text("Downloads stay on this device. Listening not yet synced is kept and sent when you sign in again.")
+        }
+        .confirmationDialog("Change the server address?", isPresented: $changeAddress, titleVisibility: .visible) {
+            Button("Sign Out and Change", role: .destructive) { model.signOut() }
+        } message: {
+            Text("You'll sign in again on the new server.")
         }
     }
+}
 
-    private var placeholder: String {
-        switch field {
-        case .serverURL: return "audiobooks.example.com"
-        case .username: return "username"
-        case .password: return "••••••"
+private struct LocalAddressView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(AuthStore.self) private var auth
+    @State private var address = ""
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("http://192.168.1.10:13378", text: $address)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .onSubmit(save)
+            } footer: {
+                Text("Tried first, on each launch and network change. Used only when it answers as the same server; otherwise the main address is used.")
+            }
+            if auth.serverStore.config.useLocal {
+                Label("Using the local address now", systemImage: "house")
+            }
         }
+        .navigationTitle("Local Address")
+        .onAppear { address = auth.serverStore.config.localURL }
+        .onDisappear(perform: save)
     }
 
     private func save() {
-        let url: String
-        let username: String
-        let password: String
-        switch field {
-        case .serverURL:
-            url = value
-            username = auth.serverStore.config.username
-            password = auth.serverStore.storedPassword() ?? ""
-        case .username:
-            url = auth.serverStore.config.url
-            username = value
-            password = auth.serverStore.storedPassword() ?? ""
-        case .password:
-            url = auth.serverStore.config.url
-            username = auth.serverStore.config.username
-            password = value
+        auth.serverStore.setLocalURL(address)
+        Task { await model.resolveServerAddress() }
+    }
+}
+
+/// Name and value pairs, kept in the Keychain, sent on every request.
+private struct HeadersView: View {
+    @Environment(AuthStore.self) private var auth
+    @State private var rows: [HeaderRow] = []
+
+    struct HeaderRow: Identifiable {
+        let id = UUID()
+        var name: String
+        var value: String
+    }
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach($rows) { $row in
+                    VStack {
+                        TextField("Name", text: $row.name)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        SecureField("Value", text: $row.value)
+                    }
+                }
+                .onDelete { rows.remove(atOffsets: $0) }
+                Button("Add Header") { rows.append(HeaderRow(name: "", value: "")) }
+            } footer: {
+                Text("Added to every request to your server, for proxies that need them. Values are stored in the Keychain.")
+            }
         }
-        try? auth.serverStore.save(url: url, username: username, password: password)
-        dismiss()
+        .navigationTitle("Custom Headers")
+        .onAppear {
+            rows = auth.serverStore.customHeaders.sorted { $0.key < $1.key }.map { HeaderRow(name: $0.key, value: $0.value) }
+        }
+        .onDisappear {
+            var headers: [String: String] = [:]
+            for row in rows where !row.name.trimmingCharacters(in: .whitespaces).isEmpty {
+                headers[row.name.trimmingCharacters(in: .whitespaces)] = row.value
+            }
+            auth.serverStore.setCustomHeaders(headers)
+        }
+    }
+}
+
+private struct LicencesView: View {
+    var body: some View {
+        ScrollView {
+            Text("""
+            SpokenShelf uses no third-party code.
+
+            The demo library's recordings are public-domain LibriVox recordings; its covers are generated. See Demo/SOURCES.md in the source repository.
+
+            AudiobookShelf is a separate open-source project; SpokenShelf is an independent client.
+            """)
+            .padding()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .navigationTitle("Licences")
+    }
+}
+
+/// Storage: space used, free space, per-book rows with size and last
+/// played, swipe to delete, Remove All.
+struct StorageView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(LibraryCache.self) private var cache
+    @State private var confirmRemoveAll = false
+
+    var body: some View {
+        let summary = downloads.storageSummary()
+        let reclaimable = DownloadCleanup(store: downloads).reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+        List {
+            Section {
+                LabeledContent("Used by Downloads", value: Self.bytes(summary.totalBytes))
+                if let free = summary.freeBytes { LabeledContent("Free on iPhone", value: Self.bytes(free)) }
+                if reclaimable > 0 {
+                    Button("Remove Finished Books (\(Self.bytes(reclaimable)))") {
+                        DownloadCleanup(store: downloads).removeFinishedFirst(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+                    }
+                }
+            }
+            Section("Books") {
+                ForEach(summary.books) { entry in
+                    let item = cache.book(id: entry.id) ?? downloads.cachedItem(for: entry.id)
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item?.title ?? entry.title).lineLimit(2)
+                            Text(entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(Self.bytes(entry.bytes)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .swipeActions {
+                        Button("Delete", role: .destructive) {
+                            if let item { model.removeDownload(item) } else { model.downloadManager.remove(id: entry.id) }
+                        }
+                    }
+                }
+            }
+            if !summary.books.isEmpty {
+                Section {
+                    Button("Remove All Downloads", role: .destructive) { confirmRemoveAll = true }
+                }
+            }
+        }
+        .navigationTitle("Storage")
+        .confirmationDialog("Remove all downloads?", isPresented: $confirmRemoveAll, titleVisibility: .visible) {
+            Button("Remove All", role: .destructive) {
+                if model.player.isPlaying && !model.player.isStreaming { model.player.pause() }
+                model.downloadManager.removeAll()
+            }
+        } message: {
+            Text("Frees \(Self.bytes(summary.totalBytes)). Your progress and library stay.")
+        }
+    }
+
+    static func bytes(_ value: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: value, countStyle: .file)
+    }
+}
+
+/// The diagnostics file: app and OS version, server version, settings,
+/// recent errors and MetricKit summaries. No token, password, header
+/// value, server address or user name ever goes in.
+enum DiagnosticsExport {
+    @MainActor
+    static func text(model: AppModel, osVersion: String = UIDevice.current.systemVersion) -> String {
+        var lines = [
+            "SpokenShelf diagnostics",
+            "App: \(SettingsView.version)",
+            "iOS: \(osVersion)",
+            "Server version: \(model.player.session?.serverVersion ?? "unknown")",
+            "Demo: \(model.isDemo)",
+            "Library: \(model.cache.books.count) books, \(model.cache.series.count) series, offline=\(model.cache.isOffline)",
+            "Downloads: \(model.downloads.completed.count) complete, \(model.downloads.active.count) active",
+            "Pending operations: \(model.pending.count)",
+            "Unsynced journal entries: \(model.journal.unsynced().count)",
+            "Custom headers: \(model.auth.serverStore.customHeaders.count)",
+            "Local address configured: \(!model.auth.serverStore.config.localURL.isEmpty)",
+            "",
+            "Settings:",
+        ]
+        lines += model.settings.diagnosticsSummary.map { "  \($0)" }
+        lines.append("")
+        lines.append("Recent errors:")
+        let formatter = ISO8601DateFormatter()
+        lines += DiagnosticsLog.shared.recentEntries.map { "  \(formatter.string(from: $0.0)) \($0.1)" }
+        lines.append("")
+        lines.append("MetricKit:")
+        lines += DiagnosticsLog.shared.metrics.map { "  \($0)" }
+        return scrub(lines.joined(separator: "\n"), model: model)
+    }
+
+    /// Belt and braces: remove any secret that slipped into a message.
+    @MainActor
+    static func scrub(_ text: String, model: AppModel) -> String {
+        var secrets = [model.auth.token, model.auth.serverStore.storedPassword(), model.auth.serverStore.config.username,
+                       model.auth.serverStore.config.url, model.auth.serverStore.config.localURL,
+                       model.auth.serverStore.config.primaryURL?.host(), model.auth.serverStore.config.localBaseURL?.host()]
+        secrets += model.auth.serverStore.customHeaders.values.map(Optional.some)
+        if case .signedIn(let user) = model.auth.state { secrets.append(user.username) }
+        var result = DiagnosticsLog.redact(text)
+        for secret in secrets.compactMap({ $0 }) where secret.count >= 3 {
+            result = result.replacingOccurrences(of: secret, with: "<redacted>")
+        }
+        return result
+    }
+
+    @MainActor
+    static func write(model: AppModel) -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("SpokenShelf-Diagnostics.txt")
+        try? text(model: model).write(to: url, atomically: true, encoding: .utf8)
+        return url
     }
 }

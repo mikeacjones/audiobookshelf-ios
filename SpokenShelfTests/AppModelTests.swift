@@ -1,0 +1,208 @@
+import XCTest
+@testable import SpokenShelf
+
+/// The app's rules, run against the in-process demo server: no network.
+@MainActor
+final class AppModelTests: XCTestCase {
+    private var model: AppModel!
+
+    override func setUp() async throws {
+        model = AppModel(isDemo: true)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+        XCTAssertFalse(model.cache.books.isEmpty, "demo library synced")
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        model.queue.removeAll()
+        model = nil
+    }
+
+    private func seriesWithThreeBooks() throws -> SeriesEntry {
+        try XCTUnwrap(model.cache.series.first { $0.books.count >= 3 })
+    }
+
+    func test_upNextTakesPriorityOverSeriesContinuation() throws {
+        let series = try seriesWithThreeBooks()
+        let first = try XCTUnwrap(model.cache.book(id: series.books[0].bookID))
+        let other = try XCTUnwrap(model.cache.books.first { !series.books.map(\.bookID).contains($0.id) })
+        model.settings.continueToNextInSeries = true
+        XCTAssertEqual(model.nextBook(after: first)?.id, series.books[1].bookID, "series continuation")
+        model.queue.append(other.id)
+        XCTAssertEqual(model.nextBook(after: first)?.id, other.id, "Up Next first")
+        model.queue.removeAll()
+        model.settings.continueToNextInSeries = false
+        XCTAssertNil(model.nextBook(after: first), "continuation off and nothing queued")
+    }
+
+    func test_nextInSeriesSkipsFinishedBooksAndUsesSequenceOrder() throws {
+        let series = try seriesWithThreeBooks()
+        let first = try XCTUnwrap(model.cache.book(id: series.books[0].bookID))
+        let second = try XCTUnwrap(model.cache.book(id: series.books[1].bookID))
+        model.markFinished(second, true)
+        XCTAssertEqual(model.nextInSeries(after: first)?.id, series.books[2].bookID)
+        model.markFinished(second, false)
+    }
+
+    func test_homeSectionsFromTheDemoLibrary() throws {
+        let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertNotNil(sections.now)
+        XCTAssertTrue(sections.nowInProgress, "the demo has books in progress")
+        XCTAssertFalse(sections.continueListening.contains { $0.id == sections.now?.id })
+        XCTAssertFalse(sections.continueSeries.isEmpty, "a series with a finished book suggests its next")
+        XCTAssertTrue(sections.downloaded.isEmpty)
+        let shown = [sections.now!.id] + sections.continueListening.map(\.id) + sections.continueSeries.map(\.id)
+        XCTAssertTrue(Set(sections.recentlyAdded.map(\.id)).isDisjoint(with: shown), "no book twice")
+    }
+
+    func test_removeFromContinueHidesTheBookAtOnce() throws {
+        let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let target = try XCTUnwrap(sections.continueListening.first ?? sections.now)
+        model.removeFromContinue(target)
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertFalse(after.continueListening.contains { $0.id == target.id })
+        XCTAssertNotEqual(after.now?.id, target.id)
+    }
+
+    func test_markFinishedOfflineIsQueued() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        model.cache.noteConnectivity(online: false)
+        model.markFinished(book, true)
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, true, "the UI updates immediately")
+        XCTAssertEqual(model.pending.all().last?.op.itemID, book.id, "queued for the server")
+    }
+
+    func test_lowStorageBlocksAutomaticDownloadWithAReason() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let huge = LibraryItem(id: book.id, libraryId: book.libraryId, mediaType: "book", addedAt: book.addedAt, updatedAt: book.updatedAt,
+                               media: book.media, numFiles: book.numFiles, size: Int64.max / 4)
+        model.download(huge, automatic: true)
+        XCTAssertTrue(model.lowStorageBlocked.contains(book.id))
+        XCTAssertNil(model.downloads.record(for: book.id))
+    }
+
+    func test_startingABookDownloadsItAutomaticallyAndSwitchesToTheFiles() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        model.settings.autoDownload = true
+        await model.player.load(item: book)
+        XCTAssertTrue(model.player.isStreaming)
+        let deadline = Date().addingTimeInterval(20)
+        while !model.downloads.isComplete(book.id), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.downloads.isComplete(book.id), "downloaded with no user action")
+        let position = model.player.currentTime
+        model.downloadsChanged()
+        XCTAssertFalse(model.player.isStreaming)
+        XCTAssertEqual(model.player.currentTime, position, accuracy: 1)
+        XCTAssertEqual(model.history.entries(for: book.id).count, 0, "the switch is not a jump")
+        model.downloadManager.remove(id: book.id)
+    }
+
+    func test_autoDownloadOffDoesNothing() async throws {
+        let book = try XCTUnwrap(model.cache.books.last { model.cache.progress(for: $0.id) == nil })
+        model.settings.autoDownload = false
+        await model.player.load(item: book)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(model.downloads.record(for: book.id))
+    }
+
+    func test_appGroupDoesNotMoveKeychainOrDownloads() {
+        XCTAssertEqual(Keychain().service, "tv.cruzjones.spokenshelf")
+        XCTAssertTrue(DownloadStore.defaultDirectory().path.contains("/Documents/Downloads"))
+        XCTAssertFalse(DownloadStore.defaultDirectory().path.contains(WidgetSnapshot.appGroup))
+    }
+}
+
+@MainActor
+final class PlayerRestoreAndHistoryTests: XCTestCase {
+    private var tempDir: URL!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        OfflineURLProtocol.reset()
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func book(_ id: String = "book-1", duration: Double = 3600) -> SpokenShelf.LibraryItem {
+        let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
+                                   "media": ["id": "m", "duration": duration, "metadata": ["title": "T", "authorName": "A"]]]
+        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func engine() -> PlayerEngine {
+        let client = offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t")
+        let engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { "t" }, deviceID: "d")
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+        engine.downloadStore = DownloadStore(directory: tempDir.appendingPathComponent("downloads"))
+        return engine
+    }
+
+    func test_restoreADownloadedBookIsReadyWithNoNetwork() throws {
+        let engine = engine()
+        let item = book()
+        let store = try XCTUnwrap(engine.downloadStore)
+        let record = DownloadRecord(id: item.id, title: "T", author: "A", duration: 3600, fileName: "b.m4a", remoteURL: "x",
+                                    totalBytes: 1, downloadedBytes: 1, status: .completed, lastError: nil, startedAt: .now, completedAt: .now)
+        try Data([0]).write(to: store.localURL(for: record))
+        store.upsert(record)
+        engine.progressStore.save(itemId: item.id, duration: 3600, currentTime: 1234, isFinished: false, pendingSync: true)
+
+        engine.restore(item: item, chapters: [])
+        XCTAssertEqual(engine.loadedItem?.id, item.id)
+        XCTAssertEqual(engine.state, .paused)
+        XCTAssertEqual(engine.currentTime, 1234)
+        XCTAssertFalse(engine.isStreaming)
+        XCTAssertTrue(OfflineURLProtocol.receivedRequests.isEmpty)
+        engine.teardown()
+    }
+
+    func test_restoreAStreamedBookDefersTheSessionToFirstPlay() {
+        let engine = engine()
+        engine.progressStore.save(itemId: "book-1", duration: 3600, currentTime: 900, isFinished: false, pendingSync: false)
+        let chapters = [BookChapter(id: 0, start: 0, end: 1800, title: "One")]
+        engine.restore(item: book(), chapters: chapters)
+        XCTAssertEqual(engine.state, .paused, "the mini player and lock screen have a book")
+        XCTAssertEqual(engine.currentTime, 900)
+        XCTAssertEqual(engine.chapters, chapters)
+        XCTAssertTrue(engine.isStreaming)
+        XCTAssertTrue(OfflineURLProtocol.receivedRequests.isEmpty, "no network until play")
+        engine.teardown()
+    }
+
+    func test_seeksRecordHistoryByCauseAndUndoRestoresTheExactPosition() throws {
+        let engine = engine()
+        let history = PositionHistory(database: try LibraryDatabase.temporary())
+        engine.history = history
+        engine.restore(item: book(), chapters: [])
+        engine.seek(to: 100, cause: .reload)
+        engine.skipForward(seconds: 30)
+        XCTAssertTrue(history.entries(for: "book-1").isEmpty, "a short skip isn't a jump")
+        engine.seek(to: 2000.25, cause: .lockScreen)
+        let jump = try XCTUnwrap(history.undoOffer)
+        XCTAssertEqual(jump.cause, .lockScreen)
+        engine.undo(jump)
+        XCTAssertEqual(engine.currentTime, 130)
+        XCTAssertEqual(history.entries(for: "book-1").first?.cause, .undo, "undo is itself recorded")
+        engine.teardown()
+    }
+
+    func test_smartRewindIsNotAJumpAndRespectsTheSetting() throws {
+        let engine = engine()
+        let history = PositionHistory(database: try LibraryDatabase.temporary())
+        engine.history = history
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        engine.pauseMarker = PauseMarker(defaults: defaults)
+        engine.restore(item: book(), chapters: [BookChapter(id: 0, start: 0, end: 3600, title: "One")])
+        engine.seek(to: 600, cause: .reload)
+        engine.pauseMarker.set(itemID: "book-1", at: Date().addingTimeInterval(-7200))
+        engine.smartRewindEnabled = false
+        engine.play(applyingSmartRewind: true)
+        XCTAssertEqual(engine.currentTime, 600, "setting off: no rewind")
+        engine.teardown()
+    }
+}

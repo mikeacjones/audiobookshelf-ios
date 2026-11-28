@@ -1,0 +1,370 @@
+import XCTest
+@testable import SpokenShelf
+
+/// A fake server for sync: a book library whose items, progress and
+/// filter data the test edits between syncs.
+final class FakeLibraryServer: @unchecked Sendable {
+    struct Book {
+        var id: String
+        var title: String
+        var author = "Author"
+        var series: String? = nil
+        var updatedAt: Int64
+        var addedAt: Int64 = 1
+    }
+
+    private let lock = NSLock()
+    private var _books: [Book] = []
+    private var _progress: [[String: Any]] = []
+    private var _failAfterPages: Int?
+    private(set) var pageRequests = 0
+
+    var books: [Book] {
+        get { lock.withLock { _books } }
+        set { lock.withLock { _books = newValue } }
+    }
+    var progress: [[String: Any]] {
+        get { lock.withLock { _progress } }
+        set { lock.withLock { _progress = newValue } }
+    }
+    /// Drops the connection after this many item pages.
+    var failAfterPages: Int? {
+        get { lock.withLock { _failAfterPages } }
+        set { lock.withLock { _failAfterPages = newValue } }
+    }
+
+    func install() {
+        OfflineURLProtocol.handler = { [self] request in self.respond(request) }
+    }
+
+    private func respond(_ request: URLRequest) -> (Int, Data) {
+        let url = request.url!
+        let path = url.path
+        let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+        func json(_ object: Any) -> (Int, Data) { (200, try! JSONSerialization.data(withJSONObject: object)) }
+        switch path {
+        case "/api/libraries":
+            return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
+                                       ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]]])
+        case "/api/libraries/lib/items":
+            let shouldFail: Bool = lock.withLock {
+                pageRequests += 1
+                if let limit = _failAfterPages, pageRequests > limit { return true }
+                return false
+            }
+            if shouldFail { return (-1, Data()) }
+            let limit = Int(query["limit"] ?? "50")!, page = Int(query["page"] ?? "0")!
+            let sorted = books.sorted { $0.updatedAt > $1.updatedAt }
+            let slice = Array(sorted.dropFirst(page * limit).prefix(limit))
+            return json(["results": slice.map(Self.itemJSON), "total": sorted.count, "limit": limit, "page": page])
+        case "/api/libraries/lib/filterdata":
+            let series = Set(books.compactMap { $0.series?.components(separatedBy: " #").first })
+            return json(["authors": [["id": "a1", "name": "Author"]],
+                         "series": series.sorted().map { ["id": "s-\($0)", "name": $0] },
+                         "narrators": [], "bookCount": books.count])
+        case "/api/libraries/lib/collections":
+            return json(["results": [], "total": 0])
+        case "/api/me/progress":
+            return json(["mediaProgress": progress])
+        default:
+            return (404, Data("Not found".utf8))
+        }
+    }
+
+    static func itemJSON(_ b: Book) -> [String: Any] {
+        [
+            "id": b.id, "libraryId": "lib", "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
+            "media": ["id": "m-\(b.id)", "duration": 3600,
+                      "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "",
+                                   "titleIgnorePrefix": SortKey.ignoringArticle(b.title)]],
+        ]
+    }
+}
+
+@MainActor
+final class LibrarySyncTests: XCTestCase {
+    private var database: LibraryDatabase!
+    private var server: FakeLibraryServer!
+
+    override func setUp() async throws {
+        database = try LibraryDatabase.temporary()
+        server = FakeLibraryServer()
+        server.install()
+    }
+
+    override func tearDown() async throws {
+        OfflineURLProtocol.reset()
+    }
+
+    private var service: LibraryService {
+        LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
+    }
+
+    private func sync(now: Date = Date(), pageSize: Int = 3) async throws -> LibrarySync.Report {
+        try await LibrarySync(database: database, pageSize: pageSize, now: { now }).sync(service: service)
+    }
+
+    func test_firstSyncPagesThroughEverythingAndHidesPodcastLibraries() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+        let report = try await sync()
+        XCTAssertEqual(report.booksUpserted, 8)
+        XCTAssertEqual(try database.books(libraryID: "lib").count, 8)
+        XCTAssertEqual(server.pageRequests, 3, "8 books in pages of 3")
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        XCTAssertEqual(cache.libraries.map(\.id), ["lib"], "podcast libraries are hidden")
+        XCTAssertEqual(cache.books.count, 8)
+    }
+
+    func test_cursorAdvancesSoLaterSyncsFetchOnlyChanges() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+        _ = try await sync()
+        XCTAssertEqual(try database.syncState(libraryID: "lib")?.cursor, 8)
+
+        server.books[2].title = "Renamed"
+        server.books[2].updatedAt = 20
+        server.books.append(.init(id: "b9", title: "New", updatedAt: 21))
+        let before = server.pageRequests
+        let report = try await sync()
+        XCTAssertEqual(report.booksUpserted, 2)
+        XCTAssertEqual(server.pageRequests - before, 1, "stops at the first page reaching the cursor")
+        XCTAssertEqual(try database.book(id: "b3")?.title, "Renamed")
+        XCTAssertNotNil(try database.book(id: "b9"))
+        XCTAssertEqual(try database.syncState(libraryID: "lib")?.cursor, 21)
+    }
+
+    func test_deletionsAreReconciledOnceADay() async throws {
+        let start = Date()
+        server.books = (1...5).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+        _ = try await sync(now: start)
+        server.books.removeAll { $0.id == "b2" }
+
+        _ = try await sync(now: start.addingTimeInterval(3600))
+        XCTAssertNotNil(try database.book(id: "b2"), "no full pass within a day")
+
+        let report = try await sync(now: start.addingTimeInterval(25 * 3600))
+        XCTAssertEqual(report.booksDeleted, 1)
+        XCTAssertNil(try database.book(id: "b2"))
+    }
+
+    func test_interruptedFirstSyncLeavesAConsistentCacheAndFinishesNextTime() async throws {
+        server.books = (1...9).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+        server.failAfterPages = 1
+        do {
+            _ = try await sync()
+            XCTFail("expected the dropped connection to fail the sync")
+        } catch {}
+        XCTAssertEqual(try database.books(libraryID: "lib").count, 3, "the first page is kept")
+        XCTAssertNotEqual(try database.syncState(libraryID: "lib")?.isComplete, true)
+
+        server.failAfterPages = nil
+        _ = try await sync()
+        XCTAssertEqual(try database.books(libraryID: "lib").count, 9)
+        XCTAssertEqual(try database.syncState(libraryID: "lib")?.isComplete, true)
+    }
+
+    func test_seriesAreBuiltFromBooksInSequenceOrderIncludingDecimals() async throws {
+        server.books = [
+            .init(id: "c", title: "Three", series: "Saga #3", updatedAt: 3),
+            .init(id: "a", title: "One", series: "Saga #1", updatedAt: 1),
+            .init(id: "b", title: "One and a half", series: "Saga #1.5", updatedAt: 2),
+            .init(id: "d", title: "Ten", series: "Saga #10", updatedAt: 4),
+        ]
+        _ = try await sync()
+        let series = try database.series(libraryID: "lib")
+        XCTAssertEqual(series.count, 1)
+        XCTAssertEqual(series[0].books.map(\.bookID), ["a", "b", "c", "d"])
+    }
+
+    func test_progressIsReplacedOnSync() async throws {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        server.progress = [["id": "p1", "libraryItemId": "b1", "duration": 3600, "progress": 0.5, "currentTime": 1800,
+                            "isFinished": false, "lastUpdate": 1000]]
+        _ = try await sync()
+        XCTAssertEqual(try database.progress()["b1"]?.currentTime, 1800)
+        server.progress = []
+        _ = try await sync()
+        XCTAssertNil(try database.progress()["b1"])
+    }
+
+    func test_newerLocalProgressIsNotOverwrittenBySync() async throws {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        server.progress = [["id": "p1", "libraryItemId": "b1", "duration": 3600, "progress": 0.1, "currentTime": 360,
+                            "isFinished": false, "lastUpdate": 1000]]
+        let local = PlaybackProgressStore(directory: tempDir())
+        local.save(itemId: "b1", duration: 3600, currentTime: 2000, isFinished: false, pendingSync: false, updatedAt: 5000)
+        let cache = LibraryCache(database: database, localProgress: local)
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.progress(for: "b1")?.currentTime, 2000, "later wall-clock update wins")
+
+        server.progress = [["id": "p1", "libraryItemId": "b1", "duration": 3600, "progress": 0.9, "currentTime": 3240,
+                            "isFinished": false, "lastUpdate": 9000]]
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.progress(for: "b1")?.currentTime, 3240, "a newer server update wins")
+    }
+
+    func test_pendingLocalProgressAlwaysWins() {
+        let server = ["b1": MediaProgress(id: "p", libraryItemId: "b1", episodeId: nil, duration: 100, progress: 0.9, currentTime: 90,
+                                          isFinished: false, hideFromContinueListening: nil, lastUpdate: 9999, startedAt: nil, finishedAt: nil)]
+        let local = PlaybackProgressRecord(itemId: "b1", duration: 100, currentTime: 10, progress: 0.1, isFinished: false, updatedAt: 1, pendingSync: true)
+        XCTAssertEqual(ProgressMerge.merged(server: server, local: ["b1": local])["b1"]?.currentTime, 10)
+        XCTAssertFalse(ProgressMerge.serverWins(server: server["b1"]!, local: local))
+    }
+
+    func test_offlineSyncMarksTheCacheOfflineAndKeepsContent() async throws {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.books.count, 1)
+        OfflineURLProtocol.handler = nil
+        await cache.refresh(service: service)
+        XCTAssertTrue(cache.isOffline)
+        XCTAssertEqual(cache.books.count, 1)
+    }
+
+    func test_cacheReadsEverythingBackWithoutTheNetwork() async throws {
+        server.books = [.init(id: "b1", title: "The Hobbit", series: "Middle #1", updatedAt: 1)]
+        _ = try await sync()
+        OfflineURLProtocol.handler = nil
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        XCTAssertEqual(cache.book(id: "b1")?.title, "The Hobbit")
+        XCTAssertEqual(cache.book(id: "b1")?.media.metadata.titleIgnorePrefix, "Hobbit, The")
+        XCTAssertEqual(cache.series.first?.name, "Middle")
+        XCTAssertEqual(cache.authors.first?.name, "Author")
+    }
+
+    func test_fiveThousandBooksSyncOffTheMainActorQuickly() async throws {
+        server.books = (1...5000).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+        let start = Date()
+        _ = try await LibrarySync(database: database, pageSize: 500).sync(service: service)
+        XCTAssertEqual(try database.books(libraryID: "lib").count, 5000)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
+    }
+
+    private func tempDir() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+}
+
+final class SeriesNameParserTests: XCTestCase {
+    func test_parsesNamesAndSequences() {
+        let parsed = SeriesNameParser.parse("Saga #1, Other, Series #2.5")
+        XCTAssertEqual(parsed.map(\.name), ["Saga", "Other", "Series"])
+        XCTAssertEqual(parsed.map(\.sequence), ["1", nil, "2.5"])
+        XCTAssertTrue(SeriesNameParser.parse("  ").isEmpty)
+    }
+
+    func test_ordersDecimalSequencesNumerically() {
+        let sorted = ["10", "1.5", "2", nil, "1"].sorted { SeriesNameParser.precedes($0, $1) }
+        XCTAssertEqual(sorted, ["1", "1.5", "2", "10", nil])
+    }
+}
+
+final class SearchIndexTests: XCTestCase {
+    private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil) -> SpokenShelf.LibraryItem {
+        let json: [String: Any] = [
+            "id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
+            "media": ["id": "m\(id)", "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? ""]],
+        ]
+        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    func test_diacriticsApostrophesAndArticles() {
+        let index = SearchIndex(books: [
+            book("1", "Les Misérables", author: "Victor Hugo"),
+            book("2", "Jo's Boys", author: "Louisa May Alcott"),
+            book("3", "The Hound of the Baskervilles", author: "Arthur Conan Doyle", series: "Sherlock Holmes #5"),
+            book("4", "Émile", author: "Jean-Jacques Rousseau"),
+        ])
+        XCTAssertEqual(index.search("miserables").bookIDs, ["1"])
+        XCTAssertEqual(index.search("MISÉR").bookIDs, ["1"])
+        XCTAssertEqual(index.search("jos").bookIDs, ["2"])
+        XCTAssertEqual(index.search("jo's boys").bookIDs, ["2"])
+        XCTAssertEqual(index.search("hound").bookIDs, ["3"])
+        XCTAssertEqual(index.search("the hound").bookIDs, ["3"])
+        XCTAssertEqual(index.search("emile").bookIDs, ["4"])
+        XCTAssertEqual(index.search("holmes").seriesNames, ["Sherlock Holmes"])
+        XCTAssertEqual(index.search("doyle").authorNames, ["Arthur Conan Doyle"])
+    }
+
+    func test_ranksTitleMatchesBeforeAuthorAndNarrator() {
+        let index = SearchIndex(books: [
+            book("n", "Quiet", narrator: "Ann Hound"),
+            book("a", "Other", author: "Hound Writer"),
+            book("t", "Hound Days"),
+        ])
+        XCTAssertEqual(index.search("hound").bookIDs, ["t", "a", "n"])
+        XCTAssertEqual(index.search("ann").narratorNames, ["Ann Hound"])
+    }
+
+    func test_twoThousandBooksSearchWellUnderBudget() {
+        let books = (0..<2000).map { book("\($0)", "Book number \($0) of the long saga", author: "Author \($0 % 50)") }
+        let index = SearchIndex(books: books)
+        let start = Date()
+        for query in ["b", "bo", "boo", "book", "book 1", "saga", "author 7"] { _ = index.search(query) }
+        XCTAssertLessThan(Date().timeIntervalSince(start) / 7, 0.05, "each keystroke under 50 ms")
+    }
+}
+
+@MainActor
+final class LibraryQueryTests: XCTestCase {
+    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100) -> SpokenShelf.LibraryItem {
+        let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": added,
+                                   "media": ["id": "m\(id)", "duration": duration, "metadata": ["title": title, "authorName": "A"]]]
+        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+
+    private func progress(_ id: String, time: Double, finished: Bool = false, updated: Int64 = 1) -> MediaProgress {
+        MediaProgress(id: id, libraryItemId: id, episodeId: nil, duration: 100, progress: time / 100, currentTime: time,
+                      isFinished: finished, hideFromContinueListening: nil, lastUpdate: updated, startedAt: nil, finishedAt: nil)
+    }
+
+    func test_filtersMatchProgressAndDownloads() {
+        let books = [book("1", "A"), book("2", "B"), book("3", "C"), book("4", "D")]
+        let p = ["1": progress("1", time: 10), "2": progress("2", time: 100, finished: true)]
+        func ids(_ f: LibraryOptions.Filter) -> [String] {
+            LibraryQuery.books(books, sort: .title, filter: f, progress: p, isDownloaded: { $0 == "4" }).map(\.id)
+        }
+        XCTAssertEqual(ids(.inProgress), ["1"])
+        XCTAssertEqual(ids(.finished), ["2"])
+        XCTAssertEqual(ids(.notStarted), ["3", "4"])
+        XCTAssertEqual(ids(.downloaded), ["4"])
+        XCTAssertEqual(ids(.all).count, 4)
+    }
+
+    func test_sortsIgnoreLeadingArticles() {
+        let books = [book("1", "The Zebra"), book("2", "Apple"), book("3", "A Mango")]
+        XCTAssertEqual(LibraryQuery.sorted(books, by: .title, progress: [:]).map(\.id), ["2", "3", "1"])
+    }
+
+    func test_otherSorts() {
+        let books = [book("1", "A", added: 1, duration: 50), book("2", "B", added: 3, duration: 500), book("3", "C", added: 2, duration: 5)]
+        XCTAssertEqual(LibraryQuery.sorted(books, by: .recentlyAdded, progress: [:]).map(\.id), ["2", "3", "1"])
+        XCTAssertEqual(LibraryQuery.sorted(books, by: .duration, progress: [:]).map(\.id), ["2", "1", "3"])
+        let p = ["3": progress("3", time: 1, updated: 50), "1": progress("1", time: 1, updated: 10)]
+        XCTAssertEqual(LibraryQuery.sorted(books, by: .recentlyListened, progress: p).map(\.id), ["3", "1", "2"])
+    }
+
+    func test_twoThousandBooksSortAndFilterUnderBudget() {
+        let books = (0..<2000).map { book("\($0)", "Title \(2000 - $0)", added: Int64($0)) }
+        let start = Date()
+        _ = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false })
+        XCTAssertLessThan(Date().timeIntervalSince(start), 0.1)
+    }
+
+    func test_seriesNextBookIsTheStartedOneElseTheFirstUnfinished() {
+        let series = SeriesEntry(id: "s", libraryId: "l", name: "S", nameIgnorePrefix: nil, addedAt: nil,
+                                 books: [.init(bookID: "1", sequence: "1"), .init(bookID: "2", sequence: "2"), .init(bookID: "3", sequence: "3")])
+        XCTAssertEqual(SeriesProgress.nextBookID(in: series, progress: ["1": progress("1", time: 100, finished: true)]), "2")
+        XCTAssertEqual(SeriesProgress.nextBookID(in: series, progress: ["3": progress("3", time: 5)]), "3")
+    }
+
+    func test_optionsPersistPerLibrary() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var options = LibraryOptions()
+        options.sort = .duration
+        options.grid = false
+        options.save(libraryID: "x", defaults: defaults)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults), options)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "y", defaults: defaults), LibraryOptions())
+    }
+}

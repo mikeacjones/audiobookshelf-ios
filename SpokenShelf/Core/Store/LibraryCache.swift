@@ -1,0 +1,263 @@
+import Foundation
+import Observation
+import os
+
+/// What every screen reads: the library as last synced, held in memory on
+/// the main actor and loaded from `LibraryDatabase` in one read at launch,
+/// so Home and Library draw on the first frame with no network call.
+/// `LibrarySync` refreshes the database and `refresh()` reloads it here.
+@Observable
+@MainActor
+final class LibraryCache {
+    enum SyncStatus: Equatable {
+        case idle
+        /// The first full load of a library, with the share done.
+        case initialLoad(Double)
+        case syncing
+    }
+
+    // MARK: State
+
+    /// Book libraries only; podcast libraries are hidden.
+    private(set) var libraries: [Library] = []
+    private(set) var selectedLibraryID: String?
+    private(set) var books: [LibraryItem] = []
+    private(set) var booksByID: [String: LibraryItem] = [:]
+    private(set) var series: [SeriesEntry] = []
+    private(set) var authors: [AuthorEntry] = []
+    private(set) var collections: [CollectionEntry] = []
+    private(set) var narrators: [NarratorEntry] = []
+    /// Server progress merged with local, unsynced progress.
+    private(set) var progress: [String: MediaProgress] = [:]
+    private(set) var syncStatus: SyncStatus = .idle
+    /// True when the last sync failed because the server couldn't be
+    /// reached. Offline is a state, not an error: nothing is shown but a
+    /// quiet line on Home.
+    private(set) var isOffline = false
+    private(set) var lastSyncError: String?
+    private(set) var lastSyncAt: Date?
+    /// False until any library has been fully loaded once.
+    private(set) var hasLoadedOnce = false
+
+    @ObservationIgnored private(set) var searchIndex = SearchIndex(books: [])
+    @ObservationIgnored let database: LibraryDatabase
+    @ObservationIgnored private let sync: LibrarySync
+    @ObservationIgnored let localProgress: PlaybackProgressStore
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var syncTask: Task<Void, Never>?
+    @ObservationIgnored private static let selectedLibraryKey = "library.selectedID"
+    @ObservationIgnored private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "cache")
+
+    init(database: LibraryDatabase, localProgress: PlaybackProgressStore, defaults: UserDefaults = .standard) {
+        self.database = database
+        self.sync = LibrarySync(database: database)
+        self.localProgress = localProgress
+        self.defaults = defaults
+        self.selectedLibraryID = defaults.string(forKey: Self.selectedLibraryKey)
+        reload()
+    }
+
+    var selectedLibrary: Library? {
+        libraries.first { $0.id == selectedLibraryID } ?? libraries.first
+    }
+
+    func book(id: String) -> LibraryItem? { booksByID[id] }
+
+    func progress(for id: String) -> MediaProgress? { progress[id] }
+
+    // MARK: Loading
+
+    /// Reloads everything from the database. Synchronous: it is one read
+    /// of a few thousand rows.
+    func reload() {
+        let signpost = PerfSignpost.begin("Library cache open")
+        defer { PerfSignpost.end("Library cache open", signpost) }
+        do {
+            let all = try database.snapshot(libraryID: nil)
+            libraries = all.libraries.filter { !$0.isPodcast }
+            if selectedLibraryID == nil || !libraries.contains(where: { $0.id == selectedLibraryID }) {
+                selectedLibraryID = libraries.first?.id
+            }
+            let snap = selectedLibraryID == all.libraries.first(where: { !$0.isPodcast })?.id
+                ? all
+                : try database.snapshot(libraryID: selectedLibraryID)
+            apply(snap)
+            hasLoadedOnce = all.syncStates.values.contains(where: \.isComplete)
+        } catch {
+            Self.log.error("cache reload failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    private func apply(_ snap: LibrarySnapshot) {
+        books = snap.books
+        booksByID = Dictionary(snap.books.map { ($0.id, $0) }, uniquingKeysWith: { _, b in b })
+        let known = Set(booksByID.keys)
+        series = snap.series.compactMap { entry in
+            var entry = entry
+            entry.books = entry.books.filter { known.contains($0.bookID) }
+            return entry.books.isEmpty ? nil : entry
+        }
+        authors = snap.authors
+        collections = snap.collections.map {
+            CollectionEntry(id: $0.id, libraryId: $0.libraryId, name: $0.name, description: $0.description,
+                            bookIDs: $0.bookIDs.filter { known.contains($0) })
+        }
+        narrators = Self.narrators(from: snap.books)
+        progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
+        searchIndex = SearchIndex(books: snap.books)
+    }
+
+    static func narrators(from books: [LibraryItem]) -> [NarratorEntry] {
+        var map: [String: (name: String, ids: [String])] = [:]
+        for book in books {
+            for name in (book.narratorName ?? "").components(separatedBy: ", ") where !name.isEmpty {
+                map[name.lowercased(), default: (name, [])].ids.append(book.id)
+            }
+        }
+        return map.values
+            .map { NarratorEntry(name: $0.name, bookIDs: $0.ids) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func selectLibrary(_ id: String) {
+        guard id != selectedLibraryID, libraries.contains(where: { $0.id == id }) else { return }
+        selectedLibraryID = id
+        defaults.set(id, forKey: Self.selectedLibraryKey)
+        if let snap = try? database.snapshot(libraryID: id) { apply(snap) }
+    }
+
+    /// Re-reads local progress after the player saved a position, so
+    /// every screen shows it without waiting for a sync.
+    func refreshLocalProgress() {
+        let merged = ProgressMerge.merged(server: (try? database.progress()) ?? [:], local: localProgress.records)
+        if merged != progress { progress = merged }
+    }
+
+    // MARK: Sync
+
+    /// Syncs with the server unless a sync is already running. Errors that
+    /// mean "can't reach the server" set `isOffline`; nothing is thrown.
+    func refresh(service: LibraryService) async {
+        if let syncTask { return await syncTask.value }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
+            do {
+                let report = try await self.sync.sync(service: service) { fraction in
+                    Task { @MainActor in
+                        guard case .initialLoad = self.syncStatus else { return }
+                        self.syncStatus = .initialLoad(fraction)
+                    }
+                }
+                Self.log.info("sync: \(report.booksUpserted) upserted, \(report.booksDeleted) deleted")
+                self.isOffline = false
+                self.lastSyncError = nil
+                self.lastSyncAt = Date()
+                self.reload()
+            } catch is CancellationError {
+            } catch {
+                self.isOffline = Self.isConnectivityError(error)
+                self.lastSyncError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                DiagnosticsLog.shared.record("Library sync failed: \(self.lastSyncError ?? "")")
+            }
+            self.syncStatus = .idle
+        }
+        syncTask = task
+        await task.value
+        syncTask = nil
+    }
+
+    /// Marks the app offline without a sync attempt (e.g. a request
+    /// elsewhere failed to connect).
+    func noteConnectivity(online: Bool) {
+        if isOffline == online { isOffline = !online }
+    }
+
+    nonisolated static func isConnectivityError(_ error: Error) -> Bool {
+        if case APIError.transport(let underlying) = error {
+            let code = (underlying as NSError).code
+            return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,
+                    NSURLErrorCannotConnectToHost, NSURLErrorNetworkConnectionLost, NSURLErrorDNSLookupFailed,
+                    NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed, NSURLErrorSecureConnectionFailed]
+                .contains(code)
+        }
+        if let urlError = error as? URLError { return urlError.code != .cancelled }
+        return false
+    }
+
+    // MARK: Local edits
+
+    /// Applies an edit to the progress the screens show right away. The
+    /// caller sends it to the server (or queues it).
+    func applyProgressEdit(itemID: String, _ edit: (inout MediaProgress) -> Void) {
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        var entry = progress[itemID] ?? MediaProgress(
+            id: itemID, libraryItemId: itemID, episodeId: nil,
+            duration: booksByID[itemID]?.duration ?? 0, progress: 0, currentTime: 0,
+            isFinished: false, hideFromContinueListening: nil, lastUpdate: now, startedAt: now, finishedAt: nil
+        )
+        edit(&entry)
+        progress[itemID] = entry
+        try? database.upsertProgress([entry])
+    }
+
+    func upsert(items: [LibraryItem]) {
+        try? database.upsertBooks(items)
+        for item in items where item.libraryId == selectedLibraryID {
+            if booksByID[item.id] == nil { books.append(item) } else if let i = books.firstIndex(where: { $0.id == item.id }) { books[i] = item }
+            booksByID[item.id] = item
+        }
+    }
+
+    func details(for itemID: String) -> ItemDetails? {
+        try? database.details(itemID: itemID)
+    }
+
+    func save(details: ItemDetails) {
+        try? database.save(details)
+    }
+
+    func eraseAll() {
+        try? database.eraseAccountData()
+        libraries = []
+        selectedLibraryID = nil
+        apply(LibrarySnapshot())
+        hasLoadedOnce = false
+        isOffline = false
+    }
+}
+
+/// The one rule for which progress wins, used everywhere progress from the
+/// server meets progress recorded on this device: an unsynced local entry
+/// always wins; otherwise the later update wins.
+enum ProgressMerge {
+    static func merged(server: [String: MediaProgress], local: [String: PlaybackProgressRecord]) -> [String: MediaProgress] {
+        var result = server
+        for record in local.values {
+            let serverUpdatedAt = server[record.itemId]?.lastUpdate ?? 0
+            if record.pendingSync || record.updatedAt > serverUpdatedAt {
+                var merged = record.mediaProgress
+                if let s = server[record.itemId] {
+                    // Keep server-only flags the local record doesn't carry.
+                    merged = MediaProgress(
+                        id: s.id, libraryItemId: merged.libraryItemId, episodeId: nil,
+                        duration: merged.duration > 0 ? merged.duration : s.duration,
+                        progress: merged.progress, currentTime: merged.currentTime, isFinished: merged.isFinished,
+                        hideFromContinueListening: s.hideFromContinueListening,
+                        lastUpdate: merged.lastUpdate, startedAt: s.startedAt ?? merged.startedAt,
+                        finishedAt: merged.isFinished ? (s.finishedAt ?? merged.finishedAt) : nil
+                    )
+                }
+                result[record.itemId] = merged
+            }
+        }
+        return result
+    }
+
+    /// True when `server` should replace `local`.
+    static func serverWins(server: MediaProgress, local: PlaybackProgressRecord?) -> Bool {
+        guard let local else { return true }
+        if local.pendingSync { return false }
+        return (server.lastUpdate ?? 0) >= local.updatedAt
+    }
+}

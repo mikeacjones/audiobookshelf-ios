@@ -24,7 +24,7 @@ struct PlaybackSession: Decodable {
     static let directPlay = 0
 }
 
-struct BookChapter: Codable, Identifiable, Hashable {
+struct BookChapter: Codable, Identifiable, Hashable, Sendable {
     let id: Int
     let start: Double
     let end: Double
@@ -33,7 +33,7 @@ struct BookChapter: Codable, Identifiable, Hashable {
     var duration: Double { end - start }
 }
 
-struct AudioTrack: Decodable, Hashable {
+struct AudioTrack: Codable, Hashable, Sendable {
     let index: Int
     let ino: String?
     let duration: Double
@@ -43,9 +43,11 @@ struct AudioTrack: Decodable, Hashable {
     let startOffset: Double?
     let metadata: FileMetadata?
 
-    struct FileMetadata: Decodable, Hashable {
+    struct FileMetadata: Codable, Hashable, Sendable {
         let filename: String?
         let ext: String?
+        /// File size in bytes, used to verify downloads.
+        var size: Int64? = nil
     }
 
     /// File extension to save a download under. AVFoundation picks the

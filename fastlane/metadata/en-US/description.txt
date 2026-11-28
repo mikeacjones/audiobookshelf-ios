@@ -1,0 +1,45 @@
+SpokenShelf is a quiet, fast audiobook player for the library you already host yourself. Open it and your book is there, at the right place, before the network answers. One tap resumes it.
+
+YOUR BOOK, INSTANTLY
+- Opens straight to your books from a library kept on your iPhone. No spinner over books you already have.
+- Resume from Home with one tap. The mini player is always there while a book is loaded.
+
+KEEPS PLAYING OFFLINE
+- A book you start downloads by itself (over Wi-Fi, unless you allow cellular), so it keeps playing when the connection drops.
+- Offline is a normal state, not an error: your downloads are right there.
+- Finished downloads can be removed automatically, and a storage screen shows what is using space.
+
+NEVER LOSE YOUR PLACE
+- Your position is saved on the device first. Listening done offline is synced to your server later as listening sessions, so your progress is never reset.
+- Any jump of more than a minute can be undone with one tap ("Back to 3:12:04"): a scrub, a chapter jump, a lock-screen or headphone press, or a sync from another device.
+- The scrubber covers the current chapter, so small moves stay small.
+
+LOCK SCREEN AND HEADPHONES, YOUR WAY
+- Lock-screen scrubbing is off by default; turn it on if you want it.
+- Choose what the lock-screen and headphone buttons do: skip, chapters, or nothing at all. Or allow play and pause only.
+- Player Lock leaves only play and pause working, on screen and off, until you unlock it.
+
+LISTENING
+- Separate skip back and skip forward intervals.
+- Smart rewind after a pause, so you pick up the thread.
+- Speed from 0.5x to 3.0x and voice boost, remembered per book.
+- Sleep timer with a gentle fade, shake to extend, and an automatic start each night.
+- Bookmarks with notes, synced with your server.
+- Up Next queue, and automatic continue to the next book in a series.
+
+YOUR LIBRARY
+- Browse Books, Series, Authors and Collections, with sort and filter.
+- Search answers instantly from your device, then merges in results from your server.
+
+FITS YOUR SETUP
+- Add a local network address and SpokenShelf uses it whenever it can reach your server there.
+- Custom request headers for reverse proxies, and single sign-on (OpenID).
+- CarPlay, Siri and Shortcuts, a Home Screen widget, and Control Center controls.
+
+TRY IT WITHOUT A SERVER
+A built-in demo library of public-domain audiobooks lets you try every feature before you connect.
+
+QUIET BY DESIGN
+No stats, no streaks, no ads, no tracking, and no account other than the one on your own server. SpokenShelf talks only to the server you choose and collects no data.
+
+SpokenShelf works with Audiobookshelf, the free, open-source audiobook server you run yourself. It does not provide audiobooks or a hosted service: you bring your own server and library. SpokenShelf is an independent app and is not affiliated with the Audiobookshelf project.

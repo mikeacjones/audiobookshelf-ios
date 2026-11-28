@@ -1,132 +1,119 @@
 import SwiftUI
+import AuthenticationServices
 
+/// Sign-in, with the saved server address and user name prefilled. Offers
+/// single sign-on when the server advertises OpenID, and the built-in
+/// demo library.
 struct LoginView: View {
+    let onTryDemo: () -> Void
+
     @Environment(AuthStore.self) private var auth
-    @Environment(ThemeManager.self) private var themeManager
-
-    @State private var url: String = ""
-    @State private var username: String = ""
-    @State private var password: String = ""
-    @State private var showPassword = false
+    @State private var url = ""
+    @State private var username = ""
+    @State private var password = ""
     @State private var isSubmitting = false
+    @State private var offersSSO = false
+    @FocusState private var focus: Field?
 
-    private var theme: Theme { themeManager.current }
+    enum Field { case url, username, password }
 
     private var canSubmit: Bool {
-        !url.trimmingCharacters(in: .whitespaces).isEmpty
-            && !username.trimmingCharacters(in: .whitespaces).isEmpty
-            && !password.isEmpty
-            && !isSubmitting
+        !url.trimmingCharacters(in: .whitespaces).isEmpty && !username.trimmingCharacters(in: .whitespaces).isEmpty
+            && !password.isEmpty && !isSubmitting
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("SPOKENSHELF")
-                        .font(ABSFont.sectionLabel)
-                        .foregroundStyle(theme.accent)
-                    Text("Sign In")
-                        .font(ABSFont.pageTitle)
-                        .foregroundStyle(theme.text)
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("audiobooks.example.com", text: $url)
+                        .keyboardType(.URL)
+                        .textContentType(.URL)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .url)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .username }
+                        .accessibilityLabel("Server address")
+                        .accessibilityIdentifier("login.url")
+                } header: {
+                    Text("Server")
+                } footer: {
+                    Text("Your AudiobookShelf server's address.")
                 }
-                .padding(.top, 48)
-
-                VStack(spacing: 14) {
-                    field(label: "Server URL", text: $url, placeholder: "audiobooks.example.com", keyboard: .URL)
-                    field(label: "Username", text: $username, placeholder: "username", keyboard: .default)
-                    passwordField
+                Section("Account") {
+                    TextField("User name", text: $username)
+                        .textContentType(.username)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .username)
+                        .submitLabel(.next)
+                        .onSubmit { focus = .password }
+                        .accessibilityIdentifier("login.username")
+                    SecureField("Password", text: $password)
+                        .textContentType(.password)
+                        .focused($focus, equals: .password)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+                        .accessibilityIdentifier("login.password")
                 }
-
-                if let err = auth.lastError {
-                    Text(err)
-                        .font(ABSFont.listMeta)
-                        .foregroundStyle(.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                if let error = auth.lastError {
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    }
                 }
-
-                Button(action: submit) {
-                    ZStack {
-                        if isSubmitting {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Sign In")
-                                .font(ABSFont.button)
-                                .foregroundStyle(.white)
+                Section {
+                    Button(action: submit) {
+                        HStack {
+                            Spacer()
+                            if isSubmitting { ProgressView() } else { Text("Sign In").bold() }
+                            Spacer()
                         }
                     }
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(canSubmit ? theme.accent : theme.accent.opacity(0.4))
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                }
-                .disabled(!canSubmit)
-
-                Spacer(minLength: 40)
-            }
-            .padding(.horizontal, ABSSpacing.screenHorizontal)
-        }
-        .background(theme.bg)
-    }
-
-    private func field(label: String, text: Binding<String>, placeholder: String, keyboard: UIKeyboardType) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label.uppercased())
-                .font(ABSFont.sectionLabel)
-                .foregroundStyle(theme.textSecondary)
-            TextField("", text: text, prompt: Text(placeholder).foregroundStyle(theme.textTertiary))
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(keyboard)
-                .font(ABSFont.body)
-                .foregroundStyle(theme.text)
-                .padding(14)
-                .background(theme.card)
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(theme.border, lineWidth: 1)
-                )
-        }
-    }
-
-    private var passwordField: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("PASSWORD")
-                .font(ABSFont.sectionLabel)
-                .foregroundStyle(theme.textSecondary)
-            HStack {
-                Group {
-                    if showPassword {
-                        TextField("", text: $password, prompt: Text("••••••").foregroundStyle(theme.textTertiary))
-                    } else {
-                        SecureField("", text: $password, prompt: Text("••••••").foregroundStyle(theme.textTertiary))
+                    .disabled(!canSubmit)
+                    .accessibilityIdentifier("login.submit")
+                    if offersSSO {
+                        Button("Sign In with SSO") { Task { await signInWithSSO() } }
+                            .frame(maxWidth: .infinity)
                     }
                 }
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(ABSFont.body)
-                .foregroundStyle(theme.text)
-
-                Button { showPassword.toggle() } label: {
-                    Image(systemName: showPassword ? "eye.slash" : "eye")
-                        .foregroundStyle(theme.textSecondary)
+                Section {
+                    Button("Try the Demo Library", action: onTryDemo)
+                        .frame(maxWidth: .infinity)
+                        .accessibilityIdentifier("login.demo")
+                } footer: {
+                    Text("Public-domain audiobooks built into the app. No server needed.")
+                        .frame(maxWidth: .infinity)
                 }
             }
-            .padding(14)
-            .background(theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .stroke(theme.border, lineWidth: 1)
-            )
+            .navigationTitle("SpokenShelf")
+            .onAppear {
+                url = auth.serverStore.config.url
+                username = auth.serverStore.config.username
+                focus = url.isEmpty ? .url : (username.isEmpty ? .username : .password)
+            }
+            .task(id: url) { await checkSSO() }
         }
     }
 
     private func submit() {
+        guard canSubmit else { return }
         isSubmitting = true
         Task {
-            await auth.signIn(url: url, username: username, password: password)
+            await auth.signIn(url: url, username: username.trimmingCharacters(in: .whitespaces), password: password)
             isSubmitting = false
         }
+    }
+
+    private func checkSSO() async {
+        try? await Task.sleep(for: .milliseconds(500))
+        guard !Task.isCancelled else { return }
+        offersSSO = await auth.serverOffersOpenID(url: url)
+    }
+
+    private func signInWithSSO() async {
+        isSubmitting = true
+        defer { isSubmitting = false }
+        await auth.signInWithOpenID(url: url)
     }
 }

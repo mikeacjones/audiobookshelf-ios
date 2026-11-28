@@ -1,7 +1,7 @@
 import Foundation
 
-struct DownloadRecord: Codable, Identifiable, Hashable {
-    enum Status: String, Codable {
+struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
+    enum Status: String, Codable, Sendable {
         case queued, downloading, paused, completed, failed
     }
 
@@ -19,10 +19,18 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
     var completedAt: Date?
     var cachedItem: LibraryItem?
     var chapters: [BookChapter]?
-    /// One entry per audio file for books made of several files. Nil for a
-    /// single-file book, including every record written before multi-file
-    /// downloads existed.
+    /// One entry per audio file. Records written by this version always
+    /// have parts, including single-file books. Nil only in records written
+    /// before multi-file downloads existed.
     var parts: [DownloadPart]?
+    /// Whether the files may come over cellular. Nil in older records,
+    /// which is treated as Wi-Fi only.
+    var allowsCellular: Bool?
+    /// When the downloaded book was last played, for the storage screen.
+    var lastPlayedAt: Date?
+    /// The highest progress shown so far. `progress` never reports less,
+    /// so a retry that restarts a file from zero doesn't move it backwards.
+    var progressHighWater: Double?
 
     init(
         id: String,
@@ -39,7 +47,9 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
         completedAt: Date?,
         cachedItem: LibraryItem? = nil,
         chapters: [BookChapter]? = nil,
-        parts: [DownloadPart]? = nil
+        parts: [DownloadPart]? = nil,
+        allowsCellular: Bool? = nil,
+        lastPlayedAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -56,10 +66,12 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
         self.cachedItem = cachedItem
         self.chapters = chapters
         self.parts = parts
+        self.allowsCellular = allowsCellular
+        self.lastPlayedAt = lastPlayedAt
     }
 
-    /// Every audio file of the book in playback order. A single-file record
-    /// is one part spanning the whole duration.
+    /// Every audio file of the book in playback order. A record without
+    /// parts is one part spanning the whole duration.
     var resolvedParts: [DownloadPart] {
         if let parts, !parts.isEmpty { return parts.sorted { $0.startOffset < $1.startOffset } }
         return [
@@ -70,23 +82,48 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
                 duration: duration,
                 totalBytes: totalBytes,
                 downloadedBytes: downloadedBytes,
-                isComplete: status == .completed
+                state: status == .completed ? .complete : .queued,
+                remoteURL: remoteURL.isEmpty ? nil : remoteURL
             )
         ]
     }
 
-    /// Recomputes the byte totals from the parts. The total stays nil until
-    /// every part has reported its size, so progress is never overstated.
-    mutating func recomputeBytes() {
-        guard let parts, !parts.isEmpty else { return }
-        downloadedBytes = parts.reduce(0) { $0 + $1.downloadedBytes }
-        let totals = parts.compactMap(\.totalBytes)
-        totalBytes = totals.count == parts.count ? totals.reduce(0, +) : nil
+    var isActive: Bool { status == .downloading || status == .queued }
+
+    /// The book's size as the server reported it, when every file's size
+    /// is known.
+    var expectedTotalBytes: Int64? {
+        let parts = resolvedParts
+        let sizes = parts.compactMap { $0.expectedBytes ?? $0.totalBytes }
+        guard sizes.count == parts.count else { return nil }
+        return sizes.reduce(0) { $0 &+ max($1, 0) }
     }
 
+    /// Recomputes the byte totals from the parts and raises the progress
+    /// high-water mark. The total stays nil until every part has a size,
+    /// so progress is never overstated.
+    mutating func recomputeBytes() {
+        guard let parts, !parts.isEmpty else { return }
+        downloadedBytes = parts.reduce(0) { $0 &+ $1.downloadedBytes }
+        let totals = parts.compactMap(\.totalBytes)
+        totalBytes = totals.count == parts.count ? totals.reduce(0, &+) : nil
+        let raw = rawProgress
+        if raw > (progressHighWater ?? 0) { progressHighWater = raw }
+    }
+
+    /// Fraction of the book on disk, 0...1. Exactly 1 once completed, and
+    /// never lower than a value already reported.
     var progress: Double {
+        if status == .completed { return 1 }
+        let value = max(rawProgress, progressHighWater ?? 0)
+        guard value.isFinite else { return 0 }
+        return min(max(value, 0), 1)
+    }
+
+    private var rawProgress: Double {
         if let total = totalBytes, total > 0 {
-            return min(max(Double(downloadedBytes) / Double(total), 0), 1)
+            let value = Double(downloadedBytes) / Double(total)
+            return value.isFinite ? min(max(value, 0), 1) : 0
         }
         if let parts, !parts.isEmpty {
             return Double(parts.filter(\.isComplete).count) / Double(parts.count)
@@ -95,16 +132,129 @@ struct DownloadRecord: Codable, Identifiable, Hashable {
     }
 }
 
-struct DownloadPart: Codable, Hashable {
+struct DownloadPart: Codable, Hashable, Sendable {
+    enum State: String, Codable, Sendable {
+        /// Waiting for a free download slot (or for a retry's backoff).
+        case queued
+        /// A transfer is in flight.
+        case downloading
+        /// The file is in the downloads folder.
+        case complete
+        /// The file could not be fetched; the book failed with it.
+        case failed
+    }
+
     /// The server's track index, used to match a finished task to its part.
     let index: Int
     var fileName: String
     /// Where this file starts on the book's timeline, in seconds.
     var startOffset: Double
     var duration: Double
+    /// Size used for progress: the server's size when known up front,
+    /// otherwise what the transfer reports.
     var totalBytes: Int64?
+    /// Bytes shown as downloaded. Only grows while the book downloads.
     var downloadedBytes: Int64
-    var isComplete: Bool
+    var state: State
+    /// Token-free URL to fetch the file from. Nil only in old records.
+    var remoteURL: String?
+    /// The server's size for the file (`metadata.size` of the expanded
+    /// item's track). A received file of another size is treated as a
+    /// failed transfer.
+    var expectedBytes: Int64?
+    /// Failed attempts so far, for the retry limit.
+    var attempts: Int
+
+    var isComplete: Bool {
+        get { state == .complete }
+        set {
+            if newValue { state = .complete } else if state == .complete { state = .queued }
+        }
+    }
+
+    init(
+        index: Int,
+        fileName: String,
+        startOffset: Double,
+        duration: Double,
+        totalBytes: Int64?,
+        downloadedBytes: Int64,
+        isComplete: Bool
+    ) {
+        self.init(
+            index: index,
+            fileName: fileName,
+            startOffset: startOffset,
+            duration: duration,
+            totalBytes: totalBytes,
+            downloadedBytes: downloadedBytes,
+            state: isComplete ? .complete : .queued
+        )
+    }
+
+    init(
+        index: Int,
+        fileName: String,
+        startOffset: Double,
+        duration: Double,
+        totalBytes: Int64?,
+        downloadedBytes: Int64,
+        state: State,
+        remoteURL: String? = nil,
+        expectedBytes: Int64? = nil,
+        attempts: Int = 0
+    ) {
+        self.index = index
+        self.fileName = fileName
+        self.startOffset = startOffset
+        self.duration = duration
+        self.totalBytes = totalBytes
+        self.downloadedBytes = downloadedBytes
+        self.state = state
+        self.remoteURL = remoteURL
+        self.expectedBytes = expectedBytes
+        self.attempts = attempts
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case index, fileName, startOffset, duration, totalBytes, downloadedBytes
+        case isComplete, state, remoteURL, expectedBytes, attempts
+    }
+
+    /// Records written before part states existed only carry `isComplete`.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        index = try c.decode(Int.self, forKey: .index)
+        fileName = try c.decode(String.self, forKey: .fileName)
+        startOffset = try c.decode(Double.self, forKey: .startOffset)
+        duration = try c.decode(Double.self, forKey: .duration)
+        totalBytes = try c.decodeIfPresent(Int64.self, forKey: .totalBytes)
+        downloadedBytes = try c.decode(Int64.self, forKey: .downloadedBytes)
+        if let state = try? c.decodeIfPresent(State.self, forKey: .state) {
+            self.state = state
+        } else {
+            self.state = (try c.decodeIfPresent(Bool.self, forKey: .isComplete) ?? false) ? .complete : .queued
+        }
+        remoteURL = try c.decodeIfPresent(String.self, forKey: .remoteURL)
+        expectedBytes = try c.decodeIfPresent(Int64.self, forKey: .expectedBytes)
+        attempts = try c.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(index, forKey: .index)
+        try c.encode(fileName, forKey: .fileName)
+        try c.encode(startOffset, forKey: .startOffset)
+        try c.encode(duration, forKey: .duration)
+        try c.encodeIfPresent(totalBytes, forKey: .totalBytes)
+        try c.encode(downloadedBytes, forKey: .downloadedBytes)
+        // Kept so an older build reading this file still sees finished files.
+        try c.encode(isComplete, forKey: .isComplete)
+        try c.encode(state, forKey: .state)
+        try c.encodeIfPresent(remoteURL, forKey: .remoteURL)
+        try c.encodeIfPresent(expectedBytes, forKey: .expectedBytes)
+        try c.encode(attempts, forKey: .attempts)
+    }
 }
 
 /// A downloaded audio file positioned on the book's timeline.

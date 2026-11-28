@@ -2,7 +2,7 @@ name: SpokenShelf
 options:
   bundleIdPrefix: tv.cruzjones
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.1"
   createIntermediateGroups: true
   groupSortPosition: top
   generateEmptyDirectories: false
@@ -25,7 +25,7 @@ targets:
   SpokenShelf:
     type: application
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.1"
     sources:
       - path: SpokenShelf
     info:
@@ -37,6 +37,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # The app only uses the system's HTTPS and Keychain, which are exempt
+        # from export compliance documentation. Declaring it here skips the
+        # question on every App Store submission.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: ""
         UIBackgroundModes:
@@ -48,17 +52,60 @@ targets:
         UIAppFonts: []
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
+        # CarPlay runs as its own scene; SwiftUI supplies the phone's
+        # window scene.
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: CarPlay
+                UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
+        NSMotionUsageDescription: "Shaking your phone near the end of a sleep timer adds more time."
+    dependencies:
+      - target: SpokenShelfWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf
+        # The app group holds only the widget's snapshot.
+        CODE_SIGN_ENTITLEMENTS: SpokenShelf/SpokenShelf.entitlements
+        # CarPlay needs the carplay-audio entitlement, which Apple grants on
+        # request. Simulator builds carry it now; point the device build at
+        # SpokenShelf-CarPlay.entitlements once the provisioning profile has
+        # it (see docs/RELEASING.md).
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": SpokenShelf/SpokenShelf-CarPlay.entitlements
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  SpokenShelfWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "26.1"
+    sources:
+      - path: SpokenShelfWidgets
+      - path: SpokenShelf/Intents/PlaybackIntents.swift
+      - path: SpokenShelf/Intents/WidgetSnapshot.swift
+    info:
+      path: SpokenShelfWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: SpokenShelf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf.widgets
+        CODE_SIGN_ENTITLEMENTS: SpokenShelfWidgets/SpokenShelfWidgets.entitlements
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
   SpokenShelfTests:
     type: bundle.unit-test
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.1"
     sources:
       - path: SpokenShelfTests
     dependencies:
@@ -73,7 +120,7 @@ targets:
   SpokenShelfUITests:
     type: bundle.ui-testing
     platform: iOS
-    deploymentTarget: "17.0"
+    deploymentTarget: "26.1"
     sources:
       - path: SpokenShelfUITests
     dependencies:

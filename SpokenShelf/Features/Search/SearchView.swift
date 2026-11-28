@@ -1,0 +1,151 @@
+import SwiftUI
+import os
+
+/// Recent searches: at most ten, newest first, persisted.
+@MainActor
+final class RecentSearches {
+    static let limit = 10
+    private let defaults: UserDefaults
+    private let key = "search.recent"
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    var items: [String] { defaults.stringArray(forKey: key) ?? [] }
+
+    func add(_ query: String) {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var list = items.filter { $0.caseInsensitiveCompare(trimmed) != .orderedSame }
+        list.insert(trimmed, at: 0)
+        defaults.set(Array(list.prefix(Self.limit)), forKey: key)
+    }
+
+    func clear() { defaults.removeObject(forKey: key) }
+}
+
+/// Search over the local cache as you type, grouped as Books, Series,
+/// Authors and Narrators. Online, the server's search runs after 250 ms of
+/// no typing, and books the cache doesn't have yet are appended — never
+/// reordering what is already on screen.
+struct SearchView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+    @State private var query = ""
+    @State private var results = SearchIndex.Results()
+    @State private var serverBooks: [LibraryItem] = []
+    @State private var recents: [String] = []
+    private var recentStore: RecentSearches { RecentSearches(defaults: model.defaults) }
+
+    var body: some View {
+        List {
+            if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !recents.isEmpty {
+                    Section {
+                        ForEach(recents, id: \.self) { recent in
+                            Button {
+                                query = recent
+                            } label: {
+                                Label(recent, systemImage: "clock.arrow.circlepath")
+                            }
+                            .foregroundStyle(.primary)
+                        }
+                    } header: {
+                        HStack {
+                            Text("Recent")
+                            Spacer()
+                            Button("Clear") {
+                                recentStore.clear()
+                                recents = []
+                            }
+                            .font(.subheadline)
+                            .accessibilityLabel("Clear recent searches")
+                        }
+                    }
+                }
+            } else if results.isEmpty && serverBooks.isEmpty {
+                ContentUnavailableView.search(text: query)
+                    .listRowSeparator(.hidden)
+            } else {
+                resultSections
+            }
+        }
+        .listStyle(.insetGrouped)
+        .navigationTitle("Search")
+        .searchable(text: $query, prompt: "Titles, authors, narrators, series")
+        .onSubmit(of: .search) { recentStore.add(query); recents = recentStore.items }
+        .onAppear { recents = recentStore.items }
+        .onChange(of: query) { _, new in
+            // Same run loop turn as the keystroke: no timer to feel.
+            let signpost = PerfSignpost.begin("Search query")
+            results = cache.searchIndex.search(new)
+            PerfSignpost.end("Search query", signpost)
+            serverBooks = serverBooks.filter { book in !results.bookIDs.contains(book.id) && matchesStill(book, new) }
+        }
+        .task(id: query) { await searchServer(query) }
+    }
+
+    @ViewBuilder private var resultSections: some View {
+        let localBooks = results.bookIDs.compactMap { cache.book(id: $0) }
+        if !localBooks.isEmpty || !serverBooks.isEmpty {
+            Section("Books") {
+                ForEach(localBooks + serverBooks) { item in
+                    BookLink(item: item) { BookRow(item: item) }
+                        .bookMenu(item)
+                        .simultaneousGesture(TapGesture().onEnded { remember() })
+                }
+            }
+        }
+        if !results.seriesNames.isEmpty {
+            Section("Series") {
+                ForEach(results.seriesNames, id: \.self) { name in
+                    if let series = cache.series.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+                        NavigationLink(value: Route.series(series.id)) { SeriesRow(series: series) }
+                    }
+                }
+            }
+        }
+        if !results.authorNames.isEmpty {
+            Section("Authors") {
+                ForEach(results.authorNames, id: \.self) { name in
+                    NavigationLink(value: Route.author(name)) {
+                        Label { Text(name) } icon: { Monogram(name: name).scaleEffect(0.7) }
+                    }
+                }
+            }
+        }
+        if !results.narratorNames.isEmpty {
+            Section("Narrators") {
+                ForEach(results.narratorNames, id: \.self) { name in
+                    NavigationLink(value: Route.narrator(name)) {
+                        Label(name, systemImage: "mic")
+                    }
+                }
+            }
+        }
+    }
+
+    private func remember() {
+        recentStore.add(query)
+        recents = recentStore.items
+    }
+
+    private func matchesStill(_ book: LibraryItem, _ query: String) -> Bool {
+        SearchIndex(books: [book]).search(query).bookIDs.isEmpty == false
+    }
+
+    private func searchServer(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        guard trimmed.count >= 2, !cache.isOffline, let libraryID = cache.selectedLibraryID else { return }
+        try? await Task.sleep(for: .milliseconds(250))
+        guard !Task.isCancelled else { return }
+        guard let response = try? await model.service.search(libraryId: libraryID, query: trimmed) else { return }
+        guard !Task.isCancelled, trimmed == query.trimmingCharacters(in: .whitespaces) else { return }
+        let known = Set(results.bookIDs)
+        let extra = (response.book ?? []).map(\.libraryItem).filter { !known.contains($0.id) && cache.book(id: $0.id) == nil }
+        if !extra.isEmpty {
+            // Cache them too, so detail and playback work.
+            cache.upsert(items: extra)
+            serverBooks.append(contentsOf: extra.filter { b in !serverBooks.contains { $0.id == b.id } })
+        }
+    }
+}

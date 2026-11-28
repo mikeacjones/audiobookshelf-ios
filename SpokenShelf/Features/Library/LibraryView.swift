@@ -1,443 +1,450 @@
 import SwiftUI
 
-/// Library tab — full paginated browser with a Books/Collections mode switch,
-/// search + sort for Books, and a list for Collections.
-struct LibraryView: View {
-    let store: LibraryStore
-    let onPlay: (LibraryItem) -> Void
+/// Library options, persisted per library.
+struct LibraryOptions: Codable, Equatable {
+    enum Scope: String, Codable, CaseIterable, Identifiable {
+        case books, series, authors, collections
+        var id: String { rawValue }
+        var label: String { rawValue.capitalized }
+    }
 
-    @Environment(ThemeManager.self) private var themeManager
-    private var theme: Theme { themeManager.current }
-
-    @State private var mode: Mode = .books
-
-    enum Mode: String, CaseIterable, Identifiable {
-        case books, series, collections
+    enum Sort: String, Codable, CaseIterable, Identifiable {
+        case title, author, recentlyAdded, recentlyListened, duration
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .books: return "Books"
-            case .series: return "Series"
-            case .collections: return "Collections"
+            case .title: "Title"
+            case .author: "Author"
+            case .recentlyAdded: "Recently Added"
+            case .recentlyListened: "Recently Listened"
+            case .duration: "Duration"
             }
         }
     }
 
-    private var bindableSearch: Binding<String> {
-        Binding(
-            get: { store.searchTerm },
-            set: { store.searchTerm = $0 }
-        )
+    enum Filter: String, Codable, CaseIterable, Identifiable {
+        case all, inProgress, notStarted, finished, downloaded
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all: "All"
+            case .inProgress: "In Progress"
+            case .notStarted: "Not Started"
+            case .finished: "Finished"
+            case .downloaded: "Downloaded"
+            }
+        }
     }
 
+    var scope: Scope = .books
+    var sort: Sort = .title
+    var filter: Filter = .all
+    var grid = true
+
+    static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
+        guard let libraryID, let data = defaults.data(forKey: "library.options.\(libraryID)"),
+              let options = try? JSONDecoder().decode(LibraryOptions.self, from: data) else { return LibraryOptions() }
+        return options
+    }
+
+    func save(libraryID: String?, defaults: UserDefaults = .standard) {
+        guard let libraryID, let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: "library.options.\(libraryID)")
+    }
+}
+
+/// Sorting and filtering over the cache: pure functions, so they are
+/// instant, work offline and are unit tested.
+enum LibraryQuery {
+    @MainActor
+    static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter,
+                      progress: [String: MediaProgress], isDownloaded: (String) -> Bool) -> [LibraryItem] {
+        let filtered: [LibraryItem]
+        switch filter {
+        case .all: filtered = books
+        case .inProgress: filtered = books.filter { p in
+            guard let p = progress[p.id] else { return false }
+            return !p.isFinished && (p.effectiveProgress > 0 || p.currentTime > 0)
+        }
+        case .notStarted: filtered = books.filter { b in
+            guard let p = progress[b.id] else { return true }
+            return !p.isFinished && p.effectiveProgress == 0 && p.currentTime == 0
+        }
+        case .finished: filtered = books.filter { progress[$0.id]?.isFinished == true }
+        case .downloaded: filtered = books.filter { isDownloaded($0.id) }
+        }
+        return sorted(filtered, by: sort, progress: progress)
+    }
+
+    static func sorted(_ books: [LibraryItem], by sort: LibraryOptions.Sort, progress: [String: MediaProgress]) -> [LibraryItem] {
+        func titleKey(_ b: LibraryItem) -> String { b.media.metadata.titleIgnorePrefix ?? SortKey.ignoringArticle(b.title) }
+        let byTitle: (LibraryItem, LibraryItem) -> Bool = {
+            titleKey($0).localizedStandardCompare(titleKey($1)) == .orderedAscending
+        }
+        switch sort {
+        case .title:
+            return books.sorted(by: byTitle)
+        case .author:
+            return books.sorted {
+                let a = $0.media.metadata.authorNameLF ?? $0.authorName, b = $1.media.metadata.authorNameLF ?? $1.authorName
+                let order = a.localizedStandardCompare(b)
+                return order == .orderedSame ? byTitle($0, $1) : order == .orderedAscending
+            }
+        case .recentlyAdded:
+            return books.sorted { $0.addedAt != $1.addedAt ? $0.addedAt > $1.addedAt : byTitle($0, $1) }
+        case .recentlyListened:
+            return books.sorted {
+                let a = progress[$0.id]?.lastUpdate ?? 0, b = progress[$1.id]?.lastUpdate ?? 0
+                return a != b ? a > b : byTitle($0, $1)
+            }
+        case .duration:
+            return books.sorted { $0.duration != $1.duration ? $0.duration > $1.duration : byTitle($0, $1) }
+        }
+    }
+}
+
+struct LibraryView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
+    @State private var options = LibraryOptions()
+
     var body: some View {
-        NavigationStack {
-            ZStack {
-                theme.bg.ignoresSafeArea()
+        Group {
+            if case .initialLoad(let fraction) = cache.syncStatus, cache.books.isEmpty {
+                VStack(spacing: Spacing.m) {
+                    ProgressView(value: fraction).frame(maxWidth: 240)
+                    Text("Loading your library… \(Int(fraction * 100))%").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
                 content
             }
-            .navigationDestination(for: AbsCollection.self) { collection in
-                CollectionDetailView(collection: collection, store: store)
-            }
-            .navigationDestination(for: AbsSeries.self) { series in
-                SeriesDetailView(series: series, store: store, onPlay: onPlay)
-            }
-            .navigationDestination(for: LibraryItem.self) { item in
-                BookDetailView(item: item, store: store, onPlay: onPlay)
-            }
         }
-    }
-
-    @ViewBuilder
-    private var content: some View {
-        switch store.state {
-        case .idle, .loading:
-            ProgressView().tint(theme.accent)
-        case .failed(let msg):
-            Text(msg)
-                .font(ABSFont.listMeta)
-                .foregroundStyle(theme.textSecondary)
-                .padding()
-        case .loaded:
-            loadedList
-        }
-    }
-
-    private var loadedList: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header
-                if !store.isOfflineMode {
-                    modeSwitcher
-                }
-                switch effectiveMode {
-                case .books: booksSection
-                case .series: seriesSection
-                case .collections: collectionsSection
-                }
-                Color.clear.frame(height: 40)
-            }
-            .padding(.top, 20)
-        }
-        .refreshable { await store.refresh() }
-    }
-
-    private var countLabel: String {
-        switch effectiveMode {
-        case .books: return "\(store.totalItems) books"
-        case .series: return "\(store.series.count) series"
-        case .collections: return "\(store.collections.count) collections"
-        }
-    }
-
-    private var effectiveMode: Mode {
-        store.isOfflineMode ? .books : mode
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("LIBRARY")
-                .font(ABSFont.sectionLabel)
-                .foregroundStyle(theme.accent)
-            Text(store.isOfflineMode ? "Downloaded Books" : (store.selectedLibrary?.name ?? "All Books"))
-                .font(ABSFont.pageTitle)
-                .foregroundStyle(theme.text)
-            Text(countLabel)
-                .font(ABSFont.listMeta)
-                .foregroundStyle(theme.textSecondary)
-            if store.isOfflineMode {
-                Text("Offline Mode: only downloaded audiobooks are shown.")
-                    .font(ABSFont.listMeta)
-                    .foregroundStyle(theme.textTertiary)
-                    .padding(.top, 2)
-            }
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private var modeSwitcher: some View {
-        HStack(spacing: 6) {
-            ForEach(Mode.allCases) { option in
-                Button {
-                    withAnimation(.easeInOut(duration: 0.15)) { mode = option }
-                } label: {
-                    Text(option.label)
-                        .font(.system(size: 13, weight: mode == option ? .semibold : .medium))
-                        .foregroundStyle(mode == option ? .white : theme.textSecondary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(mode == option ? theme.accent : theme.pill)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("library-mode-\(option.rawValue)")
-            }
-            Spacer()
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private var booksSection: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            searchBar
-            sortRow
-            booksList
-            if store.hasMoreItems {
-                footer
-                    .onAppear {
-                        Task { await store.loadMoreItems() }
-                    }
-            }
-        }
-    }
-
-    private var searchBar: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(theme.textTertiary)
-            TextField("", text: bindableSearch, prompt: Text("Search title or author").foregroundStyle(theme.textTertiary))
-                .font(ABSFont.body)
-                .foregroundStyle(theme.text)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-            if !store.searchTerm.isEmpty {
-                Button { store.searchTerm = "" } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundStyle(theme.textTertiary)
-                }
-            }
-        }
-        .padding(12)
-        .background(theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .stroke(theme.border, lineWidth: 1)
-        )
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private var sortRow: some View {
-        HStack(spacing: 8) {
-            Menu {
-                ForEach(LibraryStore.Sort.allCases) { option in
+        .navigationTitle(cache.selectedLibrary?.name ?? "Library")
+        .toolbarTitleMenu {
+            if cache.libraries.count > 1 {
+                ForEach(cache.libraries) { library in
                     Button {
-                        Task { await store.changeSort(to: option, descending: store.sortDescending) }
+                        cache.selectLibrary(library.id)
                     } label: {
-                        Label(option.label, systemImage: store.sort == option ? "checkmark" : "")
+                        if library.id == cache.selectedLibraryID { Label(library.name, systemImage: "checkmark") } else { Text(library.name) }
                     }
                 }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(store.sort.label)
-                        .font(ABSFont.chip)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(theme.text)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(theme.pill)
-                .clipShape(Capsule())
-            }
-            Button {
-                Task { await store.changeSort(to: store.sort, descending: !store.sortDescending) }
-            } label: {
-                Image(systemName: store.sortDescending ? "arrow.down" : "arrow.up")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.text)
-                    .padding(8)
-                    .background(theme.pill)
-                    .clipShape(Circle())
-            }
-            Spacer()
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private var booksList: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(store.filteredBooks.enumerated()), id: \.element.id) { index, item in
-                NavigationLink(value: item) {
-                    BookRow(
-                        item: item,
-                        coverURL: store.coverURL(for: item),
-                        progress: store.progressByItem[item.id],
-                        showSeparator: index < store.filteredBooks.count - 1
-                    )
-                }
-                .buttonStyle(.plain)
-                .bookContextMenu(item: item, store: store)
             }
         }
-        .background(theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: ABSSpacing.cardRadius))
-        .overlay(
-            RoundedRectangle(cornerRadius: ABSSpacing.cardRadius)
-                .stroke(theme.border, lineWidth: 1)
-        )
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) { optionsMenu }
+        }
+        .safeAreaInset(edge: .top) {
+            Picker("Show", selection: $options.scope) {
+                ForEach(LibraryOptions.Scope.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.bottom, Spacing.s)
+            .accessibilityIdentifier("library.scope")
+        }
+        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
+        .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.defaults) }
+        .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
     }
 
-    private var seriesSection: some View {
-        VStack(spacing: 10) {
-            if store.series.isEmpty {
-                emptySeries
-            } else {
-                ForEach(store.series) { series in
-                    NavigationLink(value: series) {
-                        seriesCard(series)
+    @ViewBuilder private var content: some View {
+        switch options.scope {
+        case .books:
+            BooksCollection(
+                books: LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter,
+                                          progress: cache.progress, isDownloaded: { downloads.isComplete($0) }),
+                grid: options.grid,
+                emptyMessage: options.filter == .all ? "No books in this library yet." : "No \(options.filter.label.lowercased()) books."
+            )
+        case .series: SeriesList()
+        case .authors: AuthorList()
+        case .collections: CollectionList()
+        }
+    }
+
+    private var optionsMenu: some View {
+        Menu {
+            if options.scope == .books {
+                Picker("Sort", selection: $options.sort) {
+                    ForEach(LibraryOptions.Sort.allCases) { Text($0.label).tag($0) }
+                }
+                Picker("Filter", selection: $options.filter) {
+                    ForEach(LibraryOptions.Filter.allCases) { Text($0.label).tag($0) }
+                }
+                Section {
+                    Picker("Layout", selection: $options.grid) {
+                        Label("Grid", systemImage: "square.grid.2x2").tag(true)
+                        Label("List", systemImage: "list.bullet").tag(false)
                     }
-                    .buttonStyle(.plain)
                 }
-            }
-        }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private func seriesCard(_ series: AbsSeries) -> some View {
-        HStack(spacing: 12) {
-            SeriesCoverStack(series: series, store: store)
-                .frame(width: 72, height: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(series.name)
-                    .font(ABSFont.listTitle)
-                    .foregroundStyle(theme.text)
-                    .lineLimit(1)
-                Text(seriesMeta(series))
-                    .font(ABSFont.listMeta)
-                    .foregroundStyle(theme.textSecondary)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(theme.textTertiary)
-        }
-        .padding(12)
-        .background(theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(theme.border, lineWidth: 1)
-        )
-    }
-
-    private func seriesMeta(_ series: AbsSeries) -> String {
-        let n = series.bookCount
-        let booksLabel = "\(n) book\(n == 1 ? "" : "s")"
-        guard let books = series.books else { return booksLabel }
-        let finished = books.filter { store.progressByItem[$0.id]?.isFinished == true }.count
-        if finished > 0 {
-            return "\(booksLabel) · \(finished) finished"
-        }
-        return booksLabel
-    }
-
-    private var emptySeries: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "books.vertical")
-                .font(.system(size: 32))
-                .foregroundStyle(theme.textTertiary)
-            Text("No series")
-                .font(ABSFont.listTitle)
-                .foregroundStyle(theme.textSecondary)
-            Text("Books grouped by series metadata will appear here.")
-                .font(ABSFont.listMeta)
-                .foregroundStyle(theme.textTertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-    }
-
-    private var collectionsSection: some View {
-        VStack(spacing: 10) {
-            if store.collections.isEmpty {
-                emptyCollections
             } else {
-                ForEach(store.collections) { collection in
-                    NavigationLink(value: collection) {
-                        collectionRow(collection)
-                    }
-                    .buttonStyle(.plain)
-                }
+                Text("Sorted by name")
             }
+        } label: {
+            Image(systemName: options.filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
-        .padding(.horizontal, ABSSpacing.screenHorizontal)
-    }
-
-    private func collectionRow(_ collection: AbsCollection) -> some View {
-        HStack(spacing: 12) {
-            CollectionCoverStack(collection: collection, store: store)
-                .frame(width: 72, height: 52)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(collection.name)
-                    .font(ABSFont.listTitle)
-                    .foregroundStyle(theme.text)
-                    .lineLimit(1)
-                Text("\(collection.bookCount) book\(collection.bookCount == 1 ? "" : "s")")
-                    .font(ABSFont.listMeta)
-                    .foregroundStyle(theme.textSecondary)
-            }
-            Spacer(minLength: 0)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(theme.textTertiary)
-        }
-        .padding(12)
-        .background(theme.card)
-        .clipShape(RoundedRectangle(cornerRadius: 14))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14)
-                .stroke(theme.border, lineWidth: 1)
-        )
-    }
-
-    private var emptyCollections: some View {
-        VStack(spacing: 8) {
-            Image(systemName: "rectangle.stack")
-                .font(.system(size: 32))
-                .foregroundStyle(theme.textTertiary)
-            Text("No collections yet")
-                .font(ABSFont.listTitle)
-                .foregroundStyle(theme.textSecondary)
-            Text("Create collections on the server to group books here.")
-                .font(ABSFont.listMeta)
-                .foregroundStyle(theme.textTertiary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 40)
-    }
-
-    private var footer: some View {
-        HStack {
-            Spacer()
-            if store.isLoadingMore {
-                ProgressView().tint(theme.accent)
-            } else {
-                Text("Loading more…")
-                    .font(ABSFont.listMeta)
-                    .foregroundStyle(theme.textTertiary)
-            }
-            Spacer()
-        }
-        .padding(.vertical, 20)
+        .accessibilityLabel("Sort and filter")
+        .accessibilityValue("\(options.sort.label), \(options.filter.label)")
+        .accessibilityIdentifier("library.options")
     }
 }
 
-private struct SeriesCoverStack: View {
-    let series: AbsSeries
-    let store: LibraryStore
+/// Books as a grid with adaptive columns, or as a list. Rows draw from
+/// the cache; the only per-cell work is the cover.
+struct BooksCollection: View {
+    let books: [LibraryItem]
+    let grid: Bool
+    var emptyMessage = "No books."
+    var subtitle: ((LibraryItem) -> String?)?
+
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ZStack {
-            let books = Array((series.books ?? []).prefix(3))
-            ForEach(Array(books.enumerated()), id: \.element.id) { idx, item in
-                CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: 6, fallbackFontSize: 8)
-                    .frame(width: 48, height: 48)
-                    .offset(x: CGFloat(idx) * 12, y: 0)
-                    .zIndex(Double(3 - idx))
+        if books.isEmpty {
+            ContentUnavailableView(emptyMessage, systemImage: "books.vertical")
+        } else if grid {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
+                                             spacing: Spacing.l, alignment: .top)],
+                          spacing: Spacing.xl) {
+                    ForEach(books) { item in
+                        BookLink(item: item) { BookGridCell(item: item) }
+                            .bookMenu(item)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom)
             }
-            if books.isEmpty {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Image(systemName: "books.vertical")
-                            .foregroundStyle(.white.opacity(0.3))
-                    )
+            .accessibilityIdentifier("library.grid")
+        } else {
+            List(books) { item in
+                BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
+                    .bookMenu(item)
             }
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.list")
         }
-        .frame(width: 72, height: 52, alignment: .leading)
     }
 }
 
-private struct CollectionCoverStack: View {
-    let collection: AbsCollection
-    let store: LibraryStore
+private struct SeriesList: View {
+    @Environment(LibraryCache.self) private var cache
 
     var body: some View {
-        ZStack {
-            let books = Array((collection.books ?? []).prefix(3))
-            ForEach(Array(books.enumerated()), id: \.element.id) { idx, item in
-                CoverImage(url: store.coverURL(for: item), title: item.title, cornerRadius: 6, fallbackFontSize: 8)
-                    .frame(width: 48, height: 48)
-                    .offset(x: CGFloat(idx) * 12, y: 0)
-                    .zIndex(Double(3 - idx))
+        if cache.series.isEmpty {
+            ContentUnavailableView("No Series", systemImage: "square.stack")
+        } else {
+            List(cache.series) { series in
+                NavigationLink(value: Route.series(series.id)) {
+                    SeriesRow(series: series)
+                }
             }
-            if books.isEmpty {
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(Color.white.opacity(0.08))
-                    .frame(width: 48, height: 48)
-                    .overlay(
-                        Image(systemName: "rectangle.stack")
-                            .foregroundStyle(.white.opacity(0.3))
-                    )
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.series")
+        }
+    }
+}
+
+struct SeriesRow: View {
+    let series: SeriesEntry
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        let finished = series.books.filter { cache.progress(for: $0.bookID)?.isFinished == true }.count
+        HStack(spacing: Spacing.l) {
+            CoverStack(items: series.books.prefix(3).compactMap { cache.book(id: $0.bookID) })
+                .frame(width: 72, height: 64)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(series.name).font(.body.weight(.medium)).lineLimit(2)
+                Text("\(finished) of \(series.books.count) finished").font(.subheadline).foregroundStyle(.secondary)
             }
         }
-        .frame(width: 72, height: 52, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
+}
+
+/// Up to three covers fanned behind each other.
+struct CoverStack: View {
+    let items: [LibraryItem]
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            ForEach(Array(items.enumerated().reversed()), id: \.element.id) { index, item in
+                CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: 5)
+                    .frame(width: 52, height: 52)
+                    .offset(x: CGFloat(index) * 9, y: CGFloat(index) * -3)
+                    .shadow(color: .black.opacity(0.15), radius: 2)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct AuthorList: View {
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        if cache.authors.isEmpty {
+            ContentUnavailableView("No Authors", systemImage: "person.2")
+        } else {
+            List(cache.authors) { author in
+                NavigationLink(value: Route.author(author.name)) {
+                    HStack(spacing: Spacing.m) {
+                        Monogram(name: author.name)
+                        VStack(alignment: .leading) {
+                            Text(author.name).font(.body.weight(.medium))
+                            Text(author.numBooks == 1 ? "1 book" : "\(author.numBooks) books")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.authors")
+        }
+    }
+}
+
+struct Monogram: View {
+    let name: String
+
+    var body: some View {
+        let letters = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined()
+        Text(letters)
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(width: 44, height: 44)
+            .background(Circle().fill(TitleCoverColor.color(for: name)))
+            .accessibilityHidden(true)
+    }
+}
+
+enum TitleCoverColor {
+    static func color(for text: String) -> Color {
+        var h: UInt64 = 5381
+        for byte in text.utf8 { h = (h &* 33) &+ UInt64(byte) }
+        return Color(hue: Double((h >> 8) & 0xFFFF) / 65535.0, saturation: 0.45, brightness: 0.5)
+    }
+}
+
+private struct CollectionList: View {
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        if cache.collections.isEmpty {
+            ContentUnavailableView("No Collections", systemImage: "rectangle.stack",
+                                   description: Text("Collections made on the server appear here."))
+        } else {
+            List(cache.collections) { collection in
+                NavigationLink(value: Route.collection(collection.id)) {
+                    HStack(spacing: Spacing.l) {
+                        CoverStack(items: collection.bookIDs.prefix(3).compactMap { cache.book(id: $0) })
+                            .frame(width: 72, height: 64)
+                        VStack(alignment: .leading) {
+                            Text(collection.name).font(.body.weight(.medium))
+                            Text(collection.bookIDs.count == 1 ? "1 book" : "\(collection.bookIDs.count) books")
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.collections")
+        }
+    }
+}
+
+/// A series' books in sequence order (decimal sequences included), with
+/// the next book to play marked.
+struct SeriesDetailView: View {
+    let seriesID: String
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        if let series = cache.series.first(where: { $0.id == seriesID }) {
+            let books = series.books.compactMap { member in cache.book(id: member.bookID).map { (member, $0) } }
+            let next = SeriesProgress.nextBookID(in: series, progress: cache.progress)
+            List(books, id: \.1.id) { member, item in
+                BookLink(item: item) {
+                    BookRow(item: item, subtitle: [member.sequence.map { "Book \($0)" }, next == item.id ? "Up next" : nil]
+                        .compactMap { $0 }.joined(separator: " · ").nonEmptyString ?? item.authorName)
+                }
+                .bookMenu(item)
+            }
+            .listStyle(.plain)
+            .navigationTitle(series.name)
+            .accessibilityIdentifier("series.detail")
+        } else {
+            ContentUnavailableView("Series Not Found", systemImage: "square.stack")
+        }
+    }
+}
+
+enum SeriesProgress {
+    /// The book to play next: the first in-progress one, else the first
+    /// unfinished one.
+    static func nextBookID(in series: SeriesEntry, progress: [String: MediaProgress]) -> String? {
+        if let started = series.books.first(where: { b in
+            guard let p = progress[b.bookID] else { return false }
+            return !p.isFinished && p.effectiveProgress > 0
+        }) { return started.bookID }
+        return series.books.first { progress[$0.bookID]?.isFinished != true }?.bookID
+    }
+}
+
+/// An author's, narrator's or collection's books, with the same cell and
+/// menu as the library.
+struct BookGroupView: View {
+    enum Kind: Hashable {
+        case author(String)
+        case narrator(String)
+        case collection(String)
+    }
+
+    let kind: Kind
+    @Environment(LibraryCache.self) private var cache
+    @State private var grid = true
+
+    var body: some View {
+        BooksCollection(books: books, grid: grid)
+            .navigationTitle(title)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { grid.toggle() } label: {
+                        Image(systemName: grid ? "list.bullet" : "square.grid.2x2")
+                    }
+                    .accessibilityLabel(grid ? "Show as list" : "Show as grid")
+                }
+            }
+    }
+
+    private var title: String {
+        switch kind {
+        case .author(let name), .narrator(let name): name
+        case .collection(let id): cache.collections.first { $0.id == id }?.name ?? "Collection"
+        }
+    }
+
+    private var books: [LibraryItem] {
+        switch kind {
+        case .author(let name):
+            let key = name.lowercased()
+            return LibraryQuery.sorted(cache.books.filter { $0.authorName.lowercased().components(separatedBy: ", ").contains(key) },
+                                       by: .title, progress: cache.progress)
+        case .narrator(let name):
+            let ids = Set(cache.narrators.first { $0.name.lowercased() == name.lowercased() }?.bookIDs ?? [])
+            return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
+        case .collection(let id):
+            return (cache.collections.first { $0.id == id }?.bookIDs ?? []).compactMap { cache.book(id: $0) }
+        }
+    }
+}
+
+extension String {
+    var nonEmptyString: String? { isEmpty ? nil : self }
 }

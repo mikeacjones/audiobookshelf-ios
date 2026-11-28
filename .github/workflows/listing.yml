@@ -1,0 +1,80 @@
+name: App Store listing
+
+on:
+  # Check the listing on every pull request that touches it.
+  pull_request:
+    paths:
+      - "fastlane/**"
+      - "Gemfile"
+      - "Gemfile.lock"
+      - ".github/workflows/listing.yml"
+  # Upload the listing on demand. Never submits for review.
+  workflow_dispatch:
+    inputs:
+      skip_screenshots:
+        description: "Leave the screenshots in App Store Connect unchanged"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: check_metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+      - run: bundle exec fastlane ios check_metadata
+
+  upload:
+    name: Upload listing to App Store Connect
+    if: github.event_name == 'workflow_dispatch'
+    needs: check
+    runs-on: macos-latest
+    timeout-minutes: 30
+    # Create this environment in the repository settings to hold the secrets
+    # and, if wanted, to require an approval before each upload.
+    environment: app-store
+    concurrency:
+      group: app-store-listing
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
+
+      # ASC_API_KEY_JSON holds the whole App Store Connect API key file:
+      # {"key_id": "...", "issuer_id": "...", "key": "-----BEGIN PRIVATE KEY-----\n..."}
+      # It is passed through the environment, written with owner-only
+      # permissions outside the checkout, and never printed.
+      - name: Write the API key
+        env:
+          ASC_API_KEY_JSON: ${{ secrets.ASC_API_KEY_JSON }}
+        run: |
+          if [ -z "$ASC_API_KEY_JSON" ]; then
+            echo "::error::Set the ASC_API_KEY_JSON secret in the app-store environment"
+            exit 1
+          fi
+          umask 077
+          printf '%s' "$ASC_API_KEY_JSON" > "$RUNNER_TEMP/asc_key.json"
+          echo "ASC_KEY_PATH=$RUNNER_TEMP/asc_key.json" >> "$GITHUB_ENV"
+
+      - name: Upload metadata
+        env:
+          # Optional demo server account for App Review; empty when unset.
+          DELIVER_DEMO_USER: ${{ secrets.DELIVER_DEMO_USER }}
+          DELIVER_DEMO_PASSWORD: ${{ secrets.DELIVER_DEMO_PASSWORD }}
+          DELIVER_SKIP_SCREENSHOTS: ${{ inputs.skip_screenshots }}
+        run: bundle exec fastlane ios metadata
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/asc_key.json"

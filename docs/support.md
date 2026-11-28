@@ -1,0 +1,58 @@
+---
+title: SpokenShelf Support
+---
+
+# SpokenShelf Support
+
+SpokenShelf is an iPhone audiobook player for
+[Audiobookshelf](https://www.audiobookshelf.org/), the self-hosted audiobook
+server. It is an independent app and is not affiliated with the Audiobookshelf
+project.
+
+## Getting help
+
+Contact: REPLACE-ME support email address or issue tracker link
+
+Please include the app version (Settings, About), your iPhone and iOS version,
+and your Audiobookshelf server version. If something went wrong with syncing
+or downloads, Settings can export a diagnostics file; it contains no tokens,
+addresses or user names, and you choose where to send it.
+
+## Common questions
+
+**Do I need a server?**
+To listen to your own books, yes: SpokenShelf connects to an Audiobookshelf
+server that you run or have an account on. To try the app first, tap
+"Try the Demo Library" on the sign-in screen; it plays public-domain
+audiobooks built into the app, with no server.
+
+**Which server version do I need?**
+Audiobookshelf 2.26.0 or later is recommended. Older servers work with a
+legacy sign-in.
+
+**My server uses plain HTTP or an IP address. Will it work?**
+Yes. Enter the address as you would in a browser, for example
+`http://192.168.1.20:13378`. You can also add a local network address in
+Settings; SpokenShelf uses it whenever your server answers there.
+
+**My server is behind a reverse proxy that needs extra headers.**
+Add them under the server settings as custom headers. They are stored in the
+Keychain.
+
+**Can I listen offline?**
+Yes. A book you start downloads automatically (over Wi-Fi, unless you allow
+cellular downloads), and listening done offline syncs to your server when you
+are back online.
+
+**I jumped to the wrong place.**
+Any jump of more than a minute shows "Back to" with your previous position.
+Tap it to go back.
+
+**The lock screen or my headphones keep moving my place.**
+Settings lets you turn off lock-screen scrubbing (it is off by default),
+choose what the skip buttons do, or allow play and pause only. Player Lock
+does the same while you are listening.
+
+## Privacy
+
+SpokenShelf collects no data. See the [privacy policy](privacy.html).

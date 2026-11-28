@@ -1,0 +1,117 @@
+import XCTest
+
+/// Runs the system accessibility audit on every main screen of the demo
+/// library, in light and dark.
+@MainActor
+final class AccessibilityAuditTests: XCTestCase {
+    override func setUp() async throws {
+        continueAfterFailure = true
+    }
+
+    func testAuditLight() throws { try auditAllScreens(appearance: "Light") }
+    func testAuditDark() throws { try auditAllScreens(appearance: "Dark") }
+
+    /// Every audit type except Dynamic Type and text clipping: those flag
+    /// deliberate line limits (the four-line description, one-line rows)
+    /// and system Form rows, so the largest text size is checked by
+    /// `testLargestTextSizeScreens` instead, by screenshot.
+    static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait]
+
+    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+        try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
+            // Ignore issues in system-drawn views we don't control (the
+            // tab bar, search field and AirPlay button).
+            if let element = issue.element, element.elementType == .tabBar || element.elementType == .searchField
+                || element.identifier == "AirPlay" {
+                return true
+            }
+            // "Nearly passed" is the system's own secondary label colour;
+            // and text sliding under the translucent tab bar and mini
+            // player is measured against the bar, not the page.
+            // A row scrolled half under the tab bar has a small visible
+            // hit area; it is full size once scrolled into view.
+            if issue.auditType == .hitRegion, let frame = issue.element?.frame, frame.maxY > app.frame.height - 170 { return true }
+            if issue.auditType == .contrast {
+                if issue.compactDescription.localizedCaseInsensitiveContains("nearly") { return true }
+                if let frame = issue.element?.frame, frame.maxY > app.frame.height - 170 || frame.minY < 130 { return true }
+            }
+            XCTFail("\(screen): \(issue.compactDescription) — \(issue.element?.debugDescription.prefix(200) ?? "")")
+            return true
+        }
+    }
+
+    private func auditAllScreens(appearance: String) throws {
+        let app = XCUIApplication.demo(appearance: appearance)
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        try audit(app, "Home")
+
+        app.tab("Library").tap()
+        if !app.element("library.grid").waitForExistence(timeout: 5) { app.tab("Library").tap() }
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        try audit(app, "Library")
+
+        app.element("library.grid").buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+        try audit(app, "Book detail")
+
+        app.element("detail.play").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
+        try audit(app, "Player")
+        app.element("player.dismiss").tap()
+
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("doyle\n")
+        _ = app.staticTexts["Books"].waitForExistence(timeout: 5)
+        try audit(app, "Search")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.element("home.settings").waitForExistence(timeout: 20))
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
+        try audit(app, "Settings")
+    }
+
+    /// The largest accessibility text size on each screen, attached as
+    /// screenshots for review (ss-19u.29).
+    func testLargestTextSizeScreens() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        attach(app, "XXXL-Home")
+        app.element("home.resume").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
+        attach(app, "XXXL-Player")
+        app.swipeUp()
+        attach(app, "XXXL-Player-Controls")
+        app.element("player.dismiss").tap()
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        attach(app, "XXXL-Library")
+        app.element("library.grid").buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+        attach(app, "XXXL-Book")
+        app.tab("Home").tap()
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
+        attach(app, "XXXL-Settings")
+    }
+
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        Thread.sleep(forTimeInterval: 1)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+}

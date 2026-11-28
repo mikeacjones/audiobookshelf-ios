@@ -1,0 +1,9 @@
+The first release of SpokenShelf.
+
+- Opens instantly to your books, and resumes with one tap.
+- Books you start download automatically and keep playing offline.
+- Every jump of more than a minute can be undone with one tap.
+- Full control over lock-screen and headphone buttons, plus a Player Lock.
+- Sleep timer, bookmarks, Up Next, per-book speed and voice boost.
+- CarPlay, Siri and Shortcuts, widget and Control Center controls.
+- A built-in demo library to try it without a server.

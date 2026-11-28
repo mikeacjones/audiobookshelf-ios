@@ -1,0 +1,5 @@
+# GitHub Pages (Jekyll) settings for publishing docs/ as the support and
+# privacy pages that App Store Connect links to.
+title: SpokenShelf
+exclude:
+  - RELEASING.md

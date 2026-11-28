@@ -1,0 +1,105 @@
+opt_out_usage
+default_platform(:ios)
+
+# Fields App Store Connect requires before a version can be submitted.
+REQUIRED_METADATA = %w[name subtitle description keywords support_url privacy_url].freeze
+LIMITS = {
+  "name" => 30,
+  "subtitle" => 30,
+  "promotional_text" => 170,
+  "keywords" => 100,
+  "description" => 4000,
+  "release_notes" => 4000
+}.freeze
+PLACEHOLDER = "REPLACE-ME".freeze
+
+# Metadata files that still hold a placeholder only the owner can fill in.
+def placeholder_files
+  Dir.glob("metadata/**/*.txt").select { |path| File.read(path).include?(PLACEHOLDER) }.sort
+end
+
+platform :ios do
+  desc "Capture App Store screenshots into fastlane/screenshots from the built-in demo library (no credentials)"
+  lane :screenshots do
+    sh("../scripts/capture_screenshots.sh")
+  end
+
+  desc "Upload listing text, review notes, age rating and screenshots to App Store Connect (needs ASC_KEY_PATH)."
+  desc "Never submits for review. Optional: DELIVER_DEMO_USER and DELIVER_DEMO_PASSWORD for a demo server account,"
+  desc "DELIVER_SKIP_SCREENSHOTS=true to leave the screenshots in App Store Connect alone."
+  lane :metadata do
+    check_metadata
+
+    key = ENV["ASC_KEY_PATH"].to_s
+    UI.user_error!("Set ASC_KEY_PATH to an App Store Connect API key JSON file (key_id, issuer_id, key)") if key.empty?
+    UI.user_error!("ASC_KEY_PATH points at #{key}, which does not exist") unless File.exist?(File.expand_path(key))
+
+    placeholders = placeholder_files
+    unless placeholders.empty?
+      UI.user_error!("Replace the #{PLACEHOLDER} placeholders before uploading: #{placeholders.join(', ')}")
+    end
+
+    # overwrite_screenshots deletes what App Store Connect has before
+    # uploading, so an empty folder would wipe the listing's screenshots.
+    skip_screenshots = ENV["DELIVER_SKIP_SCREENSHOTS"].to_s == "true"
+    if !skip_screenshots && Dir.glob("screenshots/*/*.png").empty?
+      UI.user_error!("fastlane/screenshots has no PNGs; run scripts/capture_screenshots.sh or set DELIVER_SKIP_SCREENSHOTS=true")
+    end
+
+    # The demo account is injected here so it is never written to the repo.
+    # Contact details are left out on purpose: deliver only updates the
+    # review fields it is given. Without a demo account, deliver marks the
+    # sign-in as not required, which is true: the built-in demo library
+    # needs no account.
+    review = {}
+    demo_user = ENV["DELIVER_DEMO_USER"].to_s
+    demo_password = ENV["DELIVER_DEMO_PASSWORD"].to_s
+    if demo_user.empty? != demo_password.empty?
+      UI.user_error!("Set both DELIVER_DEMO_USER and DELIVER_DEMO_PASSWORD, or neither")
+    end
+    unless demo_user.empty?
+      review[:demo_user] = demo_user
+      review[:demo_password] = demo_password
+    end
+
+    options = {
+      api_key_path: File.expand_path(key),
+      skip_screenshots: skip_screenshots,
+      submit_for_review: false,
+      automatic_release: false
+    }
+    options[:app_review_information] = review unless review.empty?
+    deliver(options)
+  end
+
+  desc "Check the listing against App Store limits without uploading anything"
+  lane :check_metadata do
+    locales = Dir.glob("metadata/*/").reject { |dir| File.basename(dir) == "review_information" }
+    UI.user_error!("No locale folders in fastlane/metadata") if locales.empty?
+
+    locales.each do |locale|
+      REQUIRED_METADATA.each do |field|
+        path = File.join(locale, "#{field}.txt")
+        UI.user_error!("#{path} is missing or empty") unless File.exist?(path) && !File.read(path).strip.empty?
+      end
+      LIMITS.each do |field, max|
+        path = File.join(locale, "#{field}.txt")
+        next unless File.exist?(path)
+        length = File.read(path).strip.length
+        UI.user_error!("#{path} is #{length} characters; the limit is #{max}") if length > max
+      end
+      keywords = File.read(File.join(locale, "keywords.txt")).strip
+      UI.user_error!("#{locale}keywords.txt has a space after a comma, which wastes characters") if keywords.include?(", ")
+    end
+
+    %w[copyright.txt primary_category.txt review_information/notes.txt].each do |file|
+      path = File.join("metadata", file)
+      UI.user_error!("#{path} is missing or empty") unless File.exist?(path) && !File.read(path).strip.empty?
+    end
+
+    # Placeholders are allowed here so pull requests stay green while the
+    # owner supplies the facts; the metadata lane refuses to upload them.
+    placeholder_files.each { |path| UI.important("#{path} still contains #{PLACEHOLDER}") }
+    UI.success("Listing text is within App Store limits")
+  end
+end

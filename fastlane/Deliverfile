@@ -1,0 +1,28 @@
+# App Store listing, read from this folder so App Store Connect is never
+# edited by hand. Run through the lanes in Fastfile.
+
+metadata_path("./fastlane/metadata")
+screenshots_path("./fastlane/screenshots")
+app_rating_config_path("./fastlane/age_rating.json")
+
+# The binary is uploaded by Xcode / Xcode Cloud, not from here.
+skip_binary_upload(true)
+overwrite_screenshots(true)
+
+# No HTML preview prompt, and never submit for review from a script.
+force(true)
+submit_for_review(false)
+automatic_release(false)
+run_precheck_before_submit(false)
+
+# App Review contact details (first and last name, phone, email) are not in
+# the repo: they are set once in App Store Connect, and deliver leaves any
+# field it is not given unchanged. The optional demo server account is
+# passed in from the environment by the metadata lane, never from a file.
+
+# Mirrors ITSAppUsesNonExemptEncryption in project.yml: the app only uses
+# the system's HTTPS and Keychain.
+submission_information({
+  export_compliance_uses_encryption: false,
+  add_id_info_uses_idfa: false
+})

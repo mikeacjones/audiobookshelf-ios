@@ -1,0 +1,7 @@
+No account is needed to review SpokenShelf. On the sign-in screen, tap "Try the Demo Library". It opens a library of public-domain LibriVox audiobooks built into the app, with no server and no network connection required, and every feature (Home, Library, Search, the player, downloads, sleep timer, bookmarks, Up Next, Settings) works against it.
+
+SpokenShelf is a client for Audiobookshelf, a free, open-source audiobook server that people run themselves. The app has no backend of its own and no account system: in normal use the person signs in to their own server with its address, a user name and a password, or with the server's single sign-on. If a demo server account is supplied with this submission, it is a test account on a server with public-domain books only.
+
+App Transport Security: the app sets NSAllowsArbitraryLoads because it connects only to a server address the user types in, and self-hosted Audiobookshelf servers are commonly reached over plain HTTP on a home network or by IP address, where a trusted TLS certificate is not available. The app has no fixed backend and loads no other remote content.
+
+Background audio is used to keep playing the audiobook with the screen locked.
