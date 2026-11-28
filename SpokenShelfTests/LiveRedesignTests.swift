@@ -126,7 +126,8 @@ final class LiveRedesignTests: XCTestCase {
         let service = LibraryService(client: auth.client)
         let book = try await untouchedBook(service)
         let database = try LibraryDatabase.temporary()
-        let store = BookmarkStore(database: database, pending: PendingOperations(database: database), service: { service })
+        let store = BookmarkStore(database: database, outbox: Outbox(queue: PendingOperations(database: database),
+                                                                    transport: { LibraryServiceTransport(service: service) }))
         let time = Double(Int.random(in: 100...500)) + 0.4
 
         let created = await store.add(itemID: book.id, time: time, title: "SpokenShelf live test")

@@ -12,20 +12,18 @@ struct Bookmark: Codable, Hashable, Identifiable, Sendable {
 }
 
 /// Bookmarks stored locally first. Every create, edit and delete applies
-/// to the local store at once and is sent to the server, or queued in
-/// `PendingOperations` when it can't be.
+/// to the local store at once and is handed to the `Outbox`, which sends
+/// it or keeps it until it can.
 @Observable
 @MainActor
 final class BookmarkStore {
     private(set) var revision = 0
     @ObservationIgnored private let database: LibraryDatabase
-    @ObservationIgnored private let pending: PendingOperations
-    @ObservationIgnored var service: @MainActor () -> LibraryService?
+    @ObservationIgnored private let outbox: Outbox
 
-    init(database: LibraryDatabase, pending: PendingOperations, service: @escaping @MainActor () -> LibraryService?) {
+    init(database: LibraryDatabase, outbox: Outbox) {
         self.database = database
-        self.pending = pending
-        self.service = service
+        self.outbox = outbox
     }
 
     func bookmarks(for itemID: String) -> [Bookmark] {
@@ -47,7 +45,7 @@ final class BookmarkStore {
         let exists = bookmarks(for: itemID).contains { $0.time == t }
         let bookmark = Bookmark(libraryItemId: itemID, title: title, time: t, createdAt: PlaybackProgressStore.nowMillis())
         write(bookmark)
-        await send(exists ? .updateBookmark(itemID: itemID, time: t, title: title) : .createBookmark(itemID: itemID, time: t, title: title))
+        await outbox.submit(exists ? .updateBookmark(itemID: itemID, time: t, title: title) : .createBookmark(itemID: itemID, time: t, title: title))?.value
         return bookmark
     }
 
@@ -55,19 +53,19 @@ final class BookmarkStore {
         var updated = bookmark
         updated.title = title
         write(updated)
-        await send(.updateBookmark(itemID: bookmark.libraryItemId, time: bookmark.time, title: title))
+        await outbox.submit(.updateBookmark(itemID: bookmark.libraryItemId, time: bookmark.time, title: title))?.value
     }
 
     func delete(_ bookmark: Bookmark) async {
         try? database.writer.run("DELETE FROM bookmarks WHERE itemId = ? AND time = ?", [.text(bookmark.libraryItemId), .double(bookmark.time)])
         revision += 1
-        await send(.deleteBookmark(itemID: bookmark.libraryItemId, time: bookmark.time))
+        await outbox.submit(.deleteBookmark(itemID: bookmark.libraryItemId, time: bookmark.time))?.value
     }
 
     /// Replaces local bookmarks with the server's, keeping local changes
     /// that are still waiting to be sent.
     func replace(with server: [Bookmark]) {
-        let queued = pending.all().map(\.op)
+        let queued = outbox.waiting
         try? database.writer.transaction {
             try database.writer.run("DELETE FROM bookmarks")
             try database.writer.runMany(
@@ -97,33 +95,5 @@ final class BookmarkStore {
             [.text(bookmark.libraryItemId), .double(bookmark.time), .text(bookmark.title), .int(bookmark.createdAt ?? 0)]
         )
         revision += 1
-    }
-
-    private func send(_ op: PendingOperation) async {
-        // Anything already queued goes first, so the server sees changes
-        // in the order they were made.
-        guard pending.count == 0, let service = service() else { return pending.enqueue(op) }
-        do {
-            try await Self.perform(op, service: service)
-        } catch APIError.http(let status, _) where (400..<500).contains(status) && ![401, 408, 429].contains(status) {
-            DiagnosticsLog.shared.record("Bookmark \(op.kind) rejected: HTTP \(status)")
-        } catch {
-            pending.enqueue(op)
-        }
-    }
-
-    static func perform(_ op: PendingOperation, service: LibraryService) async throws {
-        switch op {
-        case .createBookmark(let id, let time, let title):
-            try await service.createBookmark(itemID: id, time: time, title: title)
-        case .updateBookmark(let id, let time, let title):
-            try await service.updateBookmark(itemID: id, time: time, title: title)
-        case .deleteBookmark(let id, let time):
-            try await service.deleteBookmark(itemID: id, time: time)
-        case .progress(let id, let patch):
-            try await service.updateProgress(itemId: id, update: patch.update)
-        case .hideSeries(let id):
-            try await service.removeSeriesFromContinueListening(seriesId: id)
-        }
     }
 }

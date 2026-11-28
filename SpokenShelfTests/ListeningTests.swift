@@ -334,21 +334,27 @@ final class UpNextQueueTests: XCTestCase {
 final class BookmarkStoreTests: XCTestCase {
     override func tearDown() async throws { OfflineURLProtocol.reset() }
 
-    private func makeStore(online: Bool) throws -> (BookmarkStore, PendingOperations) {
+    /// A store whose outbox reaches the stubbed server only while `online`
+    /// is true, as the app's does only while signed in and connected.
+    private var online = false
+
+    private func makeStore(online: Bool) throws -> (BookmarkStore, Outbox) {
+        self.online = online
         let database = try LibraryDatabase.temporary()
-        let pending = PendingOperations(database: database)
         let client = offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t")
-        let store = BookmarkStore(database: database, pending: pending, service: { online ? LibraryService(client: client) : nil })
-        return (store, pending)
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { [unowned self] in
+            self.online ? LibraryServiceTransport(service: LibraryService(client: client)) : nil
+        })
+        return (BookmarkStore(database: database, outbox: outbox), outbox)
     }
 
     func test_offlineChangesQueueAndFlushInOrder() async throws {
-        let (store, pending) = try makeStore(online: false)
+        let (store, outbox) = try makeStore(online: false)
         let first = await store.add(itemID: "b", time: 61.7, title: "One")
         await store.add(itemID: "b", time: 61.2, title: "Same second")
         await store.delete(first)
         XCTAssertTrue(store.bookmarks(for: "b").isEmpty)
-        XCTAssertEqual(pending.all().map(\.op), [
+        XCTAssertEqual(outbox.waiting, [
             .createBookmark(itemID: "b", time: 61, title: "One"),
             .updateBookmark(itemID: "b", time: 61, title: "Same second"),
             .deleteBookmark(itemID: "b", time: 61),
@@ -356,11 +362,14 @@ final class BookmarkStoreTests: XCTestCase {
 
         OfflineURLProtocol.statusCode = 200
         OfflineURLProtocol.responseBody = Data("{}".utf8)
-        let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
-        await pending.flush { try await BookmarkStore.perform($0, service: service) }
-        XCTAssertEqual(pending.count, 0)
-        XCTAssertEqual(OfflineURLProtocol.receivedRequests.map(\.httpMethod), ["POST", "PATCH", "DELETE"])
-        XCTAssertEqual(OfflineURLProtocol.receivedRequests.last?.url?.path, "/api/me/item/b/bookmark/61")
+        online = true
+        await outbox.flush()
+        XCTAssertEqual(outbox.waitingCount, 0)
+        // Only this test's requests: the stub is shared, and a request left
+        // in flight by an earlier test class can land here late.
+        let requests = OfflineURLProtocol.receivedRequests.filter { $0.url?.path.contains("/bookmark") == true }
+        XCTAssertEqual(requests.map(\.httpMethod), ["POST", "PATCH", "DELETE"])
+        XCTAssertEqual(requests.last?.url?.path, "/api/me/item/b/bookmark/61")
     }
 
     func test_secondBookmarkAtTheSameSecondEditsTheFirst() async throws {
@@ -368,18 +377,6 @@ final class BookmarkStoreTests: XCTestCase {
         await store.add(itemID: "b", time: 10.1, title: "First")
         await store.add(itemID: "b", time: 10.9, title: "Second")
         XCTAssertEqual(store.bookmarks(for: "b").map(\.title), ["Second"])
-    }
-
-    func test_flushStopsOnTransportFailureAndDropsRejected() async throws {
-        let (_, pending) = try makeStore(online: false)
-        pending.enqueue(.createBookmark(itemID: "b", time: 1, title: "x"))
-        pending.enqueue(.createBookmark(itemID: "b", time: 2, title: "y"))
-        let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
-        await pending.flush { try await BookmarkStore.perform($0, service: service) }
-        XCTAssertEqual(pending.count, 2, "no connection: both stay")
-        OfflineURLProtocol.statusCode = 404
-        await pending.flush { try await BookmarkStore.perform($0, service: service) }
-        XCTAssertEqual(pending.count, 0, "rejected outright: dropped")
     }
 
     func test_serverReplaceKeepsQueuedLocalChanges() async throws {

@@ -40,6 +40,7 @@ struct HomeView: View {
     }
 
     var body: some View {
+        // Read here so the view depends on what the sections are built from.
         let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
                                     hidesFinished: !settings.homeShowsFinished)
         ScrollView {
@@ -210,17 +211,11 @@ struct HomeSections {
     static func continueSeries(cache: LibraryCache, excluding: Set<String>) -> [(book: LibraryItem, seriesID: String)] {
         var result: [(LibraryItem, String, Int64)] = []
         for series in cache.series where !cache.hiddenSeriesIDs.contains(series.id) {
-            let finishedTimes = series.books.compactMap { cache.progress(for: $0.bookID) }.filter(\.isFinished)
-            guard let lastFinished = finishedTimes.compactMap({ $0.finishedAt ?? $0.lastUpdate }).max() else { continue }
+            let reading = cache.reading(of: series)
             // Started books in the series appear under Continue instead.
-            let next = series.books.first { member in
-                let p = cache.progress(for: member.bookID)
-                return p?.isFinished != true && (p?.effectiveProgress ?? 0) == 0
-            }
-            if let next, !excluding.contains(next.bookID), let book = cache.book(id: next.bookID),
-               cache.progress(for: next.bookID)?.hideFromContinueListening != true {
-                result.append((book, series.id, lastFinished))
-            }
+            guard let lastFinished = reading.lastFinishedAt, let book = reading.firstUnstarted,
+                  !excluding.contains(book.id), cache.progress(for: book.id)?.hideFromContinueListening != true else { continue }
+            result.append((book, series.id, lastFinished))
         }
         var seen = Set<String>()
         return result.sorted { $0.2 > $1.2 }.filter { seen.insert($0.0.id).inserted }.map { (book: $0.0, seriesID: $0.1) }

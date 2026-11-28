@@ -351,13 +351,6 @@ final class LibraryQueryTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 0.1)
     }
 
-    func test_seriesNextBookIsTheStartedOneElseTheFirstUnfinished() {
-        let series = SeriesEntry(id: "s", libraryId: "l", name: "S", nameIgnorePrefix: nil, addedAt: nil,
-                                 books: [.init(bookID: "1", sequence: "1"), .init(bookID: "2", sequence: "2"), .init(bookID: "3", sequence: "3")])
-        XCTAssertEqual(SeriesProgress.nextBookID(in: series, progress: ["1": progress("1", time: 100, finished: true)]), "2")
-        XCTAssertEqual(SeriesProgress.nextBookID(in: series, progress: ["3": progress("3", time: 5)]), "3")
-    }
-
     func test_optionsPersistPerLibrary() {
         let defaults = UserDefaults(suiteName: UUID().uuidString)!
         var options = LibraryOptions()
@@ -369,17 +362,18 @@ final class LibraryQueryTests: XCTestCase {
     }
 }
 
-/// The series page's summary: counts, time left and which book is next.
-final class SeriesSummaryTests: XCTestCase {
+/// Series order, through `SeriesReading`: the one place that decides what
+/// is next, what is left and how far through a series the listener is.
+final class SeriesReadingTests: XCTestCase {
     private func book(_ id: String, duration: Double = 3600, author: String = "A") -> SpokenShelf.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
                                    "media": ["id": "m\(id)", "duration": duration, "metadata": ["title": "Book \(id)", "authorName": author]]]
         return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
-    private func progress(_ id: String, time: Double, duration: Double = 3600, finished: Bool = false) -> MediaProgress {
+    private func progress(_ id: String, time: Double, duration: Double = 3600, finished: Bool = false, finishedAt: Int64? = nil) -> MediaProgress {
         MediaProgress(id: id, libraryItemId: id, episodeId: nil, duration: duration, progress: time / duration, currentTime: time,
-                      isFinished: finished, hideFromContinueListening: nil, lastUpdate: 1, startedAt: nil, finishedAt: nil)
+                      isFinished: finished, hideFromContinueListening: nil, lastUpdate: 1, startedAt: nil, finishedAt: finishedAt)
     }
 
     private func series(_ ids: [String]) -> SeriesEntry {
@@ -387,92 +381,126 @@ final class SeriesSummaryTests: XCTestCase {
                     books: ids.enumerated().map { SeriesBook(bookID: $1, sequence: "\($0 + 1)") })
     }
 
+    private func reading(_ ids: [String], present: [String]? = nil, _ progress: [String: MediaProgress] = [:]) -> SeriesReading {
+        SeriesReading(series: series(ids), books: (present ?? ids).map { book($0) }, progress: progress)
+    }
+
+    // MARK: What comes next
+
     func test_untouchedSeriesStartsAtBookOne() {
-        let books = ["1", "2", "3"].map { book($0) }
-        let summary = SeriesSummary(series: series(["1", "2", "3"]), books: books, progress: [:])
-        XCTAssertEqual(summary.state, .notStarted)
-        XCTAssertEqual(summary.nextBookID, "1")
-        XCTAssertFalse(summary.nextIsStarted)
-        XCTAssertEqual(summary.remainingDuration, 3 * 3600)
-        XCTAssertEqual(summary.facts, "3 books · 3h")
-        XCTAssertEqual(summary.progressLine, "Not started")
-        XCTAssertEqual(summary.fractionFinished, 0)
+        let r = reading(["1", "2", "3"])
+        XCTAssertEqual(r.state, .notStarted)
+        XCTAssertEqual(r.next?.id, "1")
+        XCTAssertFalse(r.nextIsStarted)
+        XCTAssertEqual(r.firstUnstarted?.id, "1")
+        XCTAssertNil(r.lastFinishedAt)
+        XCTAssertEqual(r.remainingDuration, 3 * 3600)
+        XCTAssertEqual(r.facts, "3 books · 3h")
+        XCTAssertEqual(r.progressLine, "Not started")
+        XCTAssertEqual(r.fractionFinished, 0)
+    }
+
+    func test_nextIsTheStartedBookElseTheFirstUnfinished() {
+        XCTAssertEqual(reading(["1", "2", "3"], ["1": progress("1", time: 3600, finished: true)]).next?.id, "2")
+        // A started book wins over an earlier untouched one.
+        XCTAssertEqual(reading(["1", "2", "3"], ["3": progress("3", time: 5)]).next?.id, "3")
     }
 
     func test_partWayCountsFinishedBooksAndTimeLeft() {
-        let books = ["1", "2", "3"].map { book($0) }
-        let summary = SeriesSummary(series: series(["1", "2", "3"]), books: books,
-                                    progress: ["1": progress("1", time: 3600, finished: true), "2": progress("2", time: 1800)])
-        XCTAssertEqual(summary.state, .inProgress)
-        XCTAssertEqual(summary.finished, 1)
-        XCTAssertEqual(summary.nextBookID, "2")
-        XCTAssertTrue(summary.nextIsStarted)
+        let r = reading(["1", "2", "3"], ["1": progress("1", time: 3600, finished: true, finishedAt: 50), "2": progress("2", time: 1800)])
+        XCTAssertEqual(r.state, .inProgress)
+        XCTAssertEqual(r.finished, 1)
+        XCTAssertEqual(r.next?.id, "2")
+        XCTAssertTrue(r.nextIsStarted)
         // Half of book 2 and all of book 3.
-        XCTAssertEqual(summary.remainingDuration, 1800 + 3600)
-        XCTAssertEqual(summary.progressLine, "1 of 3 finished · 1h 30m left")
-        XCTAssertEqual(summary.fractionFinished, 1.0 / 3, accuracy: 0.0001)
+        XCTAssertEqual(r.remainingDuration, 1800 + 3600)
+        XCTAssertEqual(r.progressLine, "1 of 3 finished · 1h 30m left")
+        XCTAssertEqual(r.fractionFinished, 1.0 / 3, accuracy: 0.0001)
+        // Home offers the first book not begun, and dates the series by its last finish.
+        XCTAssertEqual(r.firstUnstarted?.id, "3")
+        XCTAssertEqual(r.lastFinishedAt, 50)
     }
 
     func test_afterFinishingABookTheNextIsNotYetStarted() {
-        let books = ["1", "2"].map { book($0) }
-        let summary = SeriesSummary(series: series(["1", "2"]), books: books, progress: ["1": progress("1", time: 3600, finished: true)])
-        XCTAssertEqual(summary.state, .inProgress, "a finished book means the series is under way")
-        XCTAssertEqual(summary.nextBookID, "2")
-        XCTAssertFalse(summary.nextIsStarted)
+        let r = reading(["1", "2"], ["1": progress("1", time: 3600, finished: true)])
+        XCTAssertEqual(r.state, .inProgress, "a finished book means the series is under way")
+        XCTAssertEqual(r.next?.id, "2")
+        XCTAssertFalse(r.nextIsStarted)
+        XCTAssertEqual(r.lastFinishedAt, 1, "falls back to the last update when the server gave no finish time")
     }
 
     func test_everyBookFinished() {
-        let books = ["1", "2"].map { book($0) }
-        let summary = SeriesSummary(series: series(["1", "2"]), books: books,
-                                    progress: ["1": progress("1", time: 3600, finished: true), "2": progress("2", time: 10, finished: true)])
-        XCTAssertEqual(summary.state, .finished)
-        XCTAssertNil(summary.nextBookID)
-        XCTAssertEqual(summary.remainingDuration, 0)
-        XCTAssertEqual(summary.progressLine, "All 2 finished")
-        XCTAssertEqual(summary.fractionFinished, 1)
+        let r = reading(["1", "2"], ["1": progress("1", time: 3600, finished: true), "2": progress("2", time: 10, finished: true)])
+        XCTAssertEqual(r.state, .finished)
+        XCTAssertNil(r.next)
+        XCTAssertNil(r.firstUnstarted)
+        XCTAssertTrue(r.remaining.isEmpty)
+        XCTAssertEqual(r.remainingDuration, 0)
+        XCTAssertEqual(r.progressLine, "All 2 finished")
+        XCTAssertEqual(r.fractionFinished, 1)
     }
 
-    func test_bulkActionsTakeTheRemainingBooksInListeningOrder() {
-        let books = ["1", "2", "3", "4", "5"].map { book($0) }
+    func test_nextAfterABookSkipsFinishedOnesAndStopsAtTheEnd() {
+        let r = reading(["1", "2", "3", "4"], ["3": progress("3", time: 3600, finished: true)])
+        XCTAssertEqual(r.next(after: "1")?.id, "2")
+        XCTAssertEqual(r.next(after: "2")?.id, "4", "book 3 is finished")
+        XCTAssertNil(r.next(after: "4"), "nothing follows the last book")
+        XCTAssertNil(r.next(after: "not-in-series"))
+        // It looks forward only: an unfinished earlier book is not "after".
+        XCTAssertNil(reading(["1", "2"]).next(after: "2"))
+    }
+
+    // MARK: What is left
+
+    func test_remainingBooksAreInListeningOrder() {
         // 1 finished, 2 skipped, 3 in progress (so it is next), 4 and 5 untouched.
-        let p = ["1": progress("1", time: 3600, finished: true), "3": progress("3", time: 600)]
-        let remaining = SeriesBulk.remaining(books, progress: p, nextBookID: "3")
-        XCTAssertEqual(remaining.map(\.id), ["3", "4", "5", "2"], "from the next book on; a skipped book comes last")
+        let r = reading(["1", "2", "3", "4", "5"], ["1": progress("1", time: 3600, finished: true), "3": progress("3", time: 600)])
+        XCTAssertEqual(r.remaining.map(\.id), ["3", "4", "5", "2"], "from the next book on; a skipped book comes last")
 
         // Books already on the device or downloading are not asked for again.
-        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 3, hasDownload: { $0 == "4" }).map(\.id), ["3", "5", "2"])
-        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 3, hasDownload: { _ in true }), [])
-        XCTAssertEqual(SeriesBulk.toDownload(remaining, hasDownload: { _ in false }).count, 4)
-        XCTAssertEqual(SeriesBulk.toDownload(remaining, limit: 0, hasDownload: { _ in false }), [])
+        XCTAssertEqual(r.toDownload(limit: 3, hasDownload: { $0 == "4" }).map(\.id), ["3", "5", "2"])
+        XCTAssertTrue(r.toDownload(limit: 3, hasDownload: { _ in true }).isEmpty)
+        XCTAssertEqual(r.toDownload(hasDownload: { _ in false }).count, 4)
+        XCTAssertTrue(r.toDownload(limit: 0, hasDownload: { _ in false }).isEmpty)
 
         // Not what is already queued, and not the book in the player.
-        XCTAssertEqual(SeriesBulk.toQueue(remaining, queued: { $0 == "5" }, loadedID: "3").map(\.id), ["4", "2"])
-
-        // A finished series has nothing left; an unknown next keeps series order.
-        let done = Dictionary(uniqueKeysWithValues: books.map { ($0.id, progress($0.id, time: 3600, finished: true)) })
-        XCTAssertEqual(SeriesBulk.remaining(books, progress: done, nextBookID: nil), [])
-        XCTAssertEqual(SeriesBulk.remaining(books, progress: p, nextBookID: "gone").map(\.id), ["2", "3", "4", "5"])
+        XCTAssertEqual(r.toQueue(queued: { $0 == "5" }, loadedID: "3").map(\.id), ["4", "2"])
     }
 
-    func test_oddDataDoesNotBreakTheSummary() {
+    // MARK: Odd data
+
+    func test_booksTheServerRemovedAreNeitherCountedNorNext() {
         // No books left in the cache.
-        let empty = SeriesSummary(series: series(["1", "2"]), books: [], progress: [:])
+        let empty = reading(["1", "2"], present: [])
         XCTAssertEqual(empty.state, .notStarted)
-        XCTAssertNil(empty.nextBookID)
+        XCTAssertNil(empty.next)
         XCTAssertEqual(empty.fractionFinished, 0)
         XCTAssertEqual(empty.facts, "0 books")
 
-        // A member missing from the cache is never "next"; durations of
-        // zero and positions past the end do not go negative; authors that
-        // differ are not attributed to one.
+        // Book 1 is gone: book 2 leads, and progress recorded for the
+        // missing book does not count as a finished book.
+        let r = reading(["1", "2", "3"], present: ["2", "3"], ["1": progress("1", time: 3600, finished: true)])
+        XCTAssertEqual(r.total, 2)
+        XCTAssertEqual(r.finished, 0)
+        XCTAssertEqual(r.next?.id, "2")
+        XCTAssertNil(r.next(after: "1"), "the missing book is not in the reading")
+        XCTAssertEqual(r.sequences["2"], "2", "sequence numbers stay the series' own")
+    }
+
+    func test_zeroLengthsOverrunsAndMixedAuthors() {
         let books = [book("2", duration: 0, author: "A"), book("3", duration: 100, author: "B")]
-        let odd = SeriesSummary(series: series(["1", "2", "3"]), books: books, progress: ["3": progress("3", time: 500, duration: 100)])
-        XCTAssertEqual(odd.total, 2)
-        XCTAssertEqual(odd.nextBookID, "3", "the started book, not the one the server removed")
-        XCTAssertEqual(odd.remainingDuration, 0)
+        let odd = SeriesReading(series: series(["1", "2", "3"]), books: books, progress: ["3": progress("3", time: 500, duration: 100)])
+        XCTAssertEqual(odd.next?.id, "3", "the started book")
+        XCTAssertEqual(odd.remainingDuration, 0, "a position past the end is not negative time left")
         XCTAssertNil(odd.author)
         XCTAssertEqual(odd.facts, "2 books · 1m")
+        XCTAssertEqual(reading(["1"]).author, "A")
+    }
 
-        XCTAssertEqual(SeriesSummary(series: series(["1"]), books: [book("1")], progress: [:]).author, "A")
+    func test_aMissingSequenceFallsBackToThePosition() {
+        let entry = SeriesEntry(id: "s", libraryId: "lib", name: "S", nameIgnorePrefix: nil, addedAt: nil,
+                                books: [SeriesBook(bookID: "1", sequence: "0.5"), SeriesBook(bookID: "2", sequence: nil)])
+        let r = SeriesReading(series: entry, books: [book("1"), book("2")], progress: [:])
+        XCTAssertEqual(r.sequences, ["1": "0.5", "2": "2"])
     }
 }

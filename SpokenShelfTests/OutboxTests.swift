@@ -1,0 +1,169 @@
+import XCTest
+@testable import SpokenShelf
+
+/// The outbox through its interface, with a transport that records what it
+/// was asked to send and fails on demand. No network, no server stub.
+@MainActor
+final class OutboxTests: XCTestCase {
+    /// The in-memory adapter at the outbox's seam.
+    private final class RecordingTransport: OutboxTransport, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _sent: [PendingOperation] = []
+        private var _outcomes: [Error?] = []
+
+        var sent: [PendingOperation] { lock.withLock { _sent } }
+
+        /// Scripts the next deliveries, oldest first: an error fails that
+        /// delivery, nil lets it through. Unscripted deliveries succeed.
+        func script(_ outcomes: Error?...) { lock.withLock { _outcomes.append(contentsOf: outcomes) } }
+        func fail(with errors: Error...) { lock.withLock { _outcomes.append(contentsOf: errors.map(Optional.some)) } }
+
+        func perform(_ op: PendingOperation) async throws {
+            let failure: Error? = lock.withLock { _outcomes.isEmpty ? nil : _outcomes.removeFirst() }
+            if let failure { throw failure }
+            lock.withLock { _sent.append(op) }
+        }
+    }
+
+    private var transport: RecordingTransport!
+    private var reachable = true
+    private var database: LibraryDatabase!
+
+    override func setUp() async throws {
+        transport = RecordingTransport()
+        reachable = true
+        database = try LibraryDatabase.temporary()
+    }
+
+    private func makeOutbox() -> Outbox {
+        Outbox(queue: PendingOperations(database: database), transport: { [unowned self] in self.reachable ? self.transport : nil })
+    }
+
+    private func bookmark(_ n: Double) -> PendingOperation { .createBookmark(itemID: "b", time: n, title: "t\(Int(n))") }
+
+    func test_aChangeIsSentAtOnceWhenTheServerCanBeReached() async {
+        let outbox = makeOutbox()
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertEqual(transport.sent, [bookmark(1)])
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_withNoWayToTheServerAChangeWaitsBeforeSubmitReturns() {
+        reachable = false
+        let outbox = makeOutbox()
+        XCTAssertNil(outbox.submit(bookmark(1)), "nothing to wait for: it is already queued")
+        XCTAssertEqual(outbox.waiting, [bookmark(1)])
+        XCTAssertTrue(transport.sent.isEmpty)
+    }
+
+    func test_whileAnythingWaitsANewChangeWaitsBehindIt() async {
+        reachable = false
+        let outbox = makeOutbox()
+        outbox.submit(bookmark(1))
+        reachable = true
+        // The server is back, but sending 2 now would put it ahead of 1.
+        XCTAssertNil(outbox.submit(bookmark(2)))
+        XCTAssertTrue(transport.sent.isEmpty)
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2)], "delivered in the order they were made")
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_aChangeThatFailsToArriveIsKept() async {
+        let outbox = makeOutbox()
+        transport.fail(with: URLError(.timedOut))
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertEqual(outbox.waiting, [bookmark(1)])
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1)])
+    }
+
+    func test_aChangeTheServerRejectsIsDropped() async {
+        let outbox = makeOutbox()
+        for status in [400, 403, 404, 422] {
+            transport.fail(with: APIError.http(status: status, message: nil))
+            await outbox.submit(bookmark(Double(status)))?.value
+            XCTAssertEqual(outbox.waitingCount, 0, "HTTP \(status) cannot succeed on a retry")
+        }
+        XCTAssertTrue(transport.sent.isEmpty)
+    }
+
+    func test_refusalsThatCanSucceedLaterAreKept() async {
+        let outbox = makeOutbox()
+        // Not signed in, timed out, rate limited, and a server error.
+        for (index, status) in [401, 408, 429, 500].enumerated() {
+            reachable = true
+            transport.fail(with: APIError.http(status: status, message: nil))
+            if index == 0 {
+                await outbox.submit(bookmark(Double(status)))?.value
+            } else {
+                // Something is already waiting, so this one queues directly.
+                XCTAssertNil(outbox.submit(bookmark(Double(status))))
+            }
+        }
+        XCTAssertEqual(outbox.waitingCount, 4)
+    }
+
+    func test_flushStopsAtTheFirstChangeThatCannotBeDeliveredAndKeepsOrder() async {
+        reachable = false
+        let outbox = makeOutbox()
+        [1, 2, 3].forEach { outbox.submit(bookmark($0)) }
+        reachable = true
+        // 1 arrives, 2 times out: 3 must not jump ahead of 2.
+        transport.script(nil, URLError(.networkConnectionLost))
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1)])
+        XCTAssertEqual(outbox.waiting, [bookmark(2), bookmark(3)], "stopped at the one that did not arrive")
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2), bookmark(3)])
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_flushDropsRejectedChangesAndCarriesOn() async {
+        reachable = false
+        let outbox = makeOutbox()
+        [1, 2, 3].forEach { outbox.submit(bookmark($0)) }
+        reachable = true
+        transport.fail(with: APIError.http(status: 404, message: nil))
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(2), bookmark(3)], "the rejected first change does not block the rest")
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_flushDoesNothingWithNoWayToTheServer() async {
+        reachable = false
+        let outbox = makeOutbox()
+        outbox.submit(bookmark(1))
+        await outbox.flush()
+        XCTAssertEqual(outbox.waiting, [bookmark(1)])
+        XCTAssertTrue(transport.sent.isEmpty)
+    }
+
+    func test_whileBelievedOfflineChangesWaitButAFlushStillTries() async {
+        var offline = true
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { [unowned self] in self.transport },
+                            believesOffline: { offline })
+        XCTAssertNil(outbox.submit(bookmark(1)), "not tried, so it cannot hang on a dead connection")
+        XCTAssertTrue(transport.sent.isEmpty)
+        // A sync flushes before it knows whether the server is back.
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1)])
+        offline = false
+        await outbox.submit(bookmark(2))?.value
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2)])
+    }
+
+    func test_waitingChangesSurviveARelaunch() async {
+        reachable = false
+        let first = makeOutbox()
+        first.submit(.progress(itemID: "b", update: ProgressPatch(currentTime: 42, isFinished: false)))
+        first.submit(.hideSeries(itemID: "series"))
+
+        // A new outbox over the same database, as after the app restarts.
+        reachable = true
+        let second = makeOutbox()
+        XCTAssertEqual(second.waitingCount, 2)
+        await second.flush()
+        XCTAssertEqual(transport.sent.map(\.kind), ["progress", "hideSeries"])
+    }
+}

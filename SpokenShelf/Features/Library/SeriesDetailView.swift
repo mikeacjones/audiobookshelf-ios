@@ -1,93 +1,5 @@
 import SwiftUI
 
-/// Where the listener is in a series, worked out from the cache. Pure, so
-/// the rules are unit tested.
-struct SeriesSummary: Equatable {
-    enum State: Equatable { case notStarted, inProgress, finished }
-
-    let total: Int
-    let finished: Int
-    /// Every book's length, in seconds.
-    let totalDuration: Double
-    /// What is left to hear: unfinished books, less what has been heard.
-    let remainingDuration: Double
-    /// The book to play next; nil when every book is finished.
-    let nextBookID: String?
-    /// True when the next book has already been started.
-    let nextIsStarted: Bool
-    /// The one author every book shares, or nil when they differ.
-    let author: String?
-
-    var state: State {
-        if total > 0, finished == total { return .finished }
-        return finished > 0 || nextIsStarted ? .inProgress : .notStarted
-    }
-
-    var fractionFinished: Double { total > 0 ? Double(finished) / Double(total) : 0 }
-
-    /// "9 books · 104h".
-    var facts: String {
-        let count = total == 1 ? "1 book" : "\(total) books"
-        return totalDuration >= 60 ? "\(count) · \(TimeFormat.short(totalDuration))" : count
-    }
-
-    /// "4 of 9 finished · 31h left", or "All 9 finished".
-    var progressLine: String {
-        switch state {
-        case .finished: return total == 1 ? "Finished" : "All \(total) finished"
-        case .notStarted: return "Not started"
-        case .inProgress:
-            let left = remainingDuration >= 60 ? " · \(TimeFormat.left(remainingDuration))" : ""
-            return "\(finished) of \(total) finished\(left)"
-        }
-    }
-
-    init(series: SeriesEntry, books: [LibraryItem], progress: [String: MediaProgress]) {
-        total = books.count
-        finished = books.filter { progress[$0.id]?.isFinished == true }.count
-        totalDuration = books.reduce(0) { $0 + max($1.duration, 0) }
-        remainingDuration = books.reduce(0) { sum, book in
-            guard let p = progress[book.id] else { return sum + max(book.duration, 0) }
-            return p.isFinished ? sum : sum + max(book.duration - p.currentTime, 0)
-        }
-        // Only among the books the cache still has: a member whose book
-        // was removed from the server cannot be played.
-        let present = Set(books.map(\.id))
-        let known = SeriesEntry(id: series.id, libraryId: series.libraryId, name: series.name, nameIgnorePrefix: series.nameIgnorePrefix,
-                                addedAt: series.addedAt, books: series.books.filter { present.contains($0.bookID) })
-        nextBookID = SeriesProgress.nextBookID(in: known, progress: progress)
-        nextIsStarted = nextBookID.flatMap { progress[$0] }.map { $0.effectiveProgress > 0 || $0.currentTime > 0 } ?? false
-        let authors = Set(books.map(\.authorName).filter { !$0.isEmpty })
-        author = authors.count == 1 ? authors.first : nil
-    }
-}
-
-/// What the series menu acts on, in reading order. Pure, so it is unit
-/// tested.
-enum SeriesBulk {
-    /// Books still to hear, from the next book on: the next one first,
-    /// then every later unfinished book, then earlier unfinished ones
-    /// (a book that was skipped is not lost, it comes last).
-    static func remaining(_ books: [LibraryItem], progress: [String: MediaProgress], nextBookID: String?) -> [LibraryItem] {
-        let unfinished = books.filter { progress[$0.id]?.isFinished != true }
-        guard let nextBookID, let start = unfinished.firstIndex(where: { $0.id == nextBookID }) else { return unfinished }
-        return Array(unfinished[start...] + unfinished[..<start])
-    }
-
-    /// The first `limit` of the remaining books that are not on the
-    /// device yet (complete or already downloading).
-    static func toDownload(_ remaining: [LibraryItem], limit: Int? = nil, hasDownload: (String) -> Bool) -> [LibraryItem] {
-        let missing = remaining.filter { !hasDownload($0.id) }
-        return limit.map { Array(missing.prefix($0)) } ?? missing
-    }
-
-    /// The remaining books not already queued, and not the one loaded in
-    /// the player (it is playing, not waiting).
-    static func toQueue(_ remaining: [LibraryItem], queued: (String) -> Bool, loadedID: String?) -> [LibraryItem] {
-        remaining.filter { !queued($0.id) && $0.id != loadedID }
-    }
-}
-
 /// A series: what it is and how far through it the listener is, one button
 /// for the obvious next thing, then its books in order with each one's
 /// state shown rather than spelled out.
@@ -104,12 +16,11 @@ struct SeriesDetailView: View {
 
     /// Download the next few or all of what is left, or queue it.
     @ViewBuilder
-    private func bulkMenu(books: [LibraryItem], nextBookID: String?) -> some View {
-        let remaining = SeriesBulk.remaining(books, progress: cache.progress, nextBookID: nextBookID)
+    private func bulkMenu(_ reading: SeriesReading) -> some View {
         let hasDownload: (String) -> Bool = { downloads.record(for: $0) != nil }
-        let nextFew = SeriesBulk.toDownload(remaining, limit: Self.downloadBatch, hasDownload: hasDownload)
-        let allMissing = SeriesBulk.toDownload(remaining, hasDownload: hasDownload)
-        let toQueue = SeriesBulk.toQueue(remaining, queued: { queue.contains($0) }, loadedID: player.loadedItem?.id)
+        let nextFew = reading.toDownload(limit: Self.downloadBatch, hasDownload: hasDownload)
+        let allMissing = reading.toDownload(hasDownload: hasDownload)
+        let toQueue = reading.toQueue(queued: { queue.contains($0) }, loadedID: player.loadedItem?.id)
         Menu {
             Section {
                 Button(nextFew.count == 1 ? "Download Next Book" : "Download Next \(nextFew.count) Books", systemImage: "arrow.down.circle") {
@@ -141,21 +52,20 @@ struct SeriesDetailView: View {
 
     var body: some View {
         if let series = cache.series.first(where: { $0.id == seriesID }) {
-            let members = series.books.compactMap { member in cache.book(id: member.bookID).map { (member: member, item: $0) } }
-            let books = members.map(\.item)
-            let summary = SeriesSummary(series: series, books: books, progress: cache.progress)
+            let summary = cache.reading(of: series)
+            let books = summary.books
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     SeriesHeader(name: series.name, books: books, summary: summary)
-                    SeriesPrimaryAction(summary: summary, members: members)
+                    SeriesPrimaryAction(summary: summary)
                     LazyVStack(spacing: 0) {
-                        ForEach(Array(members.enumerated()), id: \.element.item.id) { index, entry in
+                        ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Divider().padding(.leading, SeriesBookRow.numeralWidth + Spacing.m) }
-                            BookLink(item: entry.item) {
-                                SeriesBookRow(item: entry.item, sequence: entry.member.sequence ?? "\(index + 1)",
-                                              isNext: summary.nextBookID == entry.item.id && summary.state != .finished)
+                            BookLink(item: item) {
+                                SeriesBookRow(item: item, sequence: summary.sequences[item.id] ?? "\(index + 1)",
+                                              isNext: summary.next?.id == item.id)
                             }
-                            .bookMenu(entry.item)
+                            .bookMenu(item)
                         }
                     }
                     .card(padding: Spacing.m)
@@ -168,7 +78,7 @@ struct SeriesDetailView: View {
             .navigationTitle(series.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { bulkMenu(books: books, nextBookID: summary.nextBookID) }
+                ToolbarItem(placement: .topBarTrailing) { bulkMenu(summary) }
             }
             .accessibilityIdentifier("series.detail")
         } else {
@@ -182,7 +92,7 @@ struct SeriesDetailView: View {
 private struct SeriesHeader: View {
     let name: String
     let books: [LibraryItem]
-    let summary: SeriesSummary
+    let summary: SeriesReading
 
     var body: some View {
         VStack(spacing: Spacing.m) {
@@ -252,17 +162,15 @@ private struct CoverFan: View {
 
 /// The one thing to do next: carry on, start, or go round again.
 private struct SeriesPrimaryAction: View {
-    let summary: SeriesSummary
-    let members: [(member: SeriesBook, item: LibraryItem)]
+    let summary: SeriesReading
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(PlayerEngine.self) private var player
 
     /// The book the button plays, and its place in the series.
     private var target: (item: LibraryItem, sequence: String)? {
-        let id = summary.state == .finished ? members.first?.item.id : summary.nextBookID
-        guard let index = members.firstIndex(where: { $0.item.id == id }) else { return nil }
-        return (members[index].item, members[index].member.sequence ?? "\(index + 1)")
+        guard let item = summary.state == .finished ? summary.books.first : summary.next else { return nil }
+        return (item, summary.sequences[item.id] ?? "1")
     }
 
     var body: some View {
