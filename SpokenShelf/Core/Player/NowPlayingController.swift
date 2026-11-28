@@ -41,41 +41,39 @@ final class NowPlayingController {
         updateCommandAvailability()
     }
 
+    /// Remote command handlers are `@Sendable` and hop to the main actor
+    /// themselves. The system does not promise to call them on the main
+    /// thread, and a handler that merely inherited this class's isolation
+    /// would trap in Swift 6 when called from another queue.
     private func setupCommands() {
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak self] _ in
-            guard let self, let player = self.player else { return .commandFailed }
-            player.play()
+        center.playCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.player?.play() }
             return .success
         }
-        center.pauseCommand.addTarget { [weak self] _ in
-            guard let self, let player = self.player else { return .commandFailed }
-            player.pause()
+        center.pauseCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.player?.pause() }
             return .success
         }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
-            guard let self, let player = self.player else { return .commandFailed }
-            player.togglePlay()
+        center.togglePlayPauseCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.player?.togglePlay() }
             return .success
         }
         center.skipForwardCommand.preferredIntervals = [30]
-        center.skipForwardCommand.addTarget { [weak self] _ in
-            guard let self, let player = self.player else { return .commandFailed }
-            player.skipForward()
+        center.skipForwardCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.player?.skipForward() }
             return .success
         }
         center.skipBackwardCommand.preferredIntervals = [30]
-        center.skipBackwardCommand.addTarget { [weak self] _ in
-            guard let self, let player = self.player else { return .commandFailed }
-            player.skipBackward()
+        center.skipBackwardCommand.addTarget { @Sendable [weak self] _ in
+            Task { @MainActor in self?.player?.skipBackward() }
             return .success
         }
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
-            guard let self,
-                  let player = self.player,
-                  let posEvent = event as? MPChangePlaybackPositionCommandEvent
-            else { return .commandFailed }
-            player.seek(to: posEvent.positionTime)
+        center.changePlaybackPositionCommand.addTarget { @Sendable [weak self] event in
+            guard let position = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime else {
+                return .commandFailed
+            }
+            Task { @MainActor in self?.player?.seek(to: position) }
             return .success
         }
     }
@@ -112,7 +110,7 @@ final class NowPlayingController {
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = player.currentTime
         info[MPNowPlayingInfoPropertyPlaybackRate] = player.isPlaying ? Double(player.rate) : 0.0
         if let cover = coverImage {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { _ in cover }
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: cover.size) { @Sendable _ in cover }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
         MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused

@@ -5,8 +5,7 @@ import XCTest
 final class SettingsStoreTests: XCTestCase {
     private var suiteDefaults: UserDefaults!
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
         let name = "abs.tests.\(UUID().uuidString)"
         suiteDefaults = UserDefaults(suiteName: name)!
     }

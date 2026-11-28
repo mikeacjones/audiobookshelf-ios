@@ -1,6 +1,6 @@
 import Foundation
 
-struct APIClient {
+struct APIClient: Sendable {
     let baseURL: URL
     let token: String?
     let session: URLSession
@@ -10,12 +10,12 @@ struct APIClient {
     /// When set, supplies the bearer token for each request instead of the
     /// `token` snapshot. Access tokens expire (one hour by default on
     /// AudiobookShelf 2.26+), so long-lived clients must read the current one.
-    var currentToken: (() -> String?)?
+    var currentToken: (@Sendable () -> String?)?
 
     /// Called with the rejected token when the server answers 401. Returns a
     /// replacement token to retry the request with, or nil when the session
     /// can't be recovered.
-    var authRecovery: ((String?) async -> String?)?
+    var authRecovery: (@Sendable (String?) async -> String?)?
 
     /// One session for every client. `AuthStore.client` builds a new
     /// `APIClient` per call, and a `URLSession` per client is never
@@ -128,6 +128,11 @@ struct APIClient {
         let data = try encoder.encode(body)
         let req = try request("PATCH", path: path, query: query, body: data)
         return try await send(req)
+    }
+
+    func delete(_ path: String) async throws {
+        let req = try request("DELETE", path: path, query: [], body: nil)
+        _ = try await send(req) as EmptyResponse
     }
 
     func postVoid<B: Encodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws {

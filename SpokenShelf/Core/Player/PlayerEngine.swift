@@ -59,8 +59,8 @@ final class PlayerEngine {
 
     // MARK: - Dependencies
 
-    private let service: () -> LibraryService
-    private let tokenProvider: () -> String?
+    private let service: @MainActor () -> LibraryService
+    private let tokenProvider: @MainActor () -> String?
     private let deviceID: String
     var downloadStore: DownloadStore?
     var progressStore = PlaybackProgressStore()
@@ -97,6 +97,9 @@ final class PlayerEngine {
     /// True between swapping the player's file and the seek into it
     /// landing, so time-observer ticks from the old position are ignored.
     private var isSwitchingTrack = false
+    /// Counts file swaps, so a seek completion from an earlier swap can't
+    /// clear the flag for a later one.
+    private var switchGeneration = 0
 
     /// Whether `session` is still open on the server and should receive
     /// sync and close calls.
@@ -109,10 +112,15 @@ final class PlayerEngine {
     private var mediaServicesResetObserver: NSObjectProtocol?
     private var becameActiveObserver: NSObjectProtocol?
     private var progressSyncTask: Task<Void, Never>?
+    /// The one sync allowed in flight, and whether another was asked for
+    /// while it ran. See `requestSync`.
+    private var syncTask: Task<Void, Never>?
+    private var syncRequested = false
+    private var closeTask: Task<Void, Never>?
 
     init(
-        service: @escaping () -> LibraryService,
-        tokenProvider: @escaping () -> String?,
+        service: @escaping @MainActor () -> LibraryService,
+        tokenProvider: @escaping @MainActor () -> String?,
         deviceID: String
     ) {
         self.service = service
@@ -132,9 +140,13 @@ final class PlayerEngine {
             forName: AVAudioSession.interruptionNotification,
             object: nil,
             queue: .main
-        ) { [weak self] note in
+        ) { @Sendable [weak self] note in
+            // Read the payload here: `Notification` can't cross to the main actor.
+            let info = note.userInfo
+            let type = (info?[AVAudioSessionInterruptionTypeKey] as? UInt).flatMap(AVAudioSession.InterruptionType.init(rawValue:))
+            let options = AVAudioSession.InterruptionOptions(rawValue: info?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
             Task { @MainActor in
-                self?.handleInterruption(note)
+                self?.handleInterruption(type: type, options: options)
             }
         }
     }
@@ -144,7 +156,7 @@ final class PlayerEngine {
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { @Sendable [weak self] _ in
             Task { @MainActor in
                 self?.recoverPlaybackPresentation(reactivateSession: true)
             }
@@ -154,7 +166,7 @@ final class PlayerEngine {
             forName: UIApplication.didBecomeActiveNotification,
             object: nil,
             queue: .main
-        ) { [weak self] _ in
+        ) { @Sendable [weak self] _ in
             Task { @MainActor in
                 self?.recoverPlaybackPresentation(reactivateSession: false)
             }
@@ -169,10 +181,8 @@ final class PlayerEngine {
         nowPlaying?.refreshMetadata()
     }
 
-    private func handleInterruption(_ note: Notification) {
-        guard let info = note.userInfo,
-              let rawType = info[AVAudioSessionInterruptionTypeKey] as? UInt,
-              let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+    private func handleInterruption(type: AVAudioSession.InterruptionType?, options opts: AVAudioSession.InterruptionOptions) {
+        guard let type else { return }
         switch type {
         case .began:
             // System paused us. Reflect that in our state + Now Playing
@@ -183,8 +193,6 @@ final class PlayerEngine {
                 nowPlaying?.refreshElapsed()
             }
         case .ended:
-            let rawOpts = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
-            let opts = AVAudioSession.InterruptionOptions(rawValue: rawOpts)
             if opts.contains(.shouldResume), loadedItem != nil {
                 // Reactivate the session — the system deactivated it
                 // during the interruption — then kick playback back on.
@@ -218,8 +226,8 @@ final class PlayerEngine {
         lastError = nil
         chapters = []
         session = nil
-        duration = item.duration
-        currentTime = progressStore.record(for: item.id)?.currentTime ?? 0
+        duration = Self.sane(item.duration) ?? 0
+        currentTime = Self.sane(progressStore.record(for: item.id)?.currentTime ?? 0) ?? 0
         coverURL = service().coverURL(itemId: item.id)
         nowPlaying?.refreshMetadata()
         do {
@@ -234,12 +242,13 @@ final class PlayerEngine {
             self.sessionIsOpen = true
             self.listenedSinceSync = 0
             self.chapters = chs.isEmpty ? (sess.chapters ?? []) : chs
-            self.duration = sess.duration > 0 ? sess.duration : item.duration
-            self.currentTime = startTime(
+            self.duration = Self.sane(sess.duration).flatMap { $0 > 0 ? $0 : nil } ?? Self.sane(item.duration) ?? 0
+            let resume = startTime(
                 serverTime: sess.currentTime,
                 local: progressStore.record(for: item.id),
                 preferLocal: hadPendingLocalProgress
             )
+            self.currentTime = min(Self.sane(resume) ?? 0, self.duration)
             self.coverURL = svc.coverURL(itemId: item.id)
 
             let streaming = try configurePlayer(session: sess, service: svc, startTime: currentTime)
@@ -297,16 +306,27 @@ final class PlayerEngine {
             } else {
                 throw PlayerError.invalidTrackURL
             }
-            let start = track.startOffset ?? offset
-            built.append(Track(url: url, headers: headers, startOffset: start, duration: track.duration))
-            offset = start + track.duration
+            // Offsets and durations are server data: keep only values that
+            // can sit on a timeline.
+            let length = Self.sane(track.duration) ?? 0
+            let start = track.startOffset.flatMap(Self.sane) ?? offset
+            built.append(Track(url: url, headers: headers, startOffset: start, duration: length))
+            offset = start + length
         }
-        configurePlayer(tracks: built, startTime: startTime)
+        configurePlayer(tracks: built.sorted { $0.startOffset < $1.startOffset }, startTime: startTime)
         return true
     }
 
     private static func tracks(from local: [LocalTrack]) -> [Track] {
-        local.map { Track(url: $0.url, headers: [:], startOffset: $0.startOffset, duration: $0.duration) }
+        local
+            .map { Track(url: $0.url, headers: [:], startOffset: sane($0.startOffset) ?? 0, duration: sane($0.duration) ?? 0) }
+            .sorted { $0.startOffset < $1.startOffset }
+    }
+
+    /// A time that is finite, non-negative and small enough for `CMTime`
+    /// (about 485 million years at timescale 600), or nil.
+    private static func sane(_ seconds: Double) -> Double? {
+        seconds.isFinite && seconds >= 0 && seconds < 1e12 ? seconds : nil
     }
 
     private func configurePlayer(tracks newTracks: [Track], startTime: Double?) {
@@ -328,6 +348,7 @@ final class PlayerEngine {
     /// the matching position inside it.
     private func loadTrack(containing time: Double, autoplay: Bool) {
         guard let player, !tracks.isEmpty else { return }
+        let time = Self.sane(time) ?? 0
         let index = trackIndex(containing: time)
         let track = tracks[index]
         trackIndex = index
@@ -336,13 +357,15 @@ final class PlayerEngine {
         let playerItem = AVPlayerItem(asset: AVURLAsset(url: track.url, options: options))
         observe(playerItem)
         isSwitchingTrack = true
+        switchGeneration += 1
+        let generation = switchGeneration
         player.replaceCurrentItem(with: playerItem)
 
         let local = max(time - track.startOffset, 0)
         if local > 0 {
-            player.seek(to: CMTime(seconds: local, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            player.seek(to: CMTime(seconds: local, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.player?.currentItem === playerItem else { return }
+                    guard let self, self.switchGeneration == generation else { return }
                     self.isSwitchingTrack = false
                 }
             }
@@ -354,10 +377,10 @@ final class PlayerEngine {
 
     private func observeTime(on player: AVPlayer) {
         let interval = CMTime(seconds: 0.5, preferredTimescale: 600)
-        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            guard let self else { return }
+        timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { @Sendable [weak self] time in
+            let seconds = time.seconds
             Task { @MainActor in
-                self.tick(itemTime: time.seconds)
+                self?.tick(itemTime: seconds)
             }
         }
     }
@@ -393,7 +416,7 @@ final class PlayerEngine {
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
-        ) { [weak self] _ in
+        ) { @Sendable [weak self] _ in
             Task { @MainActor in
                 await self?.handleTrackEnded()
             }
@@ -402,7 +425,7 @@ final class PlayerEngine {
             forName: .AVPlayerItemFailedToPlayToEndTime,
             object: item,
             queue: .main
-        ) { [weak self] _ in
+        ) { @Sendable [weak self] _ in
             Task { @MainActor in
                 await self?.recoverFromPlaybackFailure()
             }
@@ -421,6 +444,7 @@ final class PlayerEngine {
         currentTime = duration
         stopProgressSync()
         nowPlaying?.refreshElapsed()
+        await syncTask?.value
         await syncProgress(finished: true)
     }
 
@@ -485,13 +509,17 @@ final class PlayerEngine {
         player?.pause()
         if state == .playing { state = .paused }
         stopProgressSync()
-        Task { await syncProgress(finished: false) }
+        requestSync()
         nowPlaying?.refreshElapsed()
     }
 
     func togglePlay() { isPlaying ? pause() : play() }
 
     func seek(to seconds: Double) {
+        // NaN and infinities reach here from arithmetic on bad server data
+        // or an odd lock-screen event; a CMTime built from one makes
+        // AVPlayer throw.
+        guard seconds.isFinite else { return }
         let clamped = min(max(seconds, 0), max(duration, 0))
         currentTime = clamped
         if !tracks.isEmpty, trackIndex(containing: clamped) != trackIndex {
@@ -500,7 +528,7 @@ final class PlayerEngine {
             let local = clamped - (tracks.indices.contains(trackIndex) ? tracks[trackIndex].startOffset : 0)
             player?.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
-        Task { await syncProgress(finished: false) }
+        requestSync()
     }
 
     /// Skip by `seconds`, or by the user's configured `skipInterval`.
@@ -532,7 +560,7 @@ final class PlayerEngine {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 30 * 1_000_000_000)
                 guard let self, !Task.isCancelled else { return }
-                await self.syncProgress(finished: false)
+                self.requestSync()
             }
         }
     }
@@ -540,6 +568,31 @@ final class PlayerEngine {
     private func stopProgressSync() {
         progressSyncTask?.cancel()
         progressSyncTask = nil
+    }
+
+    /// Asks for the current position to be reported, keeping at most one
+    /// request in flight. Scrubbing calls `seek` many times a second; a
+    /// request per call queues up dozens that reach the server out of
+    /// order and keep landing after playback has stopped. Requests made
+    /// while one is running collapse into a single follow-up that sends
+    /// the latest position.
+    private func requestSync() {
+        syncRequested = true
+        guard syncTask == nil else { return }
+        syncTask = Task { [weak self] in
+            while let self, self.syncRequested {
+                self.syncRequested = false
+                await self.syncProgress(finished: false)
+            }
+            self?.syncTask = nil
+        }
+    }
+
+    /// Waits for the position sync and session close that are under way.
+    /// The app never needs this; tests use it to know the server is quiet.
+    func waitForPendingServerCalls() async {
+        await syncTask?.value
+        await closeTask?.value
     }
 
     /// Reports the position to the server. With an open playback session
@@ -599,7 +652,12 @@ final class PlayerEngine {
         let body = SessionCloseBody(currentTime: currentTime, timeListened: listenedSinceSync, duration: duration)
         listenedSinceSync = 0
         let svc = service()
-        Task {
+        // After any sync still in flight, so the close carries the final
+        // position and is the last thing the server hears.
+        syncRequested = false
+        let inFlight = syncTask
+        closeTask = Task {
+            await inFlight?.value
             try? await svc.closeSession(sessionId: session.id, body: body)
         }
     }
@@ -673,6 +731,7 @@ final class PlayerEngine {
     }
 
     func teardown() {
+        syncRequested = false
         stopProgressSync()
         cancelSleepTimer()
         closeSession()

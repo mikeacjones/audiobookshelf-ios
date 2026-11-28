@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-struct ServerConfig: Equatable {
+struct ServerConfig: Equatable, Sendable {
     var url: String
     var username: String
 
@@ -19,6 +19,7 @@ struct ServerConfig: Equatable {
 }
 
 @Observable
+@MainActor
 final class ServerConfigStore {
     private let keychain: Keychain
     var config: ServerConfig

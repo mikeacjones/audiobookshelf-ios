@@ -83,7 +83,7 @@ final class DownloadStore {
     }
 
     func localURL(for part: DownloadPart) -> URL {
-        directory.appendingPathComponent(part.fileName)
+        directory.appendingPathComponent(FileNameSanitizer.storedName(part.fileName))
     }
 
     /// The book's downloaded files in playback order, or nil unless the
@@ -99,7 +99,7 @@ final class DownloadStore {
     }
 
     func localURL(for record: DownloadRecord) -> URL {
-        directory.appendingPathComponent(record.fileName)
+        directory.appendingPathComponent(FileNameSanitizer.storedName(record.fileName))
     }
 
     /// The first downloaded file, or nil unless the whole book is on disk.
