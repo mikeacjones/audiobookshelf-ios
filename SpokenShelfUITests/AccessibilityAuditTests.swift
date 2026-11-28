@@ -25,6 +25,11 @@ final class AccessibilityAuditTests: XCTestCase {
                 || element.identifier == "AirPlay" {
                 return true
             }
+            // The search field's own clear button is 20 points square;
+            // it is the system's, inside the field ignored above.
+            if issue.auditType == .hitRegion, issue.element?.elementType == .button, issue.element?.label == "Clear text" {
+                return true
+            }
             // "Nearly passed" is the system's own secondary label colour;
             // and text sliding under the translucent tab bar and mini
             // player is measured against the bar, not the page.
@@ -77,6 +82,20 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("home.settings").tap()
         XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
         try audit(app, "Settings")
+
+        app.element("settings.appearance").tap()
+        XCTAssertTrue(app.element("appearance.mode").waitForExistence(timeout: 5))
+        try audit(app, "Appearance")
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        app.tab("Library").tap()
+        app.buttons["Series"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 5))
+        app.staticTexts["Sherlock Holmes"].firstMatch.tap()
+        XCTAssertTrue(app.element("series.primary").waitForExistence(timeout: 5))
+        try audit(app, "Series")
     }
 
     /// The largest accessibility text size on each screen, attached as

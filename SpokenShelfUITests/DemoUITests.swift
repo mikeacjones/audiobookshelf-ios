@@ -299,6 +299,18 @@ final class DemoUITests: XCTestCase {
         partWay.name = "E2-Series-PartWay"
         partWay.lifetime = .keepAlways
         add(partWay)
+
+        // The series menu queues what is left; doing it twice adds nothing.
+        app.element("series.more").tap()
+        let addRemaining = app.buttons.matching(NSPredicate(format: "label CONTAINS 'to Up Next'")).firstMatch
+        XCTAssertTrue(addRemaining.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download Next'")).firstMatch.exists)
+        addRemaining.tap()
+        app.element("series.more").tap()
+        XCTAssertTrue(addRemaining.waitForExistence(timeout: 5))
+        XCTAssertFalse(addRemaining.isEnabled, "everything left is already queued")
+        // Dismiss the menu.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)).tap()
     }
 
     func testSearchFindsBooksAuthorsAndNarrators() {
