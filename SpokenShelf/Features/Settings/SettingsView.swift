@@ -61,15 +61,29 @@ struct SettingsView: View {
                          : "With scrubbing off, the lock screen's progress bar can't be dragged, so a stray touch can't move you hours.")
                 }
 
-                Section("Downloads") {
+                Section {
                     Toggle("Download Books When I Start Them", isOn: $settings.autoDownload)
-                    Toggle("Also Download the Next in Series", isOn: $settings.autoDownloadNextInSeries)
+                    Picker("Download the Next in Series", selection: $settings.nextInSeriesDownload) {
+                        ForEach(SettingsStore.NextInSeriesDownload.allCases) { Text($0.label).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.nextInSeries")
                     Toggle("Download over Cellular", isOn: $settings.downloadOverCellular)
                     Picker("Remove Finished Downloads", selection: $settings.removeFinished) {
                         ForEach(RemoveFinished.allCases) { Text($0.label).tag($0) }
                     }
                     NavigationLink("Storage") { StorageView() }
                         .accessibilityIdentifier("settings.storage")
+                } header: {
+                    Text("Downloads")
+                } footer: {
+                    switch settings.nextInSeriesDownload {
+                    case .off:
+                        EmptyView()
+                    case .atStart:
+                        Text("When you start a book in a series, the book after it downloads too.")
+                    case .atHalf, .atEighty:
+                        Text("The next book in a series downloads once you are that far through the one you're listening to, so it is ready when you finish without filling your iPhone early.")
+                    }
                 }
 
                 Section("Sleep Timer") {

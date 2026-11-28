@@ -147,6 +147,40 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.downloads.record(for: book.id))
     }
 
+    func test_nextInSeriesDownloadsAtTheChosenPoint() async throws {
+        let series = try seriesWithThreeBooks()
+        let first = try XCTUnwrap(model.cache.book(id: series.books[0].bookID))
+        let second = series.books[1].bookID
+        model.settings.autoDownload = false
+        defer {
+            model.settings.nextInSeriesDownload = .off
+            model.downloadManager.remove(id: second)
+        }
+
+        // 80%: nothing at the start of the book.
+        model.settings.nextInSeriesDownload = .atEighty
+        await model.player.load(item: first)
+        model.checkNextInSeriesDownload()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(model.downloads.record(for: second), "not until 80% of the first book")
+
+        // Off: nothing at all.
+        model.settings.nextInSeriesDownload = .off
+        model.checkNextInSeriesDownload()
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertNil(model.downloads.record(for: second))
+
+        // Changed to "when I start" while the book is loaded: the next
+        // check asks for the second book, once.
+        model.settings.nextInSeriesDownload = .atStart
+        model.checkNextInSeriesDownload()
+        // The download is started from a task, so its record appears a moment later.
+        let deadline = Date().addingTimeInterval(10)
+        while model.downloads.record(for: second) == nil, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertNotNil(model.downloads.record(for: second), "the next book is requested as soon as this one is playing")
+        XCTAssertNil(model.downloads.record(for: series.books[2].bookID), "only the next book, not the rest of the series")
+    }
+
     func test_startingABookDownloadsItAutomaticallyAndSwitchesToTheFiles() async throws {
         let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
         model.settings.autoDownload = true

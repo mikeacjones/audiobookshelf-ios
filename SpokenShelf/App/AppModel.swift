@@ -537,15 +537,21 @@ final class AppModel {
     /// "Download books when I start them": a book that starts streaming is
     /// saved for offline use, on Wi-Fi unless cellular is allowed.
     private func autoDownloadOnPlay(_ item: LibraryItem) {
+        // "When I Start a Book" should not wait for the first player tick.
+        checkNextInSeriesDownload()
         guard settings.autoDownload, downloads.record(for: item.id) == nil else { return }
         download(item, automatic: true)
     }
 
     /// "Also download the next book in the series", once the current book
     /// passes 80%.
-    private func checkNextInSeriesDownload() {
-        guard settings.autoDownloadNextInSeries, let item = player.loadedItem,
-              player.progress >= 0.8, !nextInSeriesRequested.contains(item.id) else { return }
+    /// "Download the Next in Series": asked once per book, when playback
+    /// reaches the point the setting names (the start, half or 80%).
+    /// Checked on every player tick, so a change to the setting takes
+    /// effect in the book that is playing.
+    func checkNextInSeriesDownload() {
+        guard let item = player.loadedItem, settings.nextInSeriesDownload.isDue(progress: player.progress),
+              !nextInSeriesRequested.contains(item.id) else { return }
         nextInSeriesRequested.insert(item.id)
         guard let next = nextInSeries(after: item), downloads.record(for: next.id) == nil else { return }
         download(next, automatic: true)
