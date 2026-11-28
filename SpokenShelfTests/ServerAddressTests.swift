@@ -81,3 +81,78 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertNotEqual(verifier, challenge)
     }
 }
+
+/// The sign-in screen's connection test, against a server that answers
+/// well, badly, or not at all.
+final class ServerProbeTests: XCTestCase {
+    override func tearDown() async throws { OfflineURLProtocol.reset() }
+
+    private func probe() -> ServerProbe {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineURLProtocol.self]
+        return ServerProbe(session: URLSession(configuration: config))
+    }
+
+    func test_anAudiobookshelfServerIsReachableWithItsVersion() async throws {
+        OfflineURLProtocol.handler = { _ in (200, Data(#"{"app":"audiobookshelf","serverVersion":"2.38.0","isInit":true}"#.utf8)) }
+        let result = await probe().check("books.example.com", headers: ["X-Proxy-Key": "k"])
+        XCTAssertEqual(result, .reachable(version: "2.38.0"))
+        XCTAssertTrue(result.isReachable)
+        // The scheme is added as sign-in adds it, /status is asked, and
+        // the proxy's headers go along.
+        let request = try XCTUnwrap(OfflineURLProtocol.receivedRequests.last)
+        XCTAssertEqual(request.url?.absoluteString, "https://books.example.com/status")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Proxy-Key"), "k")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"), "no credentials are sent")
+    }
+
+    func test_aSubpathAndPlainHTTPAreKept() async throws {
+        OfflineURLProtocol.handler = { _ in (200, Data(#"{"app":"audiobookshelf"}"#.utf8)) }
+        let result = await probe().check("http://192.168.1.10:13378/abs")
+        XCTAssertEqual(result, .reachable(version: nil))
+        XCTAssertEqual(OfflineURLProtocol.receivedRequests.last?.url?.absoluteString, "http://192.168.1.10:13378/abs/status")
+    }
+
+    func test_somethingElseAnsweringIsNotAudiobookshelf() async {
+        let bodies: [(Int, String)] = [
+            (200, "<html>Sign in to continue</html>"),
+            (200, #"{"app":"jellyfin","serverVersion":"10"}"#),
+            (200, #"{"serverVersion":"2.38.0"}"#),
+            (200, ""),
+            (200, "[]"),
+            (404, "Not found"),
+            (502, "Bad gateway"),
+            // An error page that happens to carry the right JSON is still an error.
+            (500, #"{"app":"audiobookshelf"}"#),
+        ]
+        for (status, body) in bodies {
+            OfflineURLProtocol.handler = { _ in (status, Data(body.utf8)) }
+            let result = await probe().check("https://example.com")
+            XCTAssertEqual(result, .notAudiobookshelf(status: status), "\(status) \(body)")
+            XCTAssertFalse(result.isReachable)
+        }
+    }
+
+    func test_noAnswerIsUnreachableWithAReason() async {
+        // No handler: every request fails as offline.
+        let result = await probe().check("https://example.com")
+        guard case .unreachable(let reason) = result else { return XCTFail("expected unreachable, got \(result)") }
+        XCTAssertEqual(reason, "This iPhone is offline.")
+        XCTAssertTrue(result.message.hasPrefix("No answer."))
+    }
+
+    func test_textThatIsNotAnAddressSendsNothing() async {
+        for text in ["", "   ", "http://", "https:// ", "not a url with spaces"] {
+            let result = await probe().check(text)
+            XCTAssertEqual(result, .invalidAddress, "'\(text)'")
+        }
+        XCTAssertTrue(OfflineURLProtocol.receivedRequests.isEmpty)
+    }
+
+    func test_everyFailureReasonSaysWhatToCheck() {
+        XCTAssertTrue(ServerProbe.reason(URLError(.cannotConnectToHost)).contains("port"))
+        XCTAssertTrue(ServerProbe.reason(URLError(.cannotFindHost)).contains("host name"))
+        XCTAssertTrue(ServerProbe.reason(URLError(.timedOut)).contains("in time"))
+        XCTAssertTrue(ServerProbe.reason(URLError(.secureConnectionFailed)).contains("http://"))
+    }
+}
