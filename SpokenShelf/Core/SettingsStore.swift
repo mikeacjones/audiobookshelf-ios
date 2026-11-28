@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ShelfCore
 
 /// Every user setting, with the defaults from the redesign. Values live in
 /// UserDefaults under `settings.v2.*`; secrets (custom headers) live in the

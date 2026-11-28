@@ -216,7 +216,7 @@ final class AppModel {
         restoreLastBook()
         removeFinishedDownloads()
         preloadCovers()
-        DiagnosticsLog.shared.startMetricKit()
+        MetricKitReporter.shared.start()
     }
 
     /// After sign-in is known: sync, flush queued changes, upload offline

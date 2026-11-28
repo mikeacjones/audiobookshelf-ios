@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// One sheet: Appearance, five groups, then About.

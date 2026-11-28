@@ -106,3 +106,17 @@ public struct StartSessionRequest: Encodable, Sendable {
         )
     }
 }
+
+extension Array where Element == BookChapter {
+    /// The chapter playing at `time`. A time at or past the last chapter's
+    /// start counts as the last chapter, so the end of the book has one.
+    public func chapter(at time: Double) -> BookChapter? {
+        if let hit = first(where: { time >= $0.start && time < $0.end }) {
+            return hit
+        }
+        if let last, time >= last.start {
+            return last
+        }
+        return nil
+    }
+}

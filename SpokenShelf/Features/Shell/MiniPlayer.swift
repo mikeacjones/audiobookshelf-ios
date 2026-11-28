@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// The system bottom accessory while a book is loaded: cover, title, a

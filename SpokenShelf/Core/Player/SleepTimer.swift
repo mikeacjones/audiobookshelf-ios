@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import CoreMotion
+import ShelfCore
 import UIKit
 
 /// What the sleep timer needs from the player. `PlayerEngine` conforms;

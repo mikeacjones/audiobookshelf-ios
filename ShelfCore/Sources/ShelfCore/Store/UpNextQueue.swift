@@ -5,55 +5,61 @@ import Observation
 /// current one. Persisted in the library database.
 @Observable
 @MainActor
-final class UpNextQueue {
-    private(set) var itemIDs: [String] = []
+public final class UpNextQueue {
+    public private(set) var itemIDs: [String] = []
     @ObservationIgnored private let database: LibraryDatabase
 
-    init(database: LibraryDatabase) {
+    public init(database: LibraryDatabase) {
         self.database = database
         itemIDs = (try? database.reader.query("SELECT itemId FROM queue ORDER BY position") { $0.text(0) }) ?? []
     }
 
-    func contains(_ id: String) -> Bool { itemIDs.contains(id) }
+    public func contains(_ id: String) -> Bool { itemIDs.contains(id) }
 
     /// Adds to the end; a book already queued keeps its place.
-    func append(_ id: String) {
+    public func append(_ id: String) {
         guard !itemIDs.contains(id) else { return }
         itemIDs.append(id)
         persist()
     }
 
     /// Puts the book first.
-    func playNext(_ id: String) {
+    public func playNext(_ id: String) {
         itemIDs.removeAll { $0 == id }
         itemIDs.insert(id, at: 0)
         persist()
     }
 
-    func remove(_ id: String) {
+    public func remove(_ id: String) {
         itemIDs.removeAll { $0 == id }
         persist()
     }
 
-    func move(from source: IndexSet, to destination: Int) {
-        itemIDs.move(fromOffsets: source, toOffset: destination)
+    public func move(from source: IndexSet, to destination: Int) {
+        // The same result as SwiftUI's `move(fromOffsets:toOffset:)`, which
+        // this package does not import: the moved books keep their order
+        // and land where `destination` pointed before they were lifted out.
+        let moved = source.map { itemIDs[$0] }
+        let landing = destination - source.count(in: 0..<destination)
+        for index in source.reversed() { itemIDs.remove(at: index) }
+        itemIDs.insert(contentsOf: moved, at: landing)
         persist()
     }
 
-    func remove(atOffsets offsets: IndexSet) {
-        itemIDs.remove(atOffsets: offsets)
+    public func remove(atOffsets offsets: IndexSet) {
+        for index in offsets.reversed() { itemIDs.remove(at: index) }
         persist()
     }
 
     /// Takes the first book off the queue.
-    func popFirst() -> String? {
+    public func popFirst() -> String? {
         guard !itemIDs.isEmpty else { return nil }
         let first = itemIDs.removeFirst()
         persist()
         return first
     }
 
-    func removeAll() {
+    public func removeAll() {
         itemIDs = []
         persist()
     }

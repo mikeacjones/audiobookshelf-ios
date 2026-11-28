@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// Sign-in when signed out, the shell when signed in. The shell appears on

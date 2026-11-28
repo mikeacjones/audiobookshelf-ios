@@ -1,14 +1,13 @@
 import Foundation
 import Observation
-import ShelfCore
 
 @Observable
 @MainActor
-final class ServerConfigStore {
+public final class ServerConfigStore {
     private let keychain: Keychain
-    var config: ServerConfig
+    public var config: ServerConfig
 
-    init(keychain: Keychain = .init()) {
+    public init(keychain: Keychain = .init()) {
         self.keychain = keychain
         var headers: [String: String] = [:]
         if let raw = keychain.get(Keychain.Key.customHeaders), let data = raw.data(using: .utf8),
@@ -24,9 +23,9 @@ final class ServerConfigStore {
         )
     }
 
-    var customHeaders: [String: String] { config.customHeaders }
+    public var customHeaders: [String: String] { config.customHeaders }
 
-    func save(url: String, username: String, password: String) throws {
+    public func save(url: String, username: String, password: String) throws {
         try keychain.set(url, for: Keychain.Key.serverURL)
         try keychain.set(username, for: Keychain.Key.username)
         try keychain.set(password, for: Keychain.Key.password)
@@ -36,7 +35,7 @@ final class ServerConfigStore {
     }
 
     /// Saves the address and user without a password (single sign-on).
-    func save(url: String, username: String) throws {
+    public func save(url: String, username: String) throws {
         try keychain.set(url, for: Keychain.Key.serverURL)
         try keychain.set(username, for: Keychain.Key.username)
         keychain.delete(Keychain.Key.password)
@@ -45,18 +44,18 @@ final class ServerConfigStore {
         config.useLocal = false
     }
 
-    func setLocalURL(_ value: String) {
+    public func setLocalURL(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty { keychain.delete(Keychain.Key.localURL) } else { try? keychain.set(trimmed, for: Keychain.Key.localURL) }
         config.localURL = trimmed
         config.useLocal = false
     }
 
-    func setUseLocal(_ useLocal: Bool) {
+    public func setUseLocal(_ useLocal: Bool) {
         if config.useLocal != useLocal { config.useLocal = useLocal }
     }
 
-    func setCustomHeaders(_ headers: [String: String]) {
+    public func setCustomHeaders(_ headers: [String: String]) {
         let cleaned = headers.filter { Self.isValidHeaderName($0.key) && !$0.value.contains("\n") }
         if cleaned.isEmpty {
             keychain.delete(Keychain.Key.customHeaders)
@@ -67,20 +66,20 @@ final class ServerConfigStore {
     }
 
     /// RFC 9110 token characters; and never a header the app sets itself.
-    static func isValidHeaderName(_ name: String) -> Bool {
+    public static func isValidHeaderName(_ name: String) -> Bool {
         let reserved: Set<String> = ["authorization", "content-type", "accept", "host", "content-length", "x-refresh-token", "x-return-tokens"]
         guard !name.isEmpty, !reserved.contains(name.lowercased()) else { return false }
         let allowed = CharacterSet(charactersIn: "!#$%&'*+-.^_`|~").union(.alphanumerics)
         return name.unicodeScalars.allSatisfy { $0.isASCII && allowed.contains($0) }
     }
 
-    func storedPassword() -> String? {
+    public func storedPassword() -> String? {
         keychain.get(Keychain.Key.password)
     }
 
     /// Forgets the saved password. The URL and username stay so the login
     /// form can be prefilled.
-    func clear() {
+    public func clear() {
         keychain.delete(Keychain.Key.password)
         config.useLocal = false
     }
@@ -90,10 +89,10 @@ final class ServerConfigStore {
 /// each network change it asks the local address for the signed-in user
 /// (1.5-second timeout); when that answers with the same user id the
 /// server is the same one, and requests go there.
-actor ServerAddressResolver {
+public actor ServerAddressResolver {
     private let session: URLSession
 
-    init(session: URLSession? = nil) {
+    public init(session: URLSession? = nil) {
         if let session {
             self.session = session
         } else {
@@ -105,7 +104,7 @@ actor ServerAddressResolver {
         }
     }
 
-    func localAddressAnswers(_ local: URL, token: String?, userID: String, headers: [String: String]) async -> Bool {
+    public func localAddressAnswers(_ local: URL, token: String?, userID: String, headers: [String: String]) async -> Bool {
         guard let token, !token.isEmpty else { return false }
         let client = APIClient(baseURL: local, token: token, session: session, decoder: JSONDecoder(), encoder: JSONEncoder(), extraHeaders: headers)
         guard let me: AuthUser = try? await client.get("/api/me") else { return false }
