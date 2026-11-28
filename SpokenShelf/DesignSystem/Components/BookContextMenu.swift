@@ -17,6 +17,7 @@ private struct BookContextMenu: ViewModifier {
     @Environment(DownloadStore.self) private var downloads
     @Environment(DownloadManagerHolder.self) private var holder
     @Environment(AuthStore.self) private var auth
+    @Environment(SettingsStore.self) private var settings
 
     func body(content: Content) -> some View {
         content.contextMenu {
@@ -80,28 +81,7 @@ private struct BookContextMenu: ViewModifier {
 
     private func startDownload() async {
         do {
-            let session = try await LibraryService(client: auth.client)
-                .startPlaybackSession(itemId: item.id, deviceId: DeviceID.current)
-            guard let track = session.audioTracks.first else { return }
-            let rel = track.contentUrl.hasPrefix("/") ? track.contentUrl : "/" + track.contentUrl
-            guard var url = URL(string: rel, relativeTo: auth.client.baseURL)?.absoluteURL else { return }
-            if let token = auth.token, !token.isEmpty,
-               var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                var items = comps.queryItems ?? []
-                items.append(URLQueryItem(name: "token", value: token))
-                comps.queryItems = items
-                if let signed = comps.url { url = signed }
-            }
-            let ext = url.pathExtension.isEmpty ? "m4b" : url.pathExtension
-            let fileName = DownloadButton.makeFileName(for: item, ext: ext)
-            let coverURL = LibraryService(client: auth.client).coverURL(itemId: item.id, token: auth.token)
-            holder.manager.start(
-                item: item,
-                audioURL: url,
-                fileName: fileName,
-                coverURL: coverURL,
-                chapters: session.chapters
-            )
+            try await holder.manager.startDownload(item: item, auth: auth, allowsCellular: settings.downloadCellular)
         } catch {
             #if DEBUG
             print("[BookContextMenu] download start failed: \(error)")

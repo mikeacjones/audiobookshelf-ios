@@ -79,16 +79,39 @@ struct LibraryService {
         _ = try await client.post("/api/session/\(sessionId)/sync", body: body) as EmptyResponse
     }
 
-    /// Builds the cover URL. Token is passed via query param because iOS
-    /// image loaders (`AsyncImage`, `URLSession` image caching) don't let us
-    /// easily attach auth headers to cache keys.
-    func coverURL(itemId: String, token: String?) -> URL? {
-        var comps = URLComponents(url: client.baseURL, resolvingAgainstBaseURL: false)
-        comps?.path = "/api/items/\(itemId)/cover"
-        if let token, !token.isEmpty {
-            comps?.queryItems = [URLQueryItem(name: "token", value: token)]
-        }
-        return comps?.url
+    /// Builds the cover URL. The server serves covers without
+    /// authentication, so the URL carries no token: that keeps the token out
+    /// of logs and keeps the URL stable as a cache key across token refreshes.
+    func coverURL(itemId: String) -> URL? {
+        try? client.url("/api/items/\(itemId)/cover")
+    }
+
+    /// Absolute URL for a track's `contentUrl`. Needs an `Authorization`
+    /// header to fetch.
+    func contentURL(for track: AudioTrack) -> URL? {
+        try? client.url(track.contentUrl)
+    }
+
+    /// Token-free URL for a direct-play track of an open playback session
+    /// (`GET /public/session/:id/track/:index`, AudiobookShelf 2.22.0+). It
+    /// stays valid for as long as the session is open, so a stream outlives
+    /// the one-hour access token. Nil when the session can't be served this
+    /// way (older server, or a transcode whose `contentUrl` is an HLS
+    /// playlist).
+    func publicTrackURL(for track: AudioTrack, in session: PlaybackSession) -> URL? {
+        guard session.playMethod == PlaybackSession.directPlay,
+              ServerVersion.isAtLeast(session.serverVersion, major: 2, minor: 22)
+        else { return nil }
+        return try? client.url("/public/session/\(session.id)/track/\(track.index)")
+    }
+}
+
+enum ServerVersion {
+    static func isAtLeast(_ version: String?, major: Int, minor: Int) -> Bool {
+        guard let version else { return false }
+        let parts = version.split(separator: ".").map { Int($0.prefix(while: \.isNumber)) ?? 0 }
+        guard parts.count >= 2 else { return false }
+        return (parts[0], parts[1]) >= (major, minor)
     }
 }
 

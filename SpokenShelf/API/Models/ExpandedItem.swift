@@ -12,4 +12,6 @@ struct ExpandedMedia: Decodable {
     let id: String
     let chapters: [BookChapter]?
     let duration: Double?
+    /// One entry per audio file, in playback order.
+    let tracks: [AudioTrack]?
 }

@@ -33,7 +33,6 @@ final class LibraryStore {
     }
 
     private let service: LibraryService
-    private let token: String?
     private let downloadStore: DownloadStore?
     private let progressStore: PlaybackProgressStore?
     private let pageSize = 60
@@ -68,12 +67,10 @@ final class LibraryStore {
 
     init(
         service: LibraryService,
-        token: String?,
         downloadStore: DownloadStore? = nil,
         progressStore: PlaybackProgressStore? = nil
     ) {
         self.service = service
-        self.token = token
         self.downloadStore = downloadStore
         self.progressStore = progressStore
     }
@@ -83,7 +80,7 @@ final class LibraryStore {
     }
 
     func coverURL(for item: LibraryItem) -> URL? {
-        service.coverURL(itemId: item.id, token: token)
+        service.coverURL(itemId: item.id)
     }
 
     var bookShelves: [PersonalizedShelf] {

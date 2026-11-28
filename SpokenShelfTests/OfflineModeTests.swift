@@ -125,6 +125,154 @@ final class OfflineAuthTests: XCTestCase {
 
         XCTAssertEqual(auth.state, .signedOut)
     }
+
+    private func makeAuth(password: String? = nil) throws -> (AuthStore, Keychain) {
+        let keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+        try keychain.set("https://offline.example.com", for: Keychain.Key.serverURL)
+        try keychain.set("mjones", for: Keychain.Key.username)
+        if let password { try keychain.set(password, for: Keychain.Key.password) }
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: offlineClient)
+        return (auth, keychain)
+    }
+
+    private static func loginJSON(access: String, refresh: String?) -> Data {
+        let refreshJSON = refresh.map { "\"\($0)\"" } ?? "null"
+        return Data("""
+        {"user": {"id": "user-1", "username": "mjones", "type": "root", "token": "legacy", "accessToken": "\(access)", "refreshToken": \(refreshJSON)}}
+        """.utf8)
+    }
+
+    private static let meJSON = Data(#"{"id": "user-1", "username": "mjones", "type": "root"}"#.utf8)
+
+    func test_signInAsksForRefreshTokenAndStoresBothTokens() async throws {
+        OfflineURLProtocol.handler = { _ in (200, Self.loginJSON(access: "access-1", refresh: "refresh-1")) }
+        let (auth, keychain) = try makeAuth()
+
+        await auth.signIn(url: "https://offline.example.com", username: "mjones", password: "hunter2")
+
+        guard case .signedIn = auth.state else { return XCTFail("Expected sign-in to succeed: \(auth.lastError ?? "")") }
+        let login = try XCTUnwrap(OfflineURLProtocol.receivedRequests.first)
+        XCTAssertEqual(login.url?.path, "/login")
+        XCTAssertEqual(login.value(forHTTPHeaderField: "x-return-tokens"), "true")
+        XCTAssertEqual(auth.token, "access-1")
+        XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-1")
+        XCTAssertNil(keychain.get(Keychain.Key.token), "the legacy token is not kept once an access token exists")
+    }
+
+    func test_expiredAccessTokenIsRefreshedAndTheRequestRetried() async throws {
+        let (auth, keychain) = try makeAuth()
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-1", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/auth/refresh":
+                guard request.value(forHTTPHeaderField: "x-refresh-token") == "refresh-1" else { return (401, Data()) }
+                return (200, Self.loginJSON(access: "access-new", refresh: "refresh-2"))
+            case "/api/me":
+                let ok = request.value(forHTTPHeaderField: "Authorization") == "Bearer access-new"
+                return ok ? (200, Self.meJSON) : (401, Data("Unauthorized".utf8))
+            default:
+                return (404, Data())
+            }
+        }
+
+        await auth.restore()
+
+        guard case .signedIn = auth.state else { return XCTFail("Expected the session to survive an expired access token") }
+        XCTAssertEqual(OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }, ["/api/me", "/auth/refresh", "/api/me"])
+        XCTAssertEqual(auth.token, "access-new")
+        XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-2", "the rotated refresh token replaces the used one")
+    }
+
+    func test_clientCreatedBeforeARefreshSendsTheCurrentToken() async throws {
+        let (auth, keychain) = try makeAuth()
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        let client = auth.client
+        try keychain.set("access-new", for: Keychain.Key.accessToken)
+        OfflineURLProtocol.handler = { _ in (200, Self.meJSON) }
+
+        let _: AuthUser = try await client.get("/api/me")
+
+        XCTAssertEqual(OfflineURLProtocol.receivedRequests.last?.value(forHTTPHeaderField: "Authorization"), "Bearer access-new")
+    }
+
+    func test_rejectedRefreshTokenFallsBackToSavedPassword() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/auth/refresh": return (401, Data())
+            case "/login": return (200, Self.loginJSON(access: "access-new", refresh: "refresh-new"))
+            case "/api/me":
+                let ok = request.value(forHTTPHeaderField: "Authorization") == "Bearer access-new"
+                return ok ? (200, Self.meJSON) : (401, Data())
+            default: return (404, Data())
+            }
+        }
+
+        await auth.restore()
+
+        guard case .signedIn = auth.state else { return XCTFail("Expected re-login with the saved password") }
+        XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-new")
+    }
+
+    func test_rejectedRefreshTokenWithoutPasswordSignsOutAndClearsTokens() async throws {
+        let (auth, keychain) = try makeAuth()
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+
+        await auth.restore()
+
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.token)
+        XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+    }
+
+    func test_legacyTokenIsUpgradedOnRestoreWhenPasswordIsSaved() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        try keychain.set("legacy-token", for: Keychain.Key.token)
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/login": return (200, Self.loginJSON(access: "access-1", refresh: "refresh-1"))
+            case "/api/me": return (200, Self.meJSON)
+            default: return (404, Data())
+            }
+        }
+
+        await auth.restore()
+
+        guard case .signedIn = auth.state else { return XCTFail("Expected restore to succeed") }
+        XCTAssertEqual(auth.token, "access-1")
+        XCTAssertNil(keychain.get(Keychain.Key.token))
+        XCTAssertEqual(
+            OfflineURLProtocol.receivedRequests.last?.value(forHTTPHeaderField: "Authorization"),
+            "Bearer access-1"
+        )
+    }
+
+    func test_signOutForgetsTokensAndPasswordAndEndsTheServerSession() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        try keychain.set("access-1", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-1", for: Keychain.Key.refreshToken)
+        let loggedOut = expectation(description: "logout request")
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/logout", request.value(forHTTPHeaderField: "x-refresh-token") == "refresh-1" {
+                loggedOut.fulfill()
+            }
+            return (200, Data("{}".utf8))
+        }
+
+        auth.signOut()
+
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertNil(auth.token)
+        XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+        XCTAssertNil(keychain.get(Keychain.Key.password))
+        XCTAssertEqual(keychain.get(Keychain.Key.username), "mjones", "kept to prefill the login form")
+        await fulfillment(of: [loggedOut], timeout: 2)
+    }
 }
 
 @MainActor
@@ -207,7 +355,6 @@ final class OfflineLibraryStoreTests: XCTestCase {
         )
         let store = LibraryStore(
             service: service,
-            token: "token",
             downloadStore: downloads,
             progressStore: progress
         )
@@ -245,7 +392,7 @@ final class OfflineLibraryStoreTests: XCTestCase {
         downloads.upsert(record)
         try Data("audio".utf8).write(to: downloads.localURL(for: record))
         let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "mjones"), token: "token"))
-        let store = LibraryStore(service: service, token: "token", downloadStore: downloads)
+        let store = LibraryStore(service: service, downloadStore: downloads)
 
         await store.load()
 
@@ -338,7 +485,7 @@ final class OfflineLibraryStoreTests: XCTestCase {
         }
         let progress = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress-online"))
         let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "mjones"), token: "token"))
-        let store = LibraryStore(service: service, token: "token", progressStore: progress)
+        let store = LibraryStore(service: service, progressStore: progress)
 
         await store.load()
 
@@ -510,5 +657,107 @@ final class PendingProgressSyncTests: XCTestCase {
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }, ["/api/me"])
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime, 70)
+    }
+
+    private static let multiFileSessionJSON = Data("""
+    {
+      "id": "sess-1",
+      "libraryItemId": "book-1",
+      "displayTitle": "Book",
+      "duration": 100,
+      "playMethod": 0,
+      "serverVersion": "2.38.0",
+      "currentTime": 10,
+      "audioTracks": [
+        {"index": 1, "duration": 60, "contentUrl": "/api/items/book-1/file/11", "mimeType": "audio/mpeg", "startOffset": 0},
+        {"index": 2, "duration": 40, "contentUrl": "/api/items/book-1/file/12", "mimeType": "audio/mpeg", "startOffset": 60}
+      ]
+    }
+    """.utf8)
+
+    private static let bookJSON = Data("""
+    {
+      "id": "book-1", "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+      "media": {"id": "m1", "metadata": {"title": "Book"}, "duration": 100, "chapters": []}
+    }
+    """.utf8)
+
+    /// Loads a two-file book against a fake server and returns the engine.
+    private func loadMultiFileBook(sync: @escaping (URLRequest) -> (Int, Data)) async throws -> PlayerEngine {
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/api/items/book-1": return (200, Self.bookJSON)
+            case "/api/items/book-1/play": return (200, Self.multiFileSessionJSON)
+            default: return sync(request)
+            }
+        }
+        let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "mjones"), token: "token"))
+        let engine = PlayerEngine(service: { service }, tokenProvider: { "token" }, deviceID: "device")
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent(UUID().uuidString))
+        let item = try JSONDecoder().decode(LibraryItem.self, from: Self.bookJSON)
+        await engine.load(item: item)
+        XCTAssertEqual(engine.state, .ready)
+        XCTAssertEqual(engine.currentTime, 10)
+        return engine
+    }
+
+    private func waitForRequest(path: String) async throws {
+        for _ in 0..<100 {
+            if OfflineURLProtocol.receivedRequests.contains(where: { $0.url?.path == path }) { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("No request to \(path)")
+    }
+
+    private func lastBody(path: String) throws -> [String: Any] {
+        let index = try XCTUnwrap(OfflineURLProtocol.receivedRequests.lastIndex(where: { $0.url?.path == path }))
+        let bodied = OfflineURLProtocol.receivedRequests[...index].filter { $0.httpMethod != "GET" }
+        let body = OfflineURLProtocol.receivedBodies[bodied.count - 1]
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+    }
+
+    func test_seekIntoSecondFileKeepsBookTimeAndSyncsThroughTheSession() async throws {
+        let engine = try await loadMultiFileBook { request in
+            request.url?.path == "/api/session/sess-1/sync" ? (200, Data("{}".utf8)) : (404, Data())
+        }
+
+        engine.seek(to: 75)
+
+        XCTAssertEqual(engine.currentTime, 75, "position is in book time, not time inside the second file")
+        try await waitForRequest(path: "/api/session/sess-1/sync")
+        let body = try lastBody(path: "/api/session/sess-1/sync")
+        XCTAssertEqual(body["currentTime"] as? Double, 75)
+        XCTAssertEqual(body["duration"] as? Double, 100)
+        XCTAssertNotNil(body["timeListened"])
+        XCTAssertFalse(
+            OfflineURLProtocol.receivedRequests.contains { $0.url?.path == "/api/me/progress/book-1" },
+            "an open session carries the progress; no separate progress update"
+        )
+    }
+
+    func test_syncFallsBackToProgressUpdateWhenServerDroppedTheSession() async throws {
+        let engine = try await loadMultiFileBook { request in
+            request.url?.path == "/api/me/progress/book-1" ? (200, Data("{}".utf8)) : (404, Data())
+        }
+
+        engine.seek(to: 30)
+
+        try await waitForRequest(path: "/api/me/progress/book-1")
+        let body = try lastBody(path: "/api/me/progress/book-1")
+        XCTAssertEqual(body["currentTime"] as? Double, 30)
+        for _ in 0..<50 where engine.progressStore.record(for: "book-1")?.pendingSync != false {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
+    }
+
+    func test_teardownClosesTheSessionWithTheFinalPosition() async throws {
+        let engine = try await loadMultiFileBook { _ in (200, Data("{}".utf8)) }
+
+        engine.teardown()
+
+        try await waitForRequest(path: "/api/session/sess-1/close")
+        let body = try lastBody(path: "/api/session/sess-1/close")
+        XCTAssertEqual(body["currentTime"] as? Double, 10)
     }
 }

@@ -168,23 +168,75 @@ final class ModelDecodingTests: XCTestCase {
 }
 
 final class CoverURLTests: XCTestCase {
-    func test_cover_url_includes_token() {
-        let client = APIClient.default(
-            config: ServerConfig(url: "audiobooks.example.com", username: "u"),
-            token: "tok"
-        )
-        let service = LibraryService(client: client)
-        let url = service.coverURL(itemId: "abc", token: "tok")
-        XCTAssertEqual(url?.absoluteString, "https://audiobooks.example.com/api/items/abc/cover?token=tok")
+    private func service(_ url: String, token: String?) -> LibraryService {
+        LibraryService(client: APIClient.default(config: ServerConfig(url: url, username: "u"), token: token))
     }
 
-    func test_cover_url_without_token_has_no_query() {
-        let client = APIClient.default(
-            config: ServerConfig(url: "audiobooks.example.com", username: "u"),
-            token: nil
-        )
-        let service = LibraryService(client: client)
-        let url = service.coverURL(itemId: "abc", token: nil)
+    func test_cover_url_never_carries_the_token() {
+        let url = service("audiobooks.example.com", token: "tok").coverURL(itemId: "abc")
         XCTAssertEqual(url?.absoluteString, "https://audiobooks.example.com/api/items/abc/cover")
+    }
+
+    func test_cover_url_keeps_a_server_subpath() {
+        let url = service("https://example.com/audiobookshelf", token: nil).coverURL(itemId: "abc")
+        XCTAssertEqual(url?.absoluteString, "https://example.com/audiobookshelf/api/items/abc/cover")
+    }
+}
+
+final class TrackURLTests: XCTestCase {
+    private let service = LibraryService(
+        client: APIClient.default(config: ServerConfig(url: "audiobooks.example.com", username: "u"), token: "tok")
+    )
+
+    private func session(playMethod: Int, serverVersion: String?) throws -> PlaybackSession {
+        let version = serverVersion.map { "\"\($0)\"" } ?? "null"
+        let json = """
+        {
+          "id": "sess-1",
+          "libraryItemId": "i1",
+          "displayTitle": "Book",
+          "duration": 100,
+          "playMethod": \(playMethod),
+          "serverVersion": \(version),
+          "audioTracks": [
+            {"index": 1, "duration": 60, "contentUrl": "/api/items/i1/file/11", "mimeType": "audio/mpeg", "startOffset": 0,
+             "metadata": {"filename": "01.mp3", "ext": ".mp3"}},
+            {"index": 2, "duration": 40, "contentUrl": "/api/items/i1/file/12", "mimeType": "audio/mpeg", "startOffset": 60}
+          ]
+        }
+        """
+        return try JSONDecoder().decode(PlaybackSession.self, from: Data(json.utf8))
+    }
+
+    func test_direct_play_on_current_server_uses_token_free_session_url() throws {
+        let sess = try session(playMethod: 0, serverVersion: "2.38.0")
+        let url = service.publicTrackURL(for: sess.audioTracks[1], in: sess)
+        XCTAssertEqual(url?.absoluteString, "https://audiobooks.example.com/public/session/sess-1/track/2")
+    }
+
+    func test_old_server_or_transcode_falls_back_to_authenticated_content_url() throws {
+        let old = try session(playMethod: 0, serverVersion: "2.21.0")
+        XCTAssertNil(service.publicTrackURL(for: old.audioTracks[0], in: old))
+        let unknown = try session(playMethod: 0, serverVersion: nil)
+        XCTAssertNil(service.publicTrackURL(for: unknown.audioTracks[0], in: unknown))
+        let transcode = try session(playMethod: 2, serverVersion: "2.38.0")
+        XCTAssertNil(service.publicTrackURL(for: transcode.audioTracks[0], in: transcode))
+        XCTAssertEqual(
+            service.contentURL(for: old.audioTracks[0])?.absoluteString,
+            "https://audiobooks.example.com/api/items/i1/file/11"
+        )
+    }
+
+    func test_track_file_extension_prefers_metadata_then_mime_type() throws {
+        let sess = try session(playMethod: 0, serverVersion: "2.38.0")
+        XCTAssertEqual(sess.audioTracks[0].fileExtension, "mp3")
+        XCTAssertEqual(sess.audioTracks[1].fileExtension, "mp3")
+    }
+
+    func test_server_version_comparison() {
+        XCTAssertTrue(ServerVersion.isAtLeast("2.22.0", major: 2, minor: 22))
+        XCTAssertTrue(ServerVersion.isAtLeast("3.0.0-beta", major: 2, minor: 22))
+        XCTAssertFalse(ServerVersion.isAtLeast("2.9.5", major: 2, minor: 22))
+        XCTAssertFalse(ServerVersion.isAtLeast(nil, major: 2, minor: 22))
     }
 }

@@ -6,10 +6,10 @@ options:
   createIntermediateGroups: true
   groupSortPosition: top
   generateEmptyDirectories: false
-  xcodeVersion: "26.0"
+  xcodeVersion: "27.0"
 settings:
   base:
-    SWIFT_VERSION: "5.10"
+    SWIFT_VERSION: "5"
     MARKETING_VERSION: "0.1.0"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: WN5AK2E86G
@@ -29,8 +29,6 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: SpokenShelf
-    resources:
-      - path: SpokenShelf/Assets.xcassets
     info:
       path: SpokenShelf/Info.plist
       properties:

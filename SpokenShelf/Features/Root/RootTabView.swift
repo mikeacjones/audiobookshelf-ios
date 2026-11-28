@@ -94,7 +94,6 @@ struct RootTabView: View {
             let service = LibraryService(client: auth.client)
             store = LibraryStore(
                 service: service,
-                token: auth.token,
                 downloadStore: downloadStore,
                 progressStore: player.progressStore
             )

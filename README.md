@@ -8,23 +8,23 @@ Early development. Built from the design handoff in [`design_handoff_spokenshelf
 
 ## Requirements
 
-- Xcode 26+
+- Xcode 27+ (the App Store requires the iOS 27 SDK from April 2027)
 - iOS 17.0+
-- A running AudiobookShelf server
+- A running AudiobookShelf server. 2.26.0 or later is recommended: the app signs in with access and refresh tokens there, and falls back to the legacy token on older servers.
 
 ## Development
 
-The Xcode project is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen) — the `.xcodeproj` is gitignored.
+The Xcode project is generated from `project.yml` via [XcodeGen](https://github.com/yonaskolb/XcodeGen). The generated `.xcodeproj` is checked in so the repo builds without XcodeGen installed; change `project.yml`, regenerate, and commit both. CI fails when they disagree.
 
 ```sh
 brew install xcodegen        # one time
-xcodegen generate            # regenerate .xcodeproj from project.yml
+xcodegen generate            # regenerate .xcodeproj after editing project.yml or adding files
 open SpokenShelf.xcodeproj
 ```
 
-Then run on the iPhone simulator (tested on iPhone 17 Pro, iOS 26.4).
+Then run on an iPhone simulator (tested on iPhone 17, iOS 27.2).
 
-Server URL, username, and password are configured in-app at first launch. Password is stored in the iOS Keychain.
+Server URL, username, and password are configured in-app at first launch. The tokens and the password are stored in the iOS Keychain and removed on sign-out; the password is kept while signed in so the app can sign back in when the 30-day refresh token expires.
 
 ### Running tests from the command line
 
@@ -32,7 +32,7 @@ Server URL, username, and password are configured in-app at first launch. Passwo
 # Unit tests
 xcodebuild -project SpokenShelf.xcodeproj \
   -scheme SpokenShelf \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   test
 
 # UI smoke tests (login -> browse -> play -> settings -> theme switch)
@@ -44,7 +44,7 @@ SPOKENSHELF_UITEST_PASS=secret
 EOF
 xcodebuild -project SpokenShelf.xcodeproj \
   -scheme SpokenShelfUITests \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
   test
 ```
 
@@ -63,4 +63,4 @@ UI tests self-skip when `/tmp/spokenshelf-uitest.env` isn't present or doesn't c
 
 ## Contribution flow
 
-All changes land on `main` via **squash-and-merge PRs**. No direct pushes to main.
+All changes land on `main` via **squash-and-merge PRs**. No direct pushes to main. The `Tests` workflow runs the unit tests on every PR.

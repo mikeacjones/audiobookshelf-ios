@@ -30,6 +30,8 @@ audiobook,audiobooks,self-hosted,library,books,player,chapters,offline,server,me
 
 SpokenShelf requires a user-provided server URL and credentials. If review access is needed, provide a temporary demo server account in App Review notes.
 
+App Transport Security: the app sets `NSAllowsArbitraryLoads` because it connects only to a server address the user types in, and self-hosted AudiobookShelf servers are commonly reached over plain HTTP on a home network or by IP address, where a trusted TLS certificate is not available. The app has no fixed backend and loads no other remote content. State this in the App Review notes when submitting.
+
 ## Privacy Summary
 
-SpokenShelf stores the user's server URL and authentication token on device. The app connects only to the server configured by the user and does not include third-party analytics or advertising SDKs.
+SpokenShelf stores the user's server URL, username, password, and authentication tokens on device, in the iOS Keychain; the password and tokens are removed on sign-out. Downloaded audiobooks are stored in the app's Documents folder and are excluded from device backups. The app connects only to the server configured by the user and does not include third-party analytics or advertising SDKs.

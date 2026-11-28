@@ -64,6 +64,15 @@ final class PlayerEngine {
     private let deviceID: String
     var downloadStore: DownloadStore?
     var progressStore = PlaybackProgressStore()
+
+    /// Seconds the skip buttons and lock-screen skip commands move by.
+    var skipInterval: Double = 30 {
+        didSet { nowPlaying?.skipInterval = skipInterval }
+    }
+
+    /// Called after a book has been loaded for streaming (not from a
+    /// download). The app uses it for auto-download.
+    var onStreamingLoad: ((LibraryItem) -> Void)?
     private(set) weak var nowPlaying: NowPlayingController?
 
     // MARK: - AVFoundation
@@ -71,6 +80,31 @@ final class PlayerEngine {
     private var player: AVPlayer?
     private var timeObserver: Any?
     private var endObserver: NSObjectProtocol?
+    private var failureObserver: NSObjectProtocol?
+
+    /// One audio file positioned on the book's timeline. `currentTime`,
+    /// `duration`, chapters and seeking are all in book time; the player
+    /// itself only ever holds one file.
+    private struct Track {
+        let url: URL
+        let headers: [String: String]
+        let startOffset: Double
+        let duration: Double
+    }
+
+    private var tracks: [Track] = []
+    private var trackIndex = 0
+    /// True between swapping the player's file and the seek into it
+    /// landing, so time-observer ticks from the old position are ignored.
+    private var isSwitchingTrack = false
+
+    /// Whether `session` is still open on the server and should receive
+    /// sync and close calls.
+    private var sessionIsOpen = false
+    /// Playback time accumulated since the last successful session sync.
+    private var listenedSinceSync: Double = 0
+    private var lastTick: Date?
+    private var lastRecoveryAttempt: Date?
     private var interruptionObserver: NSObjectProtocol?
     private var mediaServicesResetObserver: NSObjectProtocol?
     private var becameActiveObserver: NSObjectProtocol?
@@ -178,6 +212,7 @@ final class PlayerEngine {
                 return
             }
         }
+        closeSession()
         state = .loading
         loadedItem = item
         lastError = nil
@@ -185,7 +220,7 @@ final class PlayerEngine {
         session = nil
         duration = item.duration
         currentTime = progressStore.record(for: item.id)?.currentTime ?? 0
-        coverURL = service().coverURL(itemId: item.id, token: tokenProvider())
+        coverURL = service().coverURL(itemId: item.id)
         nowPlaying?.refreshMetadata()
         do {
             AudioSession.configureForPlayback()
@@ -196,6 +231,8 @@ final class PlayerEngine {
             async let sessionCall = svc.startPlaybackSession(itemId: item.id, deviceId: deviceID)
             let (chs, sess) = try await (chaptersCall, sessionCall)
             self.session = sess
+            self.sessionIsOpen = true
+            self.listenedSinceSync = 0
             self.chapters = chs.isEmpty ? (sess.chapters ?? []) : chs
             self.duration = sess.duration > 0 ? sess.duration : item.duration
             self.currentTime = startTime(
@@ -203,25 +240,21 @@ final class PlayerEngine {
                 local: progressStore.record(for: item.id),
                 preferLocal: hadPendingLocalProgress
             )
-            self.coverURL = svc.coverURL(itemId: item.id, token: tokenProvider())
+            self.coverURL = svc.coverURL(itemId: item.id)
 
-            try configurePlayer(session: sess, service: svc, startTime: currentTime)
+            let streaming = try configurePlayer(session: sess, service: svc, startTime: currentTime)
             state = .ready
             nowPlaying?.refreshMetadata()
+            if streaming { onStreamingLoad?(item) }
         } catch {
-            if let local = downloadStore?.localURL(for: item.id) {
-                do {
-                    let startTime = progressStore.record(for: item.id)?.currentTime
-                    self.currentTime = startTime ?? 0
-                    try configureLocalPlayer(url: local, startTime: startTime)
-                    state = .ready
-                    nowPlaying?.refreshMetadata()
-                    return
-                } catch {
-                    state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
-                    lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    return
-                }
+            if let local = downloadStore?.localTracks(for: item.id) {
+                let startTime = progressStore.record(for: item.id)?.currentTime
+                self.currentTime = startTime ?? 0
+                if chapters.isEmpty { chapters = downloadStore?.chapters(for: item.id) ?? [] }
+                configurePlayer(tracks: Self.tracks(from: local), startTime: startTime)
+                state = .ready
+                nowPlaying?.refreshMetadata()
+                return
             }
             state = .failed((error as? LocalizedError)?.errorDescription ?? error.localizedDescription)
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -233,50 +266,90 @@ final class PlayerEngine {
         return (preferLocal || local.pendingSync) ? local.currentTime : (serverTime ?? local.currentTime)
     }
 
-    private func configurePlayer(session: PlaybackSession, service: LibraryService, startTime: Double?) throws {
-        guard let track = session.audioTracks.first else {
+    /// Builds the track list for a session and starts the player on it.
+    /// Returns true when the audio will be streamed rather than read from a
+    /// download.
+    @discardableResult
+    private func configurePlayer(session: PlaybackSession, service: LibraryService, startTime: Double?) throws -> Bool {
+        guard !session.audioTracks.isEmpty else {
             throw PlayerError.noAudioTracks
         }
 
-        let asset: AVURLAsset
-        if let itemID = loadedItem?.id, let local = downloadStore?.localURL(for: itemID) {
-            asset = AVURLAsset(url: local)
-        } else {
-            let baseURL = service.client.baseURL
-            let rel = track.contentUrl.hasPrefix("/") ? track.contentUrl : "/" + track.contentUrl
-            guard let url = URL(string: rel, relativeTo: baseURL)?.absoluteURL else {
+        if let itemID = loadedItem?.id, let local = downloadStore?.localTracks(for: itemID) {
+            configurePlayer(tracks: Self.tracks(from: local), startTime: startTime)
+            return false
+        }
+
+        var built: [Track] = []
+        var offset = 0.0
+        for track in session.audioTracks.sorted(by: { $0.index < $1.index }) {
+            let url: URL
+            var headers: [String: String] = [:]
+            if let publicURL = service.publicTrackURL(for: track, in: session) {
+                // Tied to the open session, so it keeps working after the
+                // access token expires mid-book.
+                url = publicURL
+            } else if let authed = service.contentURL(for: track) {
+                url = authed
+                if let token = tokenProvider(), !token.isEmpty {
+                    headers["Authorization"] = "Bearer \(token)"
+                }
+            } else {
                 throw PlayerError.invalidTrackURL
             }
-            var headers: [String: String] = [:]
-            if let token = tokenProvider(), !token.isEmpty {
-                headers["Authorization"] = "Bearer \(token)"
-            }
-            asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+            let start = track.startOffset ?? offset
+            built.append(Track(url: url, headers: headers, startOffset: start, duration: track.duration))
+            offset = start + track.duration
         }
-        configurePlayer(asset: asset, startTime: startTime)
+        configurePlayer(tracks: built, startTime: startTime)
+        return true
     }
 
-    private func configureLocalPlayer(url: URL, startTime: Double?) throws {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw PlayerError.localFileMissing
-        }
-        configurePlayer(asset: AVURLAsset(url: url), startTime: startTime)
+    private static func tracks(from local: [LocalTrack]) -> [Track] {
+        local.map { Track(url: $0.url, headers: [:], startOffset: $0.startOffset, duration: $0.duration) }
     }
 
-    private func configurePlayer(asset: AVURLAsset, startTime: Double?) {
-        let playerItem = AVPlayerItem(asset: asset)
-        let newPlayer = AVPlayer(playerItem: playerItem)
-        newPlayer.automaticallyWaitsToMinimizeStalling = true
-
+    private func configurePlayer(tracks newTracks: [Track], startTime: Double?) {
         cleanUpPlayer()
-        self.player = newPlayer
-
-        if let start = startTime, start > 0 {
-            newPlayer.seek(to: CMTime(seconds: start, preferredTimescale: 600))
-        }
-
+        tracks = newTracks
+        let newPlayer = AVPlayer()
+        newPlayer.automaticallyWaitsToMinimizeStalling = true
+        player = newPlayer
         observeTime(on: newPlayer)
-        observeEnd(on: playerItem)
+        loadTrack(containing: startTime ?? 0, autoplay: false)
+    }
+
+    /// Index of the file that holds book-time `time`.
+    private func trackIndex(containing time: Double) -> Int {
+        tracks.lastIndex(where: { time >= $0.startOffset }) ?? 0
+    }
+
+    /// Puts the file holding book-time `time` into the player and seeks to
+    /// the matching position inside it.
+    private func loadTrack(containing time: Double, autoplay: Bool) {
+        guard let player, !tracks.isEmpty else { return }
+        let index = trackIndex(containing: time)
+        let track = tracks[index]
+        trackIndex = index
+
+        let options: [String: Any]? = track.headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": track.headers]
+        let playerItem = AVPlayerItem(asset: AVURLAsset(url: track.url, options: options))
+        observe(playerItem)
+        isSwitchingTrack = true
+        player.replaceCurrentItem(with: playerItem)
+
+        let local = max(time - track.startOffset, 0)
+        if local > 0 {
+            player.seek(to: CMTime(seconds: local, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.player?.currentItem === playerItem else { return }
+                    self.isSwitchingTrack = false
+                }
+            }
+        } else {
+            isSwitchingTrack = false
+        }
+        if autoplay { player.rate = rate }
     }
 
     private func observeTime(on player: AVPlayer) {
@@ -284,11 +357,28 @@ final class PlayerEngine {
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             guard let self else { return }
             Task { @MainActor in
-                self.currentTime = time.seconds.isFinite ? time.seconds : self.currentTime
-                self.pauseIfChapterSleepTimerReached()
-                self.nowPlaying?.refreshElapsed()
+                self.tick(itemTime: time.seconds)
             }
         }
+    }
+
+    private func tick(itemTime: Double) {
+        accumulateListeningTime()
+        guard !isSwitchingTrack, itemTime.isFinite, tracks.indices.contains(trackIndex) else { return }
+        currentTime = tracks[trackIndex].startOffset + itemTime
+        pauseIfChapterSleepTimerReached()
+        nowPlaying?.refreshElapsed()
+    }
+
+    /// Adds the wall-clock time since the last tick to the listening total
+    /// reported to the server. Gaps longer than a couple of ticks (a stall,
+    /// a suspended app) are not counted.
+    private func accumulateListeningTime() {
+        let now = Date()
+        defer { lastTick = isPlaying ? now : nil }
+        guard isPlaying, let lastTick else { return }
+        let delta = now.timeIntervalSince(lastTick)
+        if delta > 0, delta < 2 { listenedSinceSync += delta }
     }
 
     private func pauseIfChapterSleepTimerReached() {
@@ -297,21 +387,71 @@ final class PlayerEngine {
         sleepTimerChapterEnd = nil
     }
 
-    private func observeEnd(on item: AVPlayerItem) {
+    private func observe(_ item: AVPlayerItem) {
+        removeItemObservers()
         endObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                guard let self else { return }
-                self.state = .paused
-                self.currentTime = self.duration
-                self.stopProgressSync()
-                self.nowPlaying?.refreshElapsed()
-                await self.syncProgress(finished: true)
+                await self?.handleTrackEnded()
             }
         }
+        failureObserver = NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemFailedToPlayToEndTime,
+            object: item,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                await self?.recoverFromPlaybackFailure()
+            }
+        }
+    }
+
+    private func handleTrackEnded() async {
+        let next = trackIndex + 1
+        if tracks.indices.contains(next) {
+            // More files in this book: carry straight on into the next one.
+            currentTime = tracks[next].startOffset
+            loadTrack(containing: currentTime, autoplay: isPlaying)
+            return
+        }
+        state = .paused
+        currentTime = duration
+        stopProgressSync()
+        nowPlaying?.refreshElapsed()
+        await syncProgress(finished: true)
+    }
+
+    /// A stream died mid-file, typically because the URL stopped being
+    /// valid (expired token on an older server, or the server restarted and
+    /// forgot the session). Open a fresh session and resume where we were,
+    /// at most once every 30 seconds so a dead server can't cause a loop.
+    private func recoverFromPlaybackFailure() async {
+        guard let item = loadedItem else { return }
+        let wasPlaying = isPlaying
+        if let last = lastRecoveryAttempt, Date().timeIntervalSince(last) < 30 {
+            stopProgressSync()
+            state = .failed("Playback stopped unexpectedly")
+            lastError = "Playback stopped unexpectedly"
+            return
+        }
+        lastRecoveryAttempt = Date()
+        stopProgressSync()
+        // Saved as pending so `load` resumes here rather than at the
+        // server's slightly older position.
+        progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true)
+        state = .idle
+        await load(item: item)
+        if wasPlaying, state == .ready { play() }
+    }
+
+    private func removeItemObservers() {
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
+        endObserver = nil
+        failureObserver = nil
     }
 
     private func cleanUpPlayer() {
@@ -319,12 +459,14 @@ final class PlayerEngine {
             player.removeTimeObserver(observer)
         }
         timeObserver = nil
-        if let endObserver {
-            NotificationCenter.default.removeObserver(endObserver)
-        }
-        endObserver = nil
+        removeItemObservers()
         player?.pause()
+        player?.replaceCurrentItem(with: nil)
         player = nil
+        tracks = []
+        trackIndex = 0
+        isSwitchingTrack = false
+        lastTick = nil
     }
 
     // MARK: - Transport
@@ -352,12 +494,18 @@ final class PlayerEngine {
     func seek(to seconds: Double) {
         let clamped = min(max(seconds, 0), max(duration, 0))
         currentTime = clamped
-        player?.seek(to: CMTime(seconds: clamped, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        if !tracks.isEmpty, trackIndex(containing: clamped) != trackIndex {
+            loadTrack(containing: clamped, autoplay: isPlaying)
+        } else {
+            let local = clamped - (tracks.indices.contains(trackIndex) ? tracks[trackIndex].startOffset : 0)
+            player?.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         Task { await syncProgress(finished: false) }
     }
 
-    func skipForward(seconds: Double = 30) { seek(to: currentTime + seconds) }
-    func skipBackward(seconds: Double = 30) { seek(to: currentTime - seconds) }
+    /// Skip by `seconds`, or by the user's configured `skipInterval`.
+    func skipForward(seconds: Double? = nil) { seek(to: currentTime + (seconds ?? skipInterval)) }
+    func skipBackward(seconds: Double? = nil) { seek(to: currentTime - (seconds ?? skipInterval)) }
 
     func seekToChapter(_ chapter: BookChapter) { seek(to: chapter.start) }
 
@@ -394,6 +542,12 @@ final class PlayerEngine {
         progressSyncTask = nil
     }
 
+    /// Reports the position to the server. With an open playback session
+    /// that is a session sync, which also carries the time listened so the
+    /// server's listening stats are right. Without one (offline start, or
+    /// the server has dropped the session) it is a plain progress update.
+    /// The position is saved locally first and stays pending if the server
+    /// can't be reached.
     private func syncProgress(finished: Bool) async {
         guard let item = loadedItem, duration > 0 else { return }
         let record = progressStore.save(
@@ -403,13 +557,50 @@ final class PlayerEngine {
             isFinished: finished,
             pendingSync: true
         )
+        let listened = listenedSinceSync
+        listenedSinceSync = 0
         do {
-            try await service().updateProgress(itemId: item.id, update: record.update)
-            progressStore.markSynced(itemId: item.id)
+            var sessionSynced = false
+            if let session, sessionIsOpen {
+                do {
+                    try await service().syncSession(
+                        sessionId: session.id,
+                        body: SessionSyncBody(currentTime: record.currentTime, timeListened: listened, duration: record.duration)
+                    )
+                    sessionSynced = true
+                } catch APIError.http(let status, _) where status == 404 {
+                    // The server closed the session (stale, or restarted).
+                    sessionIsOpen = false
+                }
+            }
+            // On a session sync the server decides "finished" from the
+            // library's thresholds, so reaching the end is also sent
+            // explicitly.
+            if !sessionSynced || finished {
+                try await service().updateProgress(itemId: item.id, update: record.update)
+            }
+            if progressStore.record(for: item.id)?.updatedAt == record.updatedAt {
+                progressStore.markSynced(itemId: item.id)
+            }
         } catch {
+            listenedSinceSync += listened
             #if DEBUG
             print("[PlayerEngine] progress sync failed: \(error)")
             #endif
+        }
+    }
+
+    /// Closes the open playback session, sending the final position and
+    /// listening time. Fire-and-forget: the caller is moving on to another
+    /// book or shutting the player down.
+    private func closeSession() {
+        guard let session, sessionIsOpen else { return }
+        sessionIsOpen = false
+        let body = SessionCloseBody(currentTime: currentTime, timeListened: listenedSinceSync, duration: duration)
+        listenedSinceSync = 0
+        let svc = service()
+        Task {
+            try? await svc.closeSession(sessionId: session.id, body: body)
         }
     }
 
@@ -484,6 +675,7 @@ final class PlayerEngine {
     func teardown() {
         stopProgressSync()
         cancelSleepTimer()
+        closeSession()
         cleanUpPlayer()
         nowPlaying?.clear()
         AudioSession.deactivate()

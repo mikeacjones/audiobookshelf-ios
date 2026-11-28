@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct SpokenShelfApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var auth: AuthStore
     @State private var theme = ThemeManager()
     @State private var settings = SettingsStore()
@@ -39,6 +40,7 @@ struct SpokenShelfApp: App {
                 .environment(downloadHolder)
                 .onAppear {
                     player.attach(nowPlaying: nowPlaying)
+                    player.onStreamingLoad = { item in autoDownloadIfEnabled(item) }
                     applySettingsToNowPlaying()
                     settings.onChange = { applySettingsToNowPlaying() }
                 }
@@ -50,5 +52,23 @@ struct SpokenShelfApp: App {
         nowPlaying.allowScrubbing = !settings.disableScrubbing
         nowPlaying.allowSkip = !settings.disableSkipButtons
         player.setRate(Float(settings.defaultSpeed))
+        player.skipInterval = Double(settings.skipInterval)
+    }
+
+    /// "Auto-Download on WiFi": a book that starts streaming is also saved
+    /// for offline use. The download is always Wi-Fi only, whatever the
+    /// cellular setting says about manual downloads.
+    private func autoDownloadIfEnabled(_ item: LibraryItem) {
+        guard settings.autoDownload, downloadStore.record(for: item.id) == nil else { return }
+        let manager = downloadHolder.manager
+        Task {
+            do {
+                try await manager.startDownload(item: item, auth: auth, allowsCellular: false)
+            } catch {
+                #if DEBUG
+                print("[SpokenShelfApp] auto-download failed: \(error)")
+                #endif
+            }
+        }
     }
 }

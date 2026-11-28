@@ -222,7 +222,7 @@ struct HomeView: View {
             .buttonStyle(.plain)
 
             HStack(spacing: 0) {
-                transportButton(systemName: "gobackward.30") { player.skipBackward() }
+                transportButton(systemName: "gobackward.\(Int(player.skipInterval))") { player.skipBackward() }
                 Divider().frame(width: 1).background(theme.border)
                 Button {
                     player.togglePlay()
@@ -239,7 +239,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 Divider().frame(width: 1).background(theme.border)
-                transportButton(systemName: "goforward.30") { player.skipForward() }
+                transportButton(systemName: "goforward.\(Int(player.skipInterval))") { player.skipForward() }
             }
         }
         .background(theme.card)

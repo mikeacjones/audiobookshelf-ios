@@ -159,8 +159,8 @@ struct NowPlayingView: View {
 
     private var controlsRow: some View {
         HStack(spacing: 38) {
-            Button { player.skipBackward(seconds: 30) } label: {
-                SkipBadge(label: "30", direction: .backward)
+            Button { player.skipBackward() } label: {
+                SkipBadge(label: "\(Int(player.skipInterval))", direction: .backward)
             }
             .foregroundStyle(theme.text)
 
@@ -177,8 +177,8 @@ struct NowPlayingView: View {
                 }
             }
 
-            Button { player.skipForward(seconds: 30) } label: {
-                SkipBadge(label: "30", direction: .forward)
+            Button { player.skipForward() } label: {
+                SkipBadge(label: "\(Int(player.skipInterval))", direction: .forward)
             }
             .foregroundStyle(theme.text)
         }
