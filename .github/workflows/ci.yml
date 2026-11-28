@@ -27,6 +27,7 @@ jobs:
     timeout-minutes: 30
     env:
       DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
+      WATCH_DESTINATION: platform=watchOS Simulator,name=Apple Watch Series 12 (46mm),OS=27.2
     steps:
       - uses: actions/checkout@v4
 
@@ -47,15 +48,20 @@ jobs:
             exit 1
           fi
 
-      # ShelfCore is shared with the watch app, so it must keep compiling
-      # for watchOS even while only the iPhone app uses it. A generic
-      # destination needs the watchOS SDK but no simulator runtime.
-      - name: Build ShelfCore for watchOS
-        working-directory: ShelfCore
+      # The watch app on the watch simulator, driven through its screens
+      # against a scripted phone in memory (the app's -demo mode), so no
+      # iPhone is involved. Building it compiles all of ShelfCore for
+      # watchOS, so an iOS-only dependency that creeps into the shared
+      # package fails here too. Retried once, like the phone's smoke tests.
+      - name: Watch app UI tests
         run: |
-          xcodebuild -scheme ShelfCore \
-            -destination "generic/platform=watchOS Simulator" \
-            build
+          xcodebuild -project SpokenShelf.xcodeproj \
+            -scheme SpokenShelfWatch \
+            -destination "$WATCH_DESTINATION" \
+            -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            -resultBundlePath "$RUNNER_TEMP/WatchUITests.xcresult" \
+            test
 
       # Signing stays on: the Keychain tests fail with errSecMissingEntitlement
       # (-34018) in an unsigned simulator build. Simulator builds are signed

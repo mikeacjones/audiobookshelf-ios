@@ -1,0 +1,231 @@
+import XCTest
+@testable import SpokenShelf
+@testable import ShelfCore
+
+/// Listening on the watch itself, through `WatchListening`: its own
+/// session, its own downloads, its own player. Run against the in-process
+/// demo server; the live version is `LiveWatchListeningTests`.
+@MainActor
+final class WatchListeningTests: XCTestCase {
+    private var tempDir: URL!
+    private var keychain: Keychain!
+    private var auth: AuthStore!
+    private var listening: WatchListening!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("watch-listening-\(UUID().uuidString)")
+        keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: DemoMode.clientFactory)
+        await auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        listening = WatchListening(
+            auth: auth, directory: tempDir, deviceID: "test-watch",
+            sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)",
+            localSourceProvider: { DemoServer.localFileURL(for: $0) }
+        )
+    }
+
+    override func tearDown() async throws {
+        listening.player.teardown()
+        for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
+                    Keychain.Key.username, Keychain.Key.password] { keychain.delete(key) }
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func firstBookID() async throws -> String {
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 5, page: 0)
+        return try XCTUnwrap(page.results.first).id
+    }
+
+    private func eventually(_ what: String, timeout: TimeInterval = 20, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    private func logContains(_ text: String) -> Bool {
+        listening.log.entries.contains { $0.text.contains(text) }
+    }
+
+    func test_aBookKnownOnlyByItsIDDownloadsAndPlaysOnTheWatch() async throws {
+        let id = try await firstBookID()
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertFalse(listening.canPlay(bookID: id))
+
+        await listening.download(bookID: id)
+        XCTAssertNil(listening.lastError)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        listening.downloadsChanged()
+        XCTAssertTrue(listening.canPlay(bookID: id))
+        let kept = try XCTUnwrap(listening.downloads.cachedItem(for: id), "the book's details are kept for playing offline")
+        XCTAssertGreaterThan(kept.duration, 0, "with its length, without which no progress is ever reported")
+
+        let started = await listening.play(bookID: id)
+        XCTAssertTrue(started)
+        XCTAssertTrue(listening.player.isPlaying)
+        XCTAssertFalse(listening.player.isStreaming, "it plays from its files")
+        XCTAssertEqual(listening.player.loadedItem?.id, id)
+
+        listening.pause()
+        XCTAssertFalse(listening.player.isPlaying)
+        XCTAssertTrue(logContains("Download started"))
+        XCTAssertTrue(logContains("Download finished"))
+        XCTAssertTrue(logContains("Playing"))
+        XCTAssertTrue(logContains("Paused"))
+    }
+
+    func test_aBookThatIsNotOnTheWatchDoesNotPlay() async throws {
+        let id = try await firstBookID()
+        let started = await listening.play(bookID: id)
+        XCTAssertFalse(started)
+        XCTAssertEqual(listening.lastError, "This book isn't on the watch")
+        XCTAssertNil(listening.player.loadedItem)
+    }
+
+    func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        _ = await listening.play(bookID: id)
+
+        listening.removeDownload(bookID: id)
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertFalse(listening.player.isPlaying)
+        XCTAssertFalse(listening.canPlay(bookID: id))
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: listening.downloads.directory.path)) ?? []
+        XCTAssertFalse(files.contains { $0.hasSuffix(".mp3") || $0.hasSuffix(".m4a") || $0.hasSuffix(".m4b") }, "no audio left: \(files)")
+    }
+
+    func test_aBookTheServerDoesNotHaveReportsWhy() async {
+        await listening.download(bookID: "no-such-book")
+        XCTAssertNotNil(listening.lastError)
+        XCTAssertEqual(listening.state(of: "no-such-book"), .notDownloaded)
+        XCTAssertTrue(logContains("Download could not start"))
+    }
+
+    func test_downloadingTwiceDoesNotStartASecondTransfer() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        XCTAssertEqual(listening.log.entries.filter { $0.text.contains("Download started") }.count, 1)
+    }
+}
+
+@MainActor
+final class DeviceLogTests: XCTestCase {
+    private func tempFile() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("device-log-\(UUID().uuidString).txt")
+    }
+
+    func test_linesSurviveARelaunchInOrderWithTheirTimes() {
+        let file = tempFile()
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        let log = DeviceLog(file: file, now: { clock })
+        log.record("first")
+        clock = clock.addingTimeInterval(60)
+        log.record("second line\nwith a break")
+
+        let reopened = DeviceLog(file: file)
+        XCTAssertEqual(reopened.entries.map(\.text), ["first", "second line with a break"])
+        XCTAssertEqual(reopened.entries.last?.date, Date(timeIntervalSince1970: 1_000_060))
+    }
+
+    func test_addressesAndTokensNeverReachTheLog() {
+        let log = DeviceLog()
+        var forwarded: [String] = []
+        log.onLine = { forwarded.append($0) }
+        log.record("Reached http://192.168.1.20:13378/status with Bearer abc.def.ghi for me@example.com")
+        let text = log.entries[0].text
+        XCTAssertFalse(text.contains("192.168.1.20"))
+        XCTAssertFalse(text.contains("abc.def.ghi"))
+        XCTAssertFalse(text.contains("me@example.com"))
+        XCTAssertEqual(forwarded, [text], "what is forwarded is the redacted line")
+    }
+
+    func test_onlyTheNewestLinesAreKept() {
+        let file = tempFile()
+        let log = DeviceLog(file: file, capacity: 3)
+        (1...5).forEach { log.record("line \($0)") }
+        XCTAssertEqual(log.entries.map(\.text), ["line 3", "line 4", "line 5"])
+        XCTAssertEqual(DeviceLog(file: file, capacity: 3).entries.map(\.text), ["line 3", "line 4", "line 5"])
+        log.clear()
+        XCTAssertTrue(log.entries.isEmpty)
+        XCTAssertTrue(DeviceLog(file: file).entries.isEmpty)
+    }
+}
+
+/// The same against a real server: the watch's session downloads a book,
+/// plays it from its files, and its listening reaches the server. Gated
+/// like the other live suites.
+@MainActor
+final class LiveWatchListeningTests: XCTestCase {
+    func test_aBookDownloadsPlaysAndItsListeningReachesTheServer() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run live server tests")
+        }
+        let keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("watch-live-\(UUID().uuidString)")
+        defer {
+            for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
+                        Keychain.Key.username, Keychain.Key.password] { keychain.delete(key) }
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        await auth.signIn(url: url, username: user, password: pass)
+        guard case .signedIn = auth.state else { throw XCTSkip("Could not sign in: \(auth.lastError ?? "unknown")") }
+        let service = LibraryService(client: auth.client)
+
+        // The smallest book nobody has started, so the progress this
+        // creates can be removed again.
+        let touched = Set(try await service.allProgress().map(\.libraryItemId))
+        var candidate: ShelfCore.LibraryItem?
+        for library in try await service.libraries() where !library.isPodcast {
+            let page = try await service.itemsPage(libraryId: library.id, limit: 200, page: 0, sort: "size", desc: false)
+            if let book = page.results.first(where: { !touched.contains($0.id) && $0.duration > 60 }) { candidate = book; break }
+        }
+        guard let book = candidate else { throw XCTSkip("No untouched book to listen to") }
+
+        let listening = WatchListening(auth: auth, directory: tempDir, deviceID: "live-test-watch",
+                                       sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        defer { listening.player.teardown() }
+
+        await listening.download(bookID: book.id)
+        XCTAssertNil(listening.lastError)
+        let downloadDeadline = Date().addingTimeInterval(120)
+        while listening.state(of: book.id) != .downloaded, Date() < downloadDeadline { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertEqual(listening.state(of: book.id), .downloaded)
+        listening.downloadsChanged()
+        XCTAssertTrue(listening.log.entries.contains { $0.text.contains("MB/s") }, "the finish is logged with its speed")
+
+        let started = await listening.play(bookID: book.id)
+        XCTAssertTrue(started)
+        XCTAssertFalse(listening.player.isStreaming)
+        XCTAssertGreaterThan(listening.player.duration, 0)
+        let playDeadline = Date().addingTimeInterval(30)
+        while listening.player.currentTime < 4, Date() < playDeadline { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertGreaterThanOrEqual(listening.player.currentTime, 4, "audio advanced from the downloaded files")
+        listening.pause()
+        listening.player.saveNow()
+        await listening.player.waitForPendingServerCalls()
+        await listening.syncListening()
+
+        // The sync that carries the position may still be on its way.
+        var progress: MediaProgress?
+        let syncDeadline = Date().addingTimeInterval(15)
+        while Date() < syncDeadline {
+            progress = try await service.me().progressByItem[book.id]
+            if (progress?.currentTime ?? 0) >= 3 { break }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        XCTAssertGreaterThanOrEqual(progress?.currentTime ?? 0, 3, "the server has the position reached on the watch, before the session is closed")
+
+        // Put the account back as it was.
+        listening.removeDownload(bookID: book.id)
+        if let progress { try? await auth.client.delete("/api/me/progress/\(progress.id)") }
+        auth.signOut()
+    }
+}

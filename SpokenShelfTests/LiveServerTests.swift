@@ -302,6 +302,48 @@ final class LiveServerTests: XCTestCase {
 
     // MARK: - Adversarial
 
+    /// The watch signs in with the same account as the phone and keeps
+    /// its own session. The server replaces a refresh token each time it
+    /// is used, so this is what has to hold for two devices: neither
+    /// one's refresh ends the other's session.
+    func test_twoSessionsOnOneAccountRefreshWithoutSigningEachOtherOut() async throws {
+        let phone = try await signedInAuth()
+        let creds = try creds()
+        let watchKeychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        defer {
+            for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
+                        Keychain.Key.username, Keychain.Key.password] { watchKeychain.delete(key) }
+        }
+        let watch = AuthStore(keychain: watchKeychain, serverStore: ServerConfigStore(keychain: watchKeychain))
+        await watch.signIn(url: creds.url, username: creds.user, password: creds.pass)
+        guard case .signedIn = watch.state else { return XCTFail("the second session could not sign in: \(watch.lastError ?? "")") }
+        XCTAssertNotEqual(watchKeychain.get(Keychain.Key.refreshToken), keychain.get(Keychain.Key.refreshToken), "each session has its own refresh token")
+        // No saved password: only the refresh token can recover a session,
+        // so a refresh that the other device broke would fail here.
+        watchKeychain.delete(Keychain.Key.password)
+        keychain.delete(Keychain.Key.password)
+
+        // The watch's access token expires and it refreshes.
+        try watchKeychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let fromWatch: MeResponse = try await watch.client.get("/api/me")
+        XCTAssertFalse(fromWatch.username.isEmpty)
+
+        // The phone is still signed in, and can refresh too.
+        let fromPhone: MeResponse = try await phone.client.get("/api/me")
+        XCTAssertEqual(fromPhone.id, fromWatch.id)
+        try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let afterPhoneRefresh: MeResponse = try await phone.client.get("/api/me")
+        XCTAssertEqual(afterPhoneRefresh.id, fromWatch.id)
+
+        // And the phone's refresh did not end the watch's session.
+        try watchKeychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let watchAgain: MeResponse = try await watch.client.get("/api/me")
+        XCTAssertEqual(watchAgain.id, fromWatch.id)
+
+        watch.signOut()
+        phone.signOut()
+    }
+
     func test_wrongPasswordIsRejectedAndLeavesNoSession() async throws {
         let creds = try creds()
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))

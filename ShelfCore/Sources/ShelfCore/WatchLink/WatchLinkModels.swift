@@ -1,0 +1,271 @@
+import Foundation
+
+/// One book on the watch shelf, as the phone describes it.
+public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
+    /// Why the book is on the shelf. The shelf lists them in this order.
+    public enum Place: String, Codable, Sendable, CaseIterable {
+        /// Loaded in the phone's player.
+        case current
+        case upNext
+        case inProgress
+    }
+
+    public let id: String
+    public var title: String
+    public var author: String
+    public var duration: Double
+    /// Where the listener is, in seconds of book time.
+    public var position: Double
+    public var isFinished: Bool
+    public var place: Place
+    /// Empty when the phone had to leave them out to keep the shelf small;
+    /// see `WatchShelf.fitting(bytes:)`.
+    public var chapters: [BookChapter]
+
+    public init(
+        id: String,
+        title: String,
+        author: String,
+        duration: Double,
+        position: Double,
+        isFinished: Bool,
+        place: Place,
+        chapters: [BookChapter]
+    ) {
+        self.id = id
+        self.title = title
+        self.author = author
+        self.duration = duration
+        self.position = position
+        self.isFinished = isFinished
+        self.place = place
+        self.chapters = chapters
+    }
+
+    /// 0 to 1.
+    public var progress: Double {
+        guard duration > 0 else { return 0 }
+        return min(max(position / duration, 0), 1)
+    }
+}
+
+/// What the watch shows without holding the library: the phone's current
+/// book, Up Next and the books in progress.
+public struct WatchShelf: Codable, Equatable, Sendable {
+    public var books: [WatchShelfBook]
+
+    public init(books: [WatchShelfBook] = []) {
+        self.books = books
+    }
+
+    /// The most the phone sends as one shelf. WatchConnectivity carries
+    /// the latest application context as a property list and is meant for
+    /// small state, so the shelf stays well under what it accepts.
+    public static let byteBudget = 48_000
+
+    /// The shelf made to fit `bytes` of JSON: chapters are dropped from
+    /// the last book backwards (the current book's last of all), then
+    /// books from the end, until it fits. The watch asks for nothing it
+    /// was not sent, so a shelf that had to shrink only shows less.
+    public func fitting(bytes: Int = WatchShelf.byteBudget) -> WatchShelf {
+        var shelf = self
+        func size() -> Int { (try? JSONEncoder().encode(shelf).count) ?? 0 }
+        var index = shelf.books.count - 1
+        while size() > bytes, index >= 0 {
+            shelf.books[index].chapters = []
+            index -= 1
+        }
+        while size() > bytes, shelf.books.count > 1 {
+            shelf.books.removeLast()
+        }
+        return shelf
+    }
+}
+
+/// The phone's player as the watch needs to draw and control it.
+public struct PhonePlayerState: Codable, Equatable, Sendable {
+    public enum SleepTimer: Codable, Equatable, Sendable {
+        case off
+        case until(Date)
+        case endOfChapter
+        case endOfBook
+    }
+
+    /// A jump the listener can still take back.
+    public struct Undo: Codable, Equatable, Sendable {
+        /// Where undoing returns to.
+        public var position: Double
+        public var expires: Date
+
+        public init(position: Double, expires: Date) {
+            self.position = position
+            self.expires = expires
+        }
+    }
+
+    /// Nil when the phone has no book loaded.
+    public var bookID: String?
+    public var title: String
+    public var author: String
+    public var isPlaying: Bool
+    /// Seconds of book time at `asOf`.
+    public var position: Double
+    public var duration: Double
+    public var rate: Float
+    /// When `position` was read. The watch counts forward from here while
+    /// the phone plays, so the phone sends changes, not every tick.
+    public var asOf: Date
+    public var skipBack: Double
+    public var skipForward: Double
+    public var sleepTimer: SleepTimer
+    public var undo: Undo?
+
+    public init(
+        bookID: String? = nil,
+        title: String = "",
+        author: String = "",
+        isPlaying: Bool = false,
+        position: Double = 0,
+        duration: Double = 0,
+        rate: Float = 1,
+        asOf: Date = .now,
+        skipBack: Double = 15,
+        skipForward: Double = 30,
+        sleepTimer: SleepTimer = .off,
+        undo: Undo? = nil
+    ) {
+        self.bookID = bookID
+        self.title = title
+        self.author = author
+        self.isPlaying = isPlaying
+        self.position = position
+        self.duration = duration
+        self.rate = rate
+        self.asOf = asOf
+        self.skipBack = skipBack
+        self.skipForward = skipForward
+        self.sleepTimer = sleepTimer
+        self.undo = undo
+    }
+
+    /// Where playback is at `now`: `position`, moved on by the time since
+    /// `asOf` at the playback rate while playing, never past the end.
+    public func position(at now: Date) -> Double {
+        guard isPlaying else { return position }
+        let moved = max(now.timeIntervalSince(asOf), 0) * Double(rate)
+        return duration > 0 ? min(position + moved, duration) : position + moved
+    }
+
+    /// True when `other` tells the watch nothing new: everything matches
+    /// and its position is where this state would have counted to anyway
+    /// (within `tolerance` seconds). The phone uses it to stay quiet while
+    /// a book simply plays.
+    public func tellsTheSame(as other: PhonePlayerState, tolerance: Double = 1.5) -> Bool {
+        var a = self, b = other
+        let drift = abs(position(at: other.asOf) - other.position)
+        a.position = 0; b.position = 0
+        a.asOf = .distantPast; b.asOf = .distantPast
+        return a == b && drift <= tolerance
+    }
+}
+
+/// What the watch can ask the phone's player to do.
+public enum WatchCommand: Codable, Equatable, Sendable {
+    case play
+    case pause
+    case skipBackward
+    case skipForward
+    /// Jump to a position in the current book, in seconds of book time.
+    case seek(to: Double)
+    case startSleepTimer(minutes: Int)
+    case sleepAtEndOfChapter
+    case cancelSleepTimer
+    /// Take back the jump the phone is offering to undo.
+    case undoJump
+    /// Start a book from the shelf on the phone.
+    case playBook(id: String)
+}
+
+/// Which account the phone is signed in to, without anything secret. It
+/// travels in the context, so the watch learns of a sign-in, a sign-out
+/// or a changed password even if it was not running at the time.
+public struct WatchAccountMarker: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case signedOut
+        /// Signed in with a password, which the phone can hand over.
+        case password
+        /// Signed in through single sign-on: there is no password to hand
+        /// over.
+        case singleSignOn
+    }
+
+    public var kind: Kind
+    public var username: String
+    /// Changes whenever the server, the user, the password or the custom
+    /// headers do. The watch signs in again when it differs from the one
+    /// it signed in with. It is a keyed hash made on the phone and says
+    /// nothing about the values themselves.
+    public var revision: String
+
+    public init(kind: Kind, username: String = "", revision: String = "") {
+        self.kind = kind
+        self.username = username
+        self.revision = revision
+    }
+
+    public static let signedOut = WatchAccountMarker(kind: .signedOut)
+}
+
+/// What the watch needs to sign in for itself. Sent only as a live
+/// message, on request, never kept in the context: the watch stores the
+/// password in its own Keychain once it has signed in.
+public struct WatchCredentials: Codable, Equatable, Sendable {
+    public var serverURL: String
+    public var localURL: String
+    public var username: String
+    public var password: String
+    public var customHeaders: [String: String]
+    /// The `WatchAccountMarker.revision` these belong to.
+    public var revision: String
+
+    public init(serverURL: String, localURL: String = "", username: String, password: String, customHeaders: [String: String] = [:], revision: String) {
+        self.serverURL = serverURL
+        self.localURL = localURL
+        self.username = username
+        self.password = password
+        self.customHeaders = customHeaders
+        self.revision = revision
+    }
+}
+
+/// A live message between the two ends.
+enum WatchLinkMessage: Codable, Equatable, Sendable {
+    case player(PhonePlayerState)
+    case command(WatchCommand)
+    /// Watch to phone: send the credentials for the current account.
+    case requestCredentials
+    /// Phone to watch.
+    case credentials(WatchCredentials)
+    /// Watch to phone: a line of the watch's device log, for the phone's
+    /// diagnostics export.
+    case deviceLog(String)
+}
+
+/// Keys of the application context the phone keeps current.
+enum WatchLinkContextKey {
+    static let shelf = "shelf"
+    static let player = "player"
+    static let account = "account"
+}
+
+/// Names files are sent under.
+enum WatchLinkFileName {
+    private static let coverPrefix = "cover:"
+
+    static func cover(_ bookID: String) -> String { coverPrefix + bookID }
+
+    /// The book a cover file belongs to, or nil for any other file.
+    static func coverBookID(_ name: String) -> String? {
+        name.hasPrefix(coverPrefix) ? String(name.dropFirst(coverPrefix.count)) : nil
+    }
+}

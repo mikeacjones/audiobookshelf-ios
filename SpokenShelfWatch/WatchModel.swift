@@ -1,0 +1,181 @@
+import Observation
+import ShelfCore
+import WatchKit
+
+/// What the watch app's screens draw from: the link to the phone, and one
+/// place to send a command from with the same feedback everywhere.
+@Observable
+@MainActor
+final class WatchModel {
+    let link: WatchSideLink
+    /// A short message when a command could not be sent; cleared by the
+    /// next one that goes through.
+    private(set) var notice: String?
+    /// The watch's own sign-in, kept in step with the phone's account. Nil
+    /// in demo mode, which has no server.
+    let account: WatchAccountSession?
+    /// Downloads and playback on the watch itself. Nil in demo mode.
+    let listening: WatchListening?
+    /// Which player Now Playing shows and controls.
+    enum Source { case phone, watch }
+    private(set) var source: Source = .phone
+    /// Keeps the stand-in phone alive in demo mode.
+    @ObservationIgnored private let demoPhone: DemoPhone?
+
+    /// The app's model: the real link, or with `-demo` a scripted phone in
+    /// memory, so the screens can be shown and tested with no iPhone.
+    init() {
+        #if DEBUG
+        if let server = TestServer.fromEnvironment() {
+            // A UI test against a real server: the watch signs in by
+            // itself, with a Keychain of its own, and a stand-in phone
+            // publishes a shelf of that server's books.
+            let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
+            let phone = DemoPhone(transport: phoneWire, books: [])
+            demoPhone = phone
+            link = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("TestShelfCovers"))
+            account = nil
+            let keychain = Keychain(service: "tv.cruzjones.spokenshelf.watchkitapp.uitest")
+            let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("TestListening-\(UUID().uuidString)", isDirectory: true)
+            listening = WatchListening(auth: auth, directory: directory, deviceID: DeviceID.current, lifecycle: .watch,
+                                       sessionIdentifier: DownloadManager.sessionIdentifier + ".uitest")
+            testServer = (server, auth, phone)
+            return
+        }
+        #endif
+        if ProcessInfo.processInfo.arguments.contains(DemoPhone.launchArgument) {
+            let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
+            demoPhone = DemoPhone(transport: phoneWire)
+            link = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("DemoShelfCovers"))
+            account = nil
+            listening = nil
+        } else {
+            demoPhone = nil
+            link = WatchSideLink(transport: WatchConnectivityTransport.makeIfSupported() ?? InMemoryWatchLinkTransport())
+            let auth = AuthStore()
+            account = WatchAccountSession(link: link, auth: auth)
+            let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+            let log = DeviceLog(file: support.appendingPathComponent("device-log.txt"))
+            listening = WatchListening(auth: auth, directory: support.appendingPathComponent("Listening", isDirectory: true),
+                                       deviceID: DeviceID.current, lifecycle: .watch, log: log)
+            // The phone's diagnostics export gets the watch's log too.
+            log.onLine = { [link] line in link.forward(deviceLog: line) }
+        }
+    }
+
+    func start() async {
+        link.start()
+        demoPhone?.start()
+        #if DEBUG
+        if let (server, auth, phone) = testServer {
+            await auth.signIn(url: server.url, username: server.user, password: server.password)
+            if case .signedIn = auth.state {
+                isSignedInForTest = true
+                phone.setBooks(await TestServer.shelf(auth: auth))
+            } else {
+                notice = auth.lastError ?? "Test sign-in failed"
+            }
+            return
+        }
+        #endif
+        await account?.start()
+        await listening?.syncListening()
+    }
+
+    // MARK: Listening on the watch
+
+    /// Plays a downloaded book on this watch and turns Now Playing to it.
+    func playOnWatch(_ bookID: String) async {
+        guard let listening else { return }
+        if await listening.play(bookID: bookID) {
+            notice = nil
+            source = .watch
+        } else {
+            notice = listening.lastError
+            WKInterfaceDevice.current().play(.failure)
+        }
+    }
+
+    func downloadToWatch(_ bookID: String) async {
+        guard let listening else { return }
+        await listening.download(bookID: bookID)
+        if let error = listening.lastError {
+            notice = error
+            WKInterfaceDevice.current().play(.failure)
+        }
+    }
+
+    /// Now Playing goes back to the phone's player.
+    func showPhonePlayer() {
+        listening?.pause()
+        source = .phone
+    }
+
+    /// True when this watch has its own session with the server, which is
+    /// what downloading and playing here need.
+    var isSignedInOnWatch: Bool {
+        if case .signedIn = account?.status { return true }
+        return isSignedInForTest
+    }
+
+    private var isSignedInForTest = false
+    #if DEBUG
+    @ObservationIgnored private var testServer: (TestServer, AuthStore, DemoPhone)?
+    #endif
+
+    /// The phone's loaded book joined with its chapters, or nil.
+    var nowPlaying: RemoteNowPlaying? {
+        RemoteNowPlaying(player: link.player, shelf: link.shelf)
+    }
+
+    /// Sends a command to the phone's player, with a tap you can feel when
+    /// it goes and a notice when the phone cannot be reached.
+    func send(_ command: WatchCommand) {
+        // Starting something on the phone hands Now Playing back to it;
+        // two books playing at once is never what was meant.
+        switch command {
+        case .play, .playBook: showPhonePlayer()
+        default: break
+        }
+        Task {
+            do {
+                try await link.send(command)
+                notice = nil
+                WKInterfaceDevice.current().play(.click)
+            } catch {
+                notice = "iPhone not reachable"
+                WKInterfaceDevice.current().play(.failure)
+            }
+        }
+    }
+}
+
+#if DEBUG
+/// A server for UI tests to sign the watch in to directly, given in the
+/// launch environment. Debug builds only.
+struct TestServer {
+    let url: String
+    let user: String
+    let password: String
+
+    static func fromEnvironment() -> TestServer? {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["WATCH_TEST_SERVER_URL"], let user = env["WATCH_TEST_SERVER_USER"], let password = env["WATCH_TEST_SERVER_PASS"] else { return nil }
+        return TestServer(url: url, user: user, password: password)
+    }
+
+    /// The server's three smallest books, as a shelf.
+    @MainActor
+    static func shelf(auth: AuthStore) async -> [WatchShelfBook] {
+        let service = LibraryService(client: auth.client)
+        guard let libraries = try? await service.libraries(), let library = libraries.first(where: { !$0.isPodcast }),
+              let page = try? await service.itemsPage(libraryId: library.id, limit: 3, page: 0, sort: "size", desc: false) else { return [] }
+        return page.results.map {
+            WatchShelfBook(id: $0.id, title: $0.title, author: $0.authorName, duration: $0.duration, position: 0, isFinished: false,
+                           place: .inProgress, chapters: [])
+        }
+    }
+}
+#endif

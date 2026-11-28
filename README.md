@@ -41,6 +41,10 @@ CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple g
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 
+# The watch app's UI tests, on the watch simulator, against a scripted phone (no iPhone needed)
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  -destination 'platform=watchOS Simulator,name=Apple Watch Series 12 (46mm)' test
+
 # UI smoke tests: the app launches into the demo library and each main screen opens
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
@@ -60,6 +64,26 @@ xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
 ```
 
 Pull requests run the unit tests and the UI smoke tests (`.github/workflows/ci.yml`). The detailed UI flows play audio and use long presses and drags, which a shared CI machine does not do reliably, so they are run locally or by hand from the "Full UI tests" workflow (`.github/workflows/ui-full.yml`) before a release. Unit tests do not assert how fast something runs; speed is measured by `PerformanceTests` on a known device.
+
+### Watch app
+
+Launch the watch app with `-demo` to run it with no iPhone: a scripted phone in memory (`SpokenShelfWatch/Demo/DemoPhone.swift`) publishes a small shelf and answers the controls, through the same link code the real phone uses. The watch UI tests run this way.
+
+To try the real link, use a paired pair of simulators (`xcrun simctl list pairs`): run the iPhone app on the phone (with `-demo` for a library) and the watch app on its watch. One UI test drives that end to end and is skipped unless asked for; the iPhone app must already be running on the paired phone:
+
+```sh
+TEST_RUNNER_WATCH_LIVE_PHONE=1 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 4 (49mm)' \
+  -only-testing:SpokenShelfWatchUITests/WatchLivePhoneUITests test
+```
+
+The watch signs in for itself: when the iPhone app is signed in with a password, it tells the watch which account it is on and hands over the address, user name and password, and the watch signs in with its own session (its line at the bottom of the Shelf says "Signed in as …"). To sign a phone simulator in to a test server without typing, `SpokenShelfUITests/LiveSignInUITests` does it when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS`.
+
+Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
+
+"Device Log", at the foot of the Shelf, lists what the watch did while downloading and playing (transfer times and speeds, audio route changes, interruptions) and has a "Check Server" button that records how the watch reaches the server right now. The same lines reach the iPhone's diagnostics export when it is in reach. It is how the questions only a real watch can answer get answered.
+
+The simulators carry the shelf, the player state and commands. They do not deliver file transfers, so covers (sent with `WCSession.transferFile`) only show on real devices; `log stream --predicate 'category == "watchlink"'` shows each cover being sent and received.
 
 ### CI runner
 
@@ -121,7 +145,9 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `Sources/ShelfCore/Store/` — the on-device SQLite store: library cache and sync, search index, series order, queue, bookmarks, offline operations
   - `Sources/ShelfCore/Player/` — `PlayerEngine`, listening journal, saved positions and position history, sleep timer, per-book speed, voice boost, the remote-control policy
   - `Sources/ShelfCore/Downloads/` — download records, store, manager and the background `URLSession` transport; `AutomaticDownloads` holds the rules for download on play, next in series, the low-storage block and removing finished books
-  - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting, device id
+  - `Sources/ShelfCore/WatchLink/` — the phone–watch link: the watch shelf, the phone's player state and the watch's commands, over WatchConnectivity (or an in-memory transport in tests)
+  - `Sources/ShelfCore/Watch/` — `WatchListening`: downloads and playback on the watch itself, and the server reach check
+  - `Sources/ShelfCore/Support/` — diagnostics log, device log, signposts, time formatting, device id
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
   - `Core/` — settings, single sign-on, MetricKit
@@ -130,8 +156,11 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, the font override (`AppFonts.swift`), cover images and their preloading
   - `Resources/Fonts/` — the bundled font subsets and their licences
   - `CarPlay/`, `Intents/` — CarPlay scene and App Intents
+  - `Watch/` — `WatchBridge`: publishes the shelf and player state to the watch app and performs its commands
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls
+- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now it is the iPhone's remote: Now Playing, Shelf and Book screens fed by the phone–watch link
+- `SpokenShelfWatchUITests/` — the watch app's UI tests
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)

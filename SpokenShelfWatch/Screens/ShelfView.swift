@@ -1,0 +1,322 @@
+import ShelfCore
+import SwiftUI
+import WatchKit
+
+/// The watch shelf as the phone published it: the phone's current book,
+/// Up Next, then the books in progress.
+struct ShelfView: View {
+    let model: WatchModel
+    let showNowPlaying: () -> Void
+
+    var body: some View {
+        let shelf = model.link.shelf
+        Group {
+            if shelf.books.isEmpty {
+                ContentUnavailableView {
+                    Label("No Books Yet", systemImage: "books.vertical")
+                } description: {
+                    Text("Open SpokenShelf on your iPhone and start a book.")
+                }
+                .accessibilityIdentifier("watch.shelf.empty")
+            } else {
+                List {
+                    ForEach(WatchShelfBook.Place.allCases, id: \.self) { place in
+                        let books = shelf.books.filter { $0.place == place }
+                        if !books.isEmpty {
+                            Section(Self.title(place)) {
+                                ForEach(books) { book in
+                                    NavigationLink(value: book.id) {
+                                        ShelfRow(book: book, cover: model.link.coverURL(for: book.id))
+                                    }
+                                    .accessibilityIdentifier("watch.shelf.book.\(book.id)")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            VStack(spacing: 2) {
+                if let status = model.account?.status, let line = Self.accountLine(status) {
+                    Text(line)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .accessibilityIdentifier("watch.account")
+                }
+                if model.listening != nil {
+                    NavigationLink("Device Log", value: ShelfDestination.deviceLog)
+                        .font(.caption2)
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.tint)
+                        .accessibilityIdentifier("watch.deviceLog")
+                }
+            }
+            .padding(.horizontal, 8)
+        }
+        .navigationDestination(for: ShelfDestination.self) { _ in
+            if let listening = model.listening { DeviceLogView(model: model, listening: listening) }
+        }
+        .navigationTitle("Shelf")
+        .navigationDestination(for: String.self) { id in
+            BookView(model: model, bookID: id, showNowPlaying: showNowPlaying)
+        }
+    }
+
+    /// One line about this watch's own sign-in. Nil when there is nothing
+    /// the listener needs to know or do.
+    static func accountLine(_ status: WatchAccountSession.Status) -> String? {
+        switch status {
+        case .waitingForPhone, .signedOut: nil
+        case .needsPhone: "Bring your iPhone near to sign this watch in."
+        case .signingIn: "Signing in…"
+        case .signedIn(let username): "Signed in as \(username)"
+        case .singleSignOn: "Single sign-on accounts can't sign in on the watch yet."
+        case .failed(let message): "Couldn't sign in: \(message)"
+        }
+    }
+
+    static func title(_ place: WatchShelfBook.Place) -> String {
+        switch place {
+        case .current: "On iPhone"
+        case .upNext: "Up Next"
+        case .inProgress: "In Progress"
+        }
+    }
+}
+
+private struct ShelfRow: View {
+    let book: WatchShelfBook
+    let cover: URL?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            CoverThumbnail(url: cover, side: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(book.title).font(.body).lineLimit(2)
+                Text(Self.detail(book)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(book.title), \(book.author)")
+        .accessibilityValue(Self.spokenDetail(book))
+    }
+
+    /// "Jane Austen · 5h 12m left", or just the author when untouched.
+    static func detail(_ book: WatchShelfBook) -> String {
+        if book.isFinished { return "\(book.author) · Finished" }
+        guard book.position > 0, book.duration > book.position else { return book.author }
+        return "\(book.author) · \(TimeFormat.left(book.duration - book.position))"
+    }
+
+    static func spokenDetail(_ book: WatchShelfBook) -> String {
+        if book.isFinished { return "Finished" }
+        guard book.position > 0, book.duration > book.position else { return "Not started" }
+        return "\(TimeFormat.spoken(book.duration - book.position)) left"
+    }
+}
+
+/// A small square cover from a file the phone sent, or a placeholder.
+struct CoverThumbnail: View {
+    let url: URL?
+    let side: CGFloat
+
+    var body: some View {
+        Group {
+            if let url, let image = UIImage(contentsOfFile: url.path) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Rectangle().fill(.quaternary)
+                    Image(systemName: "book.closed").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: side, height: side)
+        .clipShape(RoundedRectangle(cornerRadius: side / 8))
+        .accessibilityHidden(true)
+    }
+}
+
+/// One shelf book: where the listener is, a way to start it on the phone,
+/// and its chapters. Read-only apart from that until the watch plays
+/// books itself.
+struct BookView: View {
+    let model: WatchModel
+    let bookID: String
+    let showNowPlaying: () -> Void
+
+    var body: some View {
+        if let book = model.link.shelf.books.first(where: { $0.id == bookID }) {
+            let isCurrent = model.link.player?.bookID == book.id
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(alignment: .top, spacing: 8) {
+                            CoverThumbnail(url: model.link.coverURL(for: book.id), side: 48)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(book.title).font(.headline)
+                                Text(book.author).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        ProgressView(value: book.progress).tint(.accentColor).accessibilityHidden(true)
+                        Text(ShelfRow.spokenDetail(book)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(Color.clear)
+
+                    Button {
+                        if !isCurrent { model.send(.playBook(id: book.id)) }
+                        showNowPlaying()
+                    } label: {
+                        Label(isCurrent ? "Now Playing" : "Play on iPhone", systemImage: isCurrent ? "waveform" : "play.fill")
+                    }
+                    .disabled(!isCurrent && !model.link.isPhoneReachable)
+                    .accessibilityIdentifier("watch.book.play")
+
+                    if !model.link.isPhoneReachable {
+                        Text("iPhone not reachable").font(.caption2).foregroundStyle(.orange)
+                    }
+                }
+                if let listening = model.listening, model.isSignedInOnWatch {
+                    OnThisWatchSection(model: model, listening: listening, bookID: book.id, showNowPlaying: showNowPlaying)
+                }
+                if !book.chapters.isEmpty {
+                    Section("Chapters") {
+                        ForEach(book.chapters) { chapter in
+                            HStack {
+                                Text(chapter.title).lineLimit(2)
+                                Spacer()
+                                Text(TimeFormat.short(chapter.duration)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("\(chapter.title), \(TimeFormat.spoken(chapter.duration))")
+                            .accessibilityIdentifier("watch.book.chapter.\(chapter.id)")
+                        }
+                    }
+                }
+            }
+            // The title is in the page itself; a long one in the bar
+            // would scroll past the back button.
+            .navigationTitle("")
+        } else {
+            // The book left the shelf while its page was open.
+            ContentUnavailableView("No Longer on the Shelf", systemImage: "books.vertical")
+        }
+    }
+}
+
+/// Having the book on the watch itself: download it straight from the
+/// server, play it here, or take it off again.
+private struct OnThisWatchSection: View {
+    let model: WatchModel
+    let listening: WatchListening
+    let bookID: String
+    let showNowPlaying: () -> Void
+
+    var body: some View {
+        Section("On This Watch") {
+            switch listening.state(of: bookID) {
+            case .notDownloaded:
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Download to Watch", systemImage: "arrow.down.circle")
+                }
+                .accessibilityIdentifier("watch.book.download")
+            case .downloading(let progress):
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Downloading \(Int(progress * 100))%").font(.footnote)
+                    ProgressView(value: progress).tint(.accentColor)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Downloading")
+                .accessibilityValue("\(Int(progress * 100)) percent")
+                .accessibilityIdentifier("watch.book.downloading")
+                Button("Cancel Download", role: .destructive) { listening.removeDownload(bookID: bookID) }
+            case .paused:
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Resume Download", systemImage: "arrow.down.circle")
+                }
+            case .failed(let reason):
+                Text(reason).font(.caption2).foregroundStyle(.orange)
+                Button {
+                    Task { await model.downloadToWatch(bookID) }
+                } label: {
+                    Label("Try Again", systemImage: "arrow.clockwise")
+                }
+            case .downloaded:
+                Button {
+                    Task {
+                        await model.playOnWatch(bookID)
+                        if model.source == .watch { showNowPlaying() }
+                    }
+                } label: {
+                    Label("Play on Watch", systemImage: "applewatch")
+                }
+                .accessibilityIdentifier("watch.book.playHere")
+                Button("Remove from Watch", role: .destructive) { listening.removeDownload(bookID: bookID) }
+                    .accessibilityIdentifier("watch.book.remove")
+            }
+            if let notice = model.notice {
+                Text(notice).font(.caption2).foregroundStyle(.orange)
+            }
+        }
+        .onChange(of: listening.downloads.records) { _, _ in listening.downloadsChanged() }
+    }
+}
+
+enum ShelfDestination: Hashable { case deviceLog }
+
+/// What this watch did while downloading and playing, newest first, and a
+/// button to check how it reaches the server right now. The same lines go
+/// to the iPhone's diagnostics export when it is in reach.
+struct DeviceLogView: View {
+    let model: WatchModel
+    let listening: WatchListening
+    @State private var isChecking = false
+
+    var body: some View {
+        List {
+            Section {
+                Button {
+                    isChecking = true
+                    Task {
+                        WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
+                        let battery = Int(WKInterfaceDevice.current().batteryLevel * 100)
+                        let line = await ServerReachCheck.run(auth: listening.auth)
+                        listening.log.record(line + (battery >= 0 ? "; battery \(battery)%" : "") + "; iPhone \(model.link.isPhoneReachable ? "in reach" : "out of reach")")
+                        isChecking = false
+                    }
+                } label: {
+                    Label(isChecking ? "Checking…" : "Check Server", systemImage: "network")
+                }
+                .disabled(isChecking)
+                .accessibilityIdentifier("watch.deviceLog.check")
+            }
+            Section {
+                if listening.log.entries.isEmpty {
+                    Text("Nothing yet. Downloads, playback and audio route changes are noted here.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(listening.log.entries.reversed()) { entry in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(entry.date, format: .dateTime.month().day().hour().minute().second())
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text(entry.text).font(.caption2)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            if !listening.log.entries.isEmpty {
+                Button("Clear Log", role: .destructive) { listening.log.clear() }
+            }
+        }
+        .navigationTitle("Device Log")
+    }
+}
