@@ -41,8 +41,7 @@ struct PlayerView: View {
                 }
             }
         }
-        .background(Color(.systemBackground))
-        .themedScreen()
+        .themedOpaqueBackground()
         .overlay(alignment: .bottom) { UpNextBanner() }
         // The shell's toast is underneath this cover, so the player shows
         // its own, below the top bar: over it, the toast would sit on the
@@ -180,11 +179,17 @@ private struct RoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.prioritizesVideoDevices = false
-        view.activeTintColor = UIColor.tintColor
         return view
     }
 
-    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+    /// The picker draws itself in UIKit, so it is given the theme's
+    /// colours here: the accent while routed elsewhere, the text colour
+    /// otherwise.
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {
+        let theme = context.environment.theme
+        uiView.activeTintColor = theme.map { UIColor($0.accent.color) } ?? UIColor.tintColor
+        uiView.tintColor = theme.map { UIColor($0.text.color) } ?? UIColor.label
+    }
 }
 
 private struct PlayerCover: View {

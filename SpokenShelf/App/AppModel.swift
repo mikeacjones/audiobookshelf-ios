@@ -608,7 +608,8 @@ final class AppModel {
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
                                  isDownloaded: { self.downloads.isComplete($0) })
             : []
-        let home = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
+        let home = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
+                                hidesFinished: !settings.homeShowsFinished)
         CoverImageCache.shared.preload(CoverPreloader.requests(
             now: home.now, shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],
             library: library, libraryIsGrid: options.grid,

@@ -87,6 +87,29 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 5))
     }
 
+    /// The Now panel is a small player for the loaded book: it gains skip
+    /// buttons, and its button pauses and resumes without opening the player.
+    func testNowPanelControlsTheLoadedBook() {
+        let app = launchHome()
+        XCTAssertTrue(app.element("home.now").exists)
+        XCTAssertFalse(app.element("home.skipBack").exists, "nothing is loaded yet")
+
+        app.element("home.resume").tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10), "playback didn't start")
+        XCTAssertTrue(app.element("home.skipBack").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("home.skipForward").exists)
+        app.element("home.skipForward").tap()
+        app.element("home.skipBack").tap()
+        XCTAssertFalse(app.element("player.scrubber").exists, "the panel does not open the player")
+
+        app.element("home.resume").tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Play", timeout: 5), "the panel's button pauses")
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "H1-Now-Panel-Loaded"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.element("home.resume").tap()

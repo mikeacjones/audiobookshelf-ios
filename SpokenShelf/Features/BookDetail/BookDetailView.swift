@@ -27,13 +27,16 @@ struct BookDetailView: View {
     private func content(_ item: LibraryItem) -> some View {
         let finished = cache.progress(for: item.id)?.isFinished == true
         return ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.xl) {
+            // Each kind of thing is its own panel, so the page reads as a
+            // few blocks instead of one run of text.
+            VStack(alignment: .leading, spacing: Spacing.l) {
                 Header(item: item)
                 PrimaryActions(item: item)
                 if let description = item.description?.htmlStripped, !description.isEmpty {
-                    VStack(alignment: .leading, spacing: Spacing.s) {
+                    VStack(alignment: .leading, spacing: Spacing.xs) {
+                        SectionHeader(title: "About")
                         Text(description)
-                            .font(.body)
+                            .font(.subheadline)
                             .themedText()
                             .lineLimit(descriptionExpanded ? nil : 4)
                         Button(descriptionExpanded ? "Less" : "More") {
@@ -44,6 +47,7 @@ struct BookDetailView: View {
                         .contentShape(Rectangle())
                         .accessibilityLabel(descriptionExpanded ? "Show less of the description" : "Show the full description")
                     }
+                    .card()
                 }
                 ChapterSection(item: item, chapters: chapters(for: item))
                 BookmarkSection(item: item)
@@ -103,7 +107,9 @@ private struct Header: View {
             CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: Radius.coverLarge)
                 .frame(maxWidth: CoverSize.hero)
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-            VStack(spacing: Spacing.s) {
+            // The links are 44 points tall to be tappable; no extra space
+            // between them, or the three lines drift apart.
+            VStack(spacing: 0) {
                 Text(item.title)
                     .font(.title2.weight(.bold))
                     .themedText()
@@ -112,6 +118,7 @@ private struct Header: View {
                     .accessibilitySortPriority(10)
                 if let subtitle = item.subtitle {
                     Text(subtitle).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .padding(.top, Spacing.xs)
                 }
                 PeopleLinks(names: item.authorName, prefix: "", route: Route.author)
                     .accessibilitySortPriority(9)
@@ -252,6 +259,7 @@ private struct PrimaryActions: View {
                     .foregroundStyle(.secondary)
             }
             DownloadControl(item: item)
+                .card(padding: Spacing.m)
         }
     }
 
@@ -372,19 +380,30 @@ private struct ChapterSection: View {
     var body: some View {
         if !chapters.isEmpty {
             let current = player.loadedItem?.id == item.id ? player.currentChapterIndex : nil
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("Chapters").font(.sectionTitle).themedText().accessibilityAddTraits(.isHeader)
-                let shown = showAll ? chapters : Array(chapters.prefix(8))
+            let shown = showAll ? chapters : Array(chapters.prefix(8))
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title: "Chapters", detail: "\(chapters.count)")
                 ForEach(Array(shown.enumerated()), id: \.element.id) { index, chapter in
+                    Divider()
                     Button {
                         model.play(item, at: chapter.start, cause: .chapter)
                     } label: {
-                        HStack {
-                            Image(systemName: index == current ? "speaker.wave.2.fill" : "play.circle")
-                                .foregroundStyle(index == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
-                                .frame(width: 24)
+                        HStack(spacing: Spacing.m) {
+                            // The position in the book, or a speaker on
+                            // the chapter that is playing.
+                            Group {
+                                if index == current {
+                                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint)
+                                } else {
+                                    Text("\(index + 1)").foregroundStyle(.secondary)
+                                }
+                            }
+                            .font(.footnote.monospacedDigit())
+                            .frame(width: 30, alignment: .leading)
                             Text(chapter.title).lineLimit(2)
+                                .font(.subheadline)
                                 .fontWeight(index == current ? .semibold : .regular)
+                                .foregroundStyle(index == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                             Spacer()
                             Text(TimeFormat.clock(chapter.duration)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
@@ -397,11 +416,31 @@ private struct ChapterSection: View {
                     .accessibilityHint("Plays from this chapter")
                 }
                 if chapters.count > 8 {
+                    Divider()
                     Button(showAll ? "Show Fewer" : "Show All \(chapters.count) Chapters") { showAll.toggle() }
                         .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
                 }
             }
+            .card()
         }
+    }
+}
+
+/// A panel's heading: its title, and optionally a count or note at the
+/// trailing edge.
+private struct SectionHeader: View {
+    let title: String
+    var detail: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.headline).themedText().accessibilityAddTraits(.isHeader)
+            Spacer()
+            if let detail { Text(detail).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
+        }
+        .padding(.bottom, Spacing.s)
     }
 }
 
@@ -413,25 +452,30 @@ private struct BookmarkSection: View {
     var body: some View {
         let list = bookmarks.bookmarks(for: item.id)
         if !list.isEmpty {
-            VStack(alignment: .leading, spacing: Spacing.s) {
-                Text("Bookmarks").font(.sectionTitle).themedText().accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title: "Bookmarks", detail: "\(list.count)")
                 ForEach(list) { bookmark in
+                    Divider()
                     Button {
                         model.play(item, at: bookmark.time, cause: .bookmark)
                     } label: {
-                        HStack {
+                        HStack(spacing: Spacing.m) {
                             Image(systemName: "bookmark.fill").foregroundStyle(.tint)
-                            Text(bookmark.title).lineLimit(2)
+                                .font(.footnote)
+                                .frame(width: 30, alignment: .leading)
+                            Text(bookmark.title).font(.subheadline).lineLimit(2)
                             Spacer()
                             Text(TimeFormat.clock(bookmark.time)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .themedText()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Plays from this bookmark")
                 }
             }
+            .card()
         }
     }
 }
@@ -458,7 +502,8 @@ private struct DetailsFooter: View {
     let details: ItemDetails?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            SectionHeader(title: "Details").padding(.bottom, -Spacing.s)
             if item.duration > 0 { row("Length", TimeFormat.short(item.duration)) }
             if let year = item.publishedYear { row("Published", year) }
             if let publisher = item.media.metadata.publisher { row("Publisher", publisher) }
@@ -468,6 +513,8 @@ private struct DetailsFooter: View {
             }
         }
         .font(.footnote)
+        .themedText()
+        .card()
     }
 
     private func row(_ label: String, _ value: String) -> some View {

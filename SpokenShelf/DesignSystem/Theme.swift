@@ -232,6 +232,33 @@ private struct ThemedScreen: ViewModifier {
     }
 }
 
+/// A raised panel that groups related content: the theme's surface colour
+/// (the system's secondary background in the system look), rounded.
+private struct Card: ViewModifier {
+    let padding: CGFloat
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .fill(theme?.surface.color ?? Color(.secondarySystemBackground))
+            }
+    }
+}
+
+/// An opaque background for a screen that is not a scroll view or list and
+/// so has none of its own (the player): the theme's, or the system's.
+private struct ThemedOpaqueBackground: ViewModifier {
+    @Environment(\.theme) private var theme
+
+    func body(content: Content) -> some View {
+        content.background((theme?.background.color ?? Color(.systemBackground)).ignoresSafeArea())
+    }
+}
+
 /// Row backgrounds for list and form rows.
 private struct ThemedRows: ViewModifier {
     enum Kind { case plain, grouped }
@@ -261,6 +288,8 @@ extension View {
     /// For rows of a form or grouped list: the surface colour.
     func themedGroupedRows() -> some View { modifier(ThemedRows(kind: .grouped)) }
     func onAccentLabel() -> some View { modifier(OnAccent()) }
+    func card(padding: CGFloat = Spacing.l) -> some View { modifier(Card(padding: padding)) }
+    func themedOpaqueBackground() -> some View { modifier(ThemedOpaqueBackground()) }
 }
 
 /// `Form` in the theme: the screen colour behind, the surface colour on
