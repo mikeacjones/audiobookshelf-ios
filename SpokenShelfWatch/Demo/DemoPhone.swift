@@ -14,12 +14,14 @@ final class DemoPhone {
     private var books: [WatchShelfBook]
     private var state = PhonePlayerState()
 
-    init(transport: WatchLinkTransport) {
+    /// - Parameter books: The shelf to publish; the built-in three when
+    ///   nil.
+    init(transport: WatchLinkTransport, books shelf: [WatchShelfBook]? = nil) {
         link = PhoneSideLink(transport: transport)
         func chapters(_ count: Int, each: Double) -> [BookChapter] {
             (0..<count).map { BookChapter(id: $0, start: Double($0) * each, end: Double($0 + 1) * each, title: "Chapter \($0 + 1)") }
         }
-        books = [
+        books = shelf ?? [
             WatchShelfBook(id: "pride", title: "Pride and Prejudice", author: "Jane Austen", duration: 12 * 1800, position: 2 * 1800 + 240,
                            isFinished: false, place: .inProgress, chapters: chapters(12, each: 1800)),
             WatchShelfBook(id: "holmes", title: "The Adventures of Sherlock Holmes", author: "Arthur Conan Doyle", duration: 8 * 2400, position: 600,
@@ -32,6 +34,12 @@ final class DemoPhone {
 
     func start() {
         link.start()
+        publish()
+    }
+
+    /// Replaces the shelf, as when the phone's library changes.
+    func setBooks(_ shelf: [WatchShelfBook]) {
+        books = shelf
         publish()
     }
 

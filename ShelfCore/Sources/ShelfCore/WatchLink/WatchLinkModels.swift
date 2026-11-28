@@ -246,6 +246,9 @@ enum WatchLinkMessage: Codable, Equatable, Sendable {
     case requestCredentials
     /// Phone to watch.
     case credentials(WatchCredentials)
+    /// Watch to phone: a line of the watch's device log, for the phone's
+    /// diagnostics export.
+    case deviceLog(String)
 }
 
 /// Keys of the application context the phone keeps current.

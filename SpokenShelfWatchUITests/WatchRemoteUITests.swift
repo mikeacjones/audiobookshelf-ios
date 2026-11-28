@@ -158,3 +158,47 @@ final class WatchLivePhoneUITests: XCTestCase {
         wait(for: "Play", "and it is left paused")
     }
 }
+
+/// Listening on the watch itself, against a real server: the watch signs
+/// in with its own session, downloads a book straight from the server and
+/// plays it. Skipped unless the server is given
+/// (`TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER`, `_PASS`, as for the phone's
+/// live suites); the watch simulator must be able to reach it.
+@MainActor
+final class WatchLiveServerUITests: XCTestCase {
+    func testABookDownloadsToTheWatchAndPlaysThere() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run against a live server")
+        }
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment = ["WATCH_TEST_SERVER_URL": url, "WATCH_TEST_SERVER_USER": user, "WATCH_TEST_SERVER_PASS": pass]
+        app.launch()
+
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "watch.shelf.book."))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "signed in, and the shelf lists the server's books")
+        rows.firstMatch.tap()
+
+        let download = app.buttons["watch.book.download"]
+        let playHere = app.buttons["watch.book.playHere"]
+        for _ in 0..<4 where !download.waitForExistence(timeout: 2) && !playHere.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(download.waitForExistence(timeout: 10), "a signed-in watch offers to download the book")
+        download.tap()
+        XCTAssertTrue(playHere.waitForExistence(timeout: 120), "the book downloaded from the server to the watch")
+
+        playHere.tap()
+        let local = app.staticTexts["watch.local"]
+        XCTAssertTrue(local.waitForExistence(timeout: 20), "Now Playing turned to the watch's own player")
+        let playPause = app.buttons["watch.playPause"]
+        func wait(for label: String, _ message: String) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", label), object: playPause)
+            XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 20), .completed, "\(message) (label is \"\(playPause.label)\")")
+        }
+        wait(for: "Pause", "the book is playing on the watch")
+        // Let a few seconds of audio go by, then stop.
+        Thread.sleep(forTimeInterval: 5)
+        playPause.tap()
+        wait(for: "Play", "pause stops it")
+    }
+}

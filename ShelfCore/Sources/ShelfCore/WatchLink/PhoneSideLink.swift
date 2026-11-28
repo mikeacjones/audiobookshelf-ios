@@ -15,6 +15,8 @@ public final class PhoneSideLink {
     /// Supplies the credentials for the published account when the watch
     /// asks for them; nil when there is nothing to hand over.
     public var credentials: (() -> WatchCredentials?)?
+    /// Called with each line of the watch's device log it forwards.
+    public var onDeviceLog: ((String) -> Void)?
     /// Called when the watch becomes reachable or stops being so.
     public var onReachabilityChange: ((Bool) -> Void)?
 
@@ -114,6 +116,7 @@ public final class PhoneSideLink {
         switch try? decoder.decode(WatchLinkMessage.self, from: data) {
         case .command(let command): onCommand?(command)
         case .requestCredentials: sendCredentials()
+        case .deviceLog(let line): onDeviceLog?(line)
         default: break
         }
     }
