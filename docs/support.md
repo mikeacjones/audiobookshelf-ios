@@ -11,7 +11,10 @@ project.
 
 ## Getting help
 
-Contact: REPLACE-ME support email address or issue tracker link
+Open an issue on the
+[SpokenShelf issue tracker](https://github.com/mikeacjones/audiobookshelf-ios/issues)
+(a free GitHub account is needed). Search first: your question may already
+be answered there.
 
 Please include the app version (Settings, About), your iPhone and iOS version,
 and your Audiobookshelf server version. If something went wrong with syncing

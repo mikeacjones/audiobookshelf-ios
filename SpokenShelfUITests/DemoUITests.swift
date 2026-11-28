@@ -57,8 +57,17 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(scrubber.waitForExistence(timeout: 5), "player didn't open")
 
         // Scrub within the chapter.
-        let start = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)))
+        // The bar is the top 32 points of the scrubber; the times and the
+        // chapter/book switch are below it.
+        let start = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0)).withOffset(CGVector(dx: 0, dy: 16))
+        start.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0)).withOffset(CGVector(dx: 0, dy: 16)))
+
+        // Switch the bar to the whole book and back: the label follows.
+        XCTAssertEqual(scrubber.label, "Chapter position")
+        app.buttons["Chapter"].firstMatch.tap()
+        XCTAssertTrue(scrubber.waitForLabel("Position", timeout: 3), "the bar covers the whole book")
+        app.buttons["Book"].firstMatch.tap()
+        XCTAssertTrue(scrubber.waitForLabel("Chapter position", timeout: 3))
 
         // Change chapter.
         app.element("player.chapters").tap()
@@ -76,6 +85,64 @@ final class DemoUITests: XCTestCase {
 
         app.element("player.dismiss").tap()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 5))
+    }
+
+    func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
+        let app = launchHome()
+        app.element("home.resume").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.player").tap()
+        let lock = app.element("player.lock")
+        XCTAssertTrue(lock.waitForExistence(timeout: 5), "player didn't open")
+        XCTAssertEqual(lock.label, "Lock player")
+
+        lock.tap()
+        XCTAssertTrue(lock.waitForLabel("Player locked", timeout: 3))
+        XCTAssertFalse(app.element("player.speed").isEnabled)
+        XCTAssertTrue(app.element("player.playPause").isEnabled, "play and pause still work")
+
+        // A tap while locked does not unlock; it says how to.
+        lock.tap()
+        XCTAssertTrue(app.staticTexts["Touch and hold the lock to unlock"].waitForExistence(timeout: 3), "the hint shows over the player")
+        XCTAssertEqual(lock.label, "Player locked")
+
+        lock.press(forDuration: 1.0)
+        XCTAssertTrue(lock.waitForLabel("Lock player", timeout: 3), "a hold unlocks")
+        XCTAssertTrue(app.element("player.speed").isEnabled)
+
+        // And it locks and unlocks again.
+        lock.tap()
+        XCTAssertTrue(lock.waitForLabel("Player locked", timeout: 3))
+        lock.press(forDuration: 1.0)
+        XCTAssertTrue(lock.waitForLabel("Lock player", timeout: 3))
+    }
+
+    func testHomeSectionsCanBeHiddenAndContinueSeriesRemoved() {
+        let app = launchHome()
+        XCTAssertTrue(app.element("shelf.continueSeries").waitForExistence(timeout: 5))
+
+        // Remove one series from the shelf through its menu.
+        let shelf = app.element("shelf.continueSeries")
+        let count = shelf.buttons.count
+        shelf.buttons.firstMatch.press(forDuration: 1.2)
+        let remove = app.buttons["Remove from Continue Series"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        remove.tap()
+        XCTAssertTrue(shelf.waitForButtonCount(count - 1, timeout: 5), "one series fewer")
+
+        // Hide the whole section in Settings.
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.homeLayout").waitForExistence(timeout: 5))
+        app.element("settings.homeLayout").tap()
+        let toggle = app.switches["homeLayout.continueSeries"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        // The tappable part of a SwiftUI toggle is the switch inside it.
+        let knob = toggle.switches.firstMatch
+        (knob.exists ? knob : toggle).tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        app.element("settings.done").tap()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("shelf.continueSeries").exists)
     }
 
     func testLongPressMenuOffersTheBookActions() {
@@ -207,6 +274,11 @@ extension XCUIElement {
 
     func waitForValue(_ value: String, timeout: TimeInterval) -> Bool {
         let predicate = NSPredicate(format: "value == %@", value)
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
+    }
+
+    func waitForButtonCount(_ count: Int, timeout: TimeInterval) -> Bool {
+        let predicate = NSPredicate { element, _ in (element as? XCUIElement)?.buttons.count == count }
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
     }
 }

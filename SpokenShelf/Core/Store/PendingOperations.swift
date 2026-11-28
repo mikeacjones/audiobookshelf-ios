@@ -7,10 +7,12 @@ enum PendingOperation: Codable, Equatable, Sendable {
     case createBookmark(itemID: String, time: Double, title: String)
     case updateBookmark(itemID: String, time: Double, title: String)
     case deleteBookmark(itemID: String, time: Double)
+    /// `itemID` is the series id.
+    case hideSeries(itemID: String)
 
     var itemID: String {
         switch self {
-        case .progress(let id, _), .createBookmark(let id, _, _), .updateBookmark(let id, _, _), .deleteBookmark(let id, _): id
+        case .progress(let id, _), .createBookmark(let id, _, _), .updateBookmark(let id, _, _), .deleteBookmark(let id, _), .hideSeries(let id): id
         }
     }
 
@@ -20,6 +22,7 @@ enum PendingOperation: Codable, Equatable, Sendable {
         case .createBookmark: "createBookmark"
         case .updateBookmark: "updateBookmark"
         case .deleteBookmark: "deleteBookmark"
+        case .hideSeries: "hideSeries"
         }
     }
 }

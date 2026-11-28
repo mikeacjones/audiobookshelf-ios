@@ -4,7 +4,7 @@ SpokenShelf is a native SwiftUI client for [AudiobookShelf](https://www.audioboo
 
 ## Status
 
-A clean, fast audiobook player for a self-hosted AudiobookShelf server: the library is cached on the device and draws before any network call; a book you start downloads itself; every position change over a minute can be undone; the lock screen and headphone controls are fully configurable. Podcast libraries are hidden.
+A clean, fast audiobook player for a self-hosted AudiobookShelf server: the library is cached on the device and draws before any network call; a book you start downloads itself; every position change over a minute can be undone; the lock screen and headphone controls are fully configurable; Settings, Appearance offers light or dark, ten open-source colour themes for each, and four typefaces. Podcast libraries are hidden.
 
 ## Requirements
 
@@ -93,7 +93,7 @@ The `App Store listing` workflow (`.github/workflows/listing.yml`) runs `check_m
 
 ## Releasing
 
-Follow [`docs/RELEASING.md`](./docs/RELEASING.md): bump the version in `project.yml`, regenerate the project, archive and upload with Xcode (or Xcode Cloud), regenerate the screenshots, run the `metadata` lane, and submit in App Store Connect. It also lists the one-time setup (API key, support and privacy pages, App Privacy label).
+Follow [`docs/RELEASING.md`](./docs/RELEASING.md): run the "Release" GitHub workflow (it picks the next semantic version and tags it; Xcode Cloud builds the tag and sends it to TestFlight), regenerate the screenshots, run the `metadata` lane, and submit in App Store Connect. It also lists the one-time setup (API key, support and privacy pages, App Privacy label).
 
 ## Planning
 
@@ -108,7 +108,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
     - `Core/Store/` — the on-device SQLite store: library cache and sync, search index, queue, bookmarks, offline operations
     - `Core/Player/` — `PlayerEngine`, listening journal, position history, sleep timer, Now Playing publishers, voice boost
   - `Features/` — one folder per screen: Shell, Home, Library, Search, BookDetail, Player, Settings, Login
-  - `DesignSystem/` — spacing, cover sizes, time formatting, cover images
+  - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, cover images and their preloading
   - `CarPlay/`, `Intents/` — CarPlay scene and App Intents
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls

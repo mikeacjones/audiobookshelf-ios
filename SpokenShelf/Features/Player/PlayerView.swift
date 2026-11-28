@@ -42,15 +42,23 @@ struct PlayerView: View {
             }
         }
         .background(Color(.systemBackground))
+        .themedScreen()
         .overlay(alignment: .bottom) { UpNextBanner() }
+        // The shell's toast is underneath this cover, so the player shows
+        // its own, below the top bar: over it, the toast would sit on the
+        // lock it is telling the user to hold.
+        .overlay(alignment: .top) { ToastView().padding(.top, 60) }
         .sheet(item: $sheet) { which in
-            switch which {
-            case .speed: SpeedSheet().presentationDetents([.medium, .large])
-            case .sleep: SleepTimerSheet().presentationDetents([.medium, .large])
-            case .chapters: ChaptersSheet()
-            case .bookmarks: BookmarksSheet()
-            case .history: PositionHistorySheet()
+            Group {
+                switch which {
+                case .speed: SpeedSheet().presentationDetents([.medium, .large])
+                case .sleep: SleepTimerSheet().presentationDetents([.medium, .large])
+                case .chapters: ChaptersSheet()
+                case .bookmarks: BookmarksSheet()
+                case .history: PositionHistorySheet()
+                }
             }
+            .themed()
         }
     }
 
@@ -115,34 +123,56 @@ private struct PlayerTopBar: View {
     }
 }
 
-/// Player Lock: a tap shows how to unlock; a long press toggles it. While
-/// locked only play/pause works, here and on every remote.
+/// Player Lock: a tap locks. While locked only play/pause works, here and
+/// on every remote, and the button spells out how to undo it: touch and
+/// hold. A tap while locked repeats that as a toast.
 private struct LockButton: View {
     @Environment(AppModel.self) private var model
 
+    /// How long the hold to unlock is.
+    static let holdDuration = 0.5
+
     var body: some View {
-        Image(systemName: model.isPlayerLocked ? "lock.fill" : "lock.open")
-            .font(.title3)
-            .foregroundStyle(model.isPlayerLocked ? Color.accentColor : .primary)
-            .hitTarget()
-            .onTapGesture {
-                if model.isPlayerLocked {
-                    model.showToast("Touch and hold the lock to unlock")
-                } else {
-                    model.isPlayerLocked = true
-                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                }
+        HStack(spacing: Spacing.xs) {
+            Image(systemName: model.isPlayerLocked ? "lock.fill" : "lock.open")
+                .font(.title3)
+            if model.isPlayerLocked {
+                Text("Hold to unlock")
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                    .transition(.opacity)
             }
-            .onLongPressGesture(minimumDuration: 0.6) {
-                model.isPlayerLocked.toggle()
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            }
-            .accessibilityElement()
-            .accessibilityLabel(model.isPlayerLocked ? "Player locked" : "Lock player")
-            .accessibilityHint(model.isPlayerLocked ? "Double-tap and hold to unlock" : "Disables every control except play and pause")
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction { model.isPlayerLocked.toggle() }
-            .accessibilityIdentifier("player.lock")
+        }
+        .foregroundStyle(model.isPlayerLocked ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+        .padding(.horizontal, model.isPlayerLocked ? Spacing.m : 0)
+        .hitTarget()
+        .background {
+            if model.isPlayerLocked { Capsule().fill(.tint.opacity(0.15)) }
+        }
+        // One gesture, so the tap and the hold cannot both fire or starve
+        // each other: a hold wins, anything shorter is a tap.
+        .gesture(
+            LongPressGesture(minimumDuration: Self.holdDuration)
+                .onEnded { _ in if model.isPlayerLocked { setLocked(false) } }
+                .exclusively(before: TapGesture().onEnded {
+                    if model.isPlayerLocked {
+                        model.showToast("Touch and hold the lock to unlock")
+                    } else {
+                        setLocked(true)
+                    }
+                })
+        )
+        .accessibilityElement()
+        .accessibilityLabel(model.isPlayerLocked ? "Player locked" : "Lock player")
+        .accessibilityHint(model.isPlayerLocked ? "Touch and hold to unlock" : "Disables every control except play and pause")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { setLocked(!model.isPlayerLocked) }
+        .accessibilityIdentifier("player.lock")
+    }
+
+    private func setLocked(_ locked: Bool) {
+        withAnimation(.easeOut(duration: 0.2)) { model.isPlayerLocked = locked }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 }
 
@@ -180,6 +210,7 @@ private struct PlayerTitles: View {
                 .lineLimit(3)
             ChapterTitle()
         }
+        .themedText()
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)
     }
@@ -353,7 +384,7 @@ private struct UpNextBanner: View {
                     Text(timerInterval: Date()...countdown.deadline, countsDown: true)
                         .font(.subheadline.monospacedDigit())
                         .frame(width: 44)
-                    Button("Play") { model.playUpNextNow() }.buttonStyle(.glassProminent)
+                    Button { model.playUpNextNow() } label: { Text("Play").onAccentLabel() }.buttonStyle(.glassProminent)
                     Button("Cancel") { model.cancelUpNextCountdown() }.buttonStyle(.glass)
                         .accessibilityIdentifier("player.upNextCancel")
                 }

@@ -27,6 +27,7 @@ platform :ios do
   desc "Upload listing text, review notes, age rating and screenshots to App Store Connect (needs ASC_KEY_PATH)."
   desc "Never submits for review. Optional: DELIVER_DEMO_USER and DELIVER_DEMO_PASSWORD for a demo server account,"
   desc "DELIVER_SKIP_SCREENSHOTS=true to leave the screenshots in App Store Connect alone."
+  desc "RELEASE_VERSION=1.2.0 names the App Store version to fill in (created if needed)."
   lane :metadata do
     check_metadata
 
@@ -69,6 +70,15 @@ platform :ios do
       automatic_release: false
     }
     options[:app_review_information] = review unless review.empty?
+
+    # With a version, deliver edits that App Store version, renaming the
+    # one being prepared or creating it. Without one it edits whichever
+    # version is being prepared, and fails when there is none.
+    version = ENV["RELEASE_VERSION"].to_s
+    unless version.empty?
+      UI.user_error!("RELEASE_VERSION must be MAJOR.MINOR.PATCH, for example 1.2.0") unless version.match?(/\A\d+\.\d+\.\d+\z/)
+      options[:app_version] = version
+    end
     deliver(options)
   end
 

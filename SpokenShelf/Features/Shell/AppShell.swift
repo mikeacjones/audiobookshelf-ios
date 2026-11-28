@@ -44,10 +44,12 @@ struct AppShell: View {
         }
         .fullScreenCover(isPresented: $model.isPlayerPresented) {
             PlayerView()
+                .themed()
                 .modifier(ZoomTransition(enabled: !reduceMotion, namespace: playerTransition))
         }
         .sheet(isPresented: $model.isSettingsPresented) {
             SettingsView()
+                .themed()
         }
         .overlay(alignment: .top) { ToastView() }
     }
@@ -71,7 +73,7 @@ extension View {
     func routeDestinations() -> some View {
         navigationDestination(for: Route.self) { route in
             switch route {
-            case .book(let id): BookDetailView(itemID: id)
+            case .book(let id): BookDetailView(itemID: id).themedScreen()
             case .series(let id): SeriesDetailView(seriesID: id)
             case .author(let name): BookGroupView(kind: .author(name))
             case .narrator(let name): BookGroupView(kind: .narrator(name))

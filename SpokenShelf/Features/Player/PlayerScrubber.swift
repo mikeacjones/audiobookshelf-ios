@@ -34,8 +34,10 @@ struct ScrubberRange: Equatable {
 }
 
 /// Scoped to the current chapter by default, with a thin whole-book line
-/// and "time left in book" beneath. Dragging shows a large readout and
-/// seeks once, on release.
+/// and "time left in book" beneath. The button between the two times
+/// switches the bar between the chapter and the whole book (the same
+/// setting as in Settings). Dragging shows a large readout and seeks once,
+/// on release.
 struct PlayerScrubber: View {
     @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
@@ -57,7 +59,7 @@ struct PlayerScrubber: View {
             GeometryReader { geo in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.secondary.opacity(0.25)).frame(height: dragFraction == nil ? 6 : 10)
-                    Capsule().fill(Color.accentColor).frame(width: max(geo.size.width * fraction, 6), height: dragFraction == nil ? 6 : 10)
+                    Capsule().fill(.tint).frame(width: max(geo.size.width * fraction, 6), height: dragFraction == nil ? 6 : 10)
                 }
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -81,12 +83,27 @@ struct PlayerScrubber: View {
 
             HStack {
                 Text(TimeFormat.clock(position - range.start))
-                Spacer()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // Only a book with chapters has two things to show.
+                if player.currentChapter != nil {
+                    Button(action: toggleScope) {
+                        Label(settings.scrubberScope == .chapter ? "Chapter" : "Book",
+                              systemImage: "arrow.left.arrow.right")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, Spacing.m)
+                            .frame(minHeight: 32)
+                            .background(Capsule().fill(Color.secondary.opacity(0.15)))
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(model.isPlayerLocked)
+                }
                 Text(TimeFormat.remaining(max(range.end - position, 0)))
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
-            .accessibilityHidden(true)
 
             if range.start > 0 || range.end < player.duration {
                 BookProgressLine()
@@ -103,7 +120,15 @@ struct PlayerScrubber: View {
             @unknown default: break
             }
         }
+        .accessibilityAction(named: settings.scrubberScope == .chapter ? "Show whole book" : "Show chapter") { toggleScope() }
         .accessibilityIdentifier("player.scrubber")
+    }
+
+    private func toggleScope() {
+        guard !model.isPlayerLocked else { return }
+        withAnimation(.easeOut(duration: 0.2)) {
+            settings.scrubberScope = settings.scrubberScope == .chapter ? .book : .chapter
+        }
     }
 }
 

@@ -58,6 +58,11 @@ final class SettingsStore {
         static let autoSleep = "settings.v2.autoSleep"
         static let autoSleepStart = "settings.v2.autoSleepStart"
         static let autoSleepEnd = "settings.v2.autoSleepEnd"
+        static let appearance = "settings.v2.appearance"
+        static let lightTheme = "settings.v2.lightTheme"
+        static let darkTheme = "settings.v2.darkTheme"
+        static let fontChoice = "settings.v2.fontChoice"
+        static let homeLayout = "settings.v2.homeLayout"
     }
 
     /// Keys from before the redesign, read once by `migrate`.
@@ -77,6 +82,25 @@ final class SettingsStore {
     /// Called after any change, so the player and lock screen apply it
     /// immediately.
     @ObservationIgnored var onChange: (() -> Void)?
+
+    // Appearance
+    var appearance: AppearanceMode { didSet { store(appearance.rawValue, Key.appearance) } }
+    /// Theme ids; `Theme.systemID` is the system look. One is kept for
+    /// each appearance, so following the system switches between them.
+    var lightThemeID: String { didSet { store(lightThemeID, Key.lightTheme) } }
+    var darkThemeID: String { didSet { store(darkThemeID, Key.darkTheme) } }
+    var fontChoice: FontChoice { didSet { store(fontChoice.rawValue, Key.fontChoice) } }
+
+    /// Which Home sections show and in what order.
+    var homeLayout: HomeLayout {
+        didSet { if let data = try? JSONEncoder().encode(homeLayout) { store(data, Key.homeLayout) } }
+    }
+
+    /// The theme to draw with in the given appearance; `nil` is the
+    /// system look.
+    func theme(dark: Bool) -> Theme? {
+        Theme.named(dark ? darkThemeID : lightThemeID, dark: dark)
+    }
 
     // Playback
     var skipBackInterval: Int { didSet { store(skipBackInterval, Key.skipBack) } }
@@ -118,6 +142,11 @@ final class SettingsStore {
         func double(_ key: String, _ fallback: Double) -> Double { defaults.object(forKey: key) as? Double ?? fallback }
         func string(_ key: String) -> String? { defaults.string(forKey: key) }
 
+        appearance = string(Key.appearance).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        lightThemeID = string(Key.lightTheme) ?? Theme.systemID
+        darkThemeID = string(Key.darkTheme) ?? Theme.systemID
+        fontChoice = string(Key.fontChoice).flatMap(FontChoice.init(rawValue:)) ?? .standard
+        homeLayout = defaults.data(forKey: Key.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .standard
         skipBackInterval = int(Key.skipBack, 15)
         skipForwardInterval = int(Key.skipForward, 30)
         smartRewind = bool(Key.smartRewind, true)
@@ -198,6 +227,8 @@ final class SettingsStore {
             "downloadCellular=\(downloadOverCellular)", "removeFinished=\(removeFinished.rawValue)",
             "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)",
             "autoSleep=\(autoSleepTimer)",
+            "appearance=\(appearance.rawValue)", "lightTheme=\(lightThemeID)", "darkTheme=\(darkThemeID)", "font=\(fontChoice.rawValue)",
+            "home=\(homeLayout.shown(offline: false).map(\.rawValue).joined(separator: ","))",
         ]
     }
 }

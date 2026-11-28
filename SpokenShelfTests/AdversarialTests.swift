@@ -528,3 +528,101 @@ final class AdversarialParsingTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Covers
+
+/// Cover preloading against a server that misbehaves: it must never crash,
+/// hang, or leave something that is not an image in the cache.
+@MainActor
+final class AdversarialCoverTests: XCTestCase {
+    private var host: String!
+
+    override func setUp() async throws {
+        // A fresh host per test keeps the shared cache's entries apart.
+        host = "covers-\(UUID().uuidString.lowercased()).test"
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [OfflineURLProtocol.self]
+        CoverImageCache.shared.session = URLSession(configuration: config)
+    }
+
+    override func tearDown() async throws {
+        OfflineURLProtocol.reset()
+        CoverImageCache.shared.session = .shared
+    }
+
+    private func request(_ name: String, maxPixel: CGFloat = 300) -> CoverRequest {
+        CoverRequest(url: URL(string: "https://\(host!)/api/items/\(name)/cover?width=400&format=webp")!, maxPixel: maxPixel)
+    }
+
+    private static let png: Data = {
+        UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+    }()
+
+    func test_garbageEmptyAndErrorResponsesAreNeverCached() async {
+        let png = Self.png
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path.contains("good") { return (200, png) }
+            if path.contains("html") { return (200, Data("<html>Sign in</html>".utf8)) }
+            if path.contains("empty") { return (200, Data()) }
+            if path.contains("truncated") { return (200, png.prefix(40)) }
+            if path.contains("error-with-image") { return (500, png) }
+            return (404, Data("Not found".utf8))
+        }
+        let names = ["good", "html", "empty", "truncated", "error-with-image", "missing"]
+        await CoverImageCache.shared.preload(names.map { request($0) })?.value
+
+        XCTAssertNotNil(CoverImageCache.shared.memoryHit(request("good").url))
+        for name in names.dropFirst() {
+            XCTAssertNil(CoverImageCache.shared.memoryHit(request(name).url), "\(name) must not be cached")
+            // Nor on disk: a later load must ask the server again, not decode junk.
+            XCTAssertNil(CoverImageCache.shared.cached(request(name).url), "\(name) must not be on disk")
+        }
+    }
+
+    func test_duplicateAndRepeatedRequestsFetchEachCoverOnce() async {
+        let png = Self.png
+        OfflineURLProtocol.handler = { _ in (200, png) }
+        let requests = (0..<10).map { request("book-\($0)") }
+
+        let first = CoverImageCache.shared.preload(requests + requests)
+        // A second batch while the first is in flight joins the same loads.
+        let second = CoverImageCache.shared.preload(requests)
+        async let view = CoverImageCache.shared.load(requests[9].url, maxPixel: 300)
+        await first?.value
+        await second?.value
+        let fromView = await view
+
+        XCTAssertNotNil(fromView)
+        XCTAssertEqual(OfflineURLProtocol.receivedRequests.filter { $0.url?.host == host }.count, 10)
+        XCTAssertNil(CoverImageCache.shared.preload(requests), "nothing left to load")
+    }
+
+    func test_anOfflineServerFailsEveryCoverWithoutHanging() async {
+        // No handler and no status: every request fails as offline.
+        let requests = (0..<40).map { request("offline-\($0)") }
+        let started = Date()
+        await CoverImageCache.shared.preload(requests)?.value
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        XCTAssertTrue(requests.allSatisfy { CoverImageCache.shared.memoryHit($0.url) == nil })
+    }
+
+    func test_anOversizedImageIsDecodedAtTheRequestedSize() async throws {
+        let huge = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 2400), format: {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return format
+        }()).jpegData(withCompressionQuality: 0.5) { context in
+            UIColor.systemIndigo.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 2400, height: 2400))
+        }
+        OfflineURLProtocol.handler = { _ in (200, huge) }
+        let request = request("huge", maxPixel: 240)
+        await CoverImageCache.shared.preload([request])?.value
+        let image = try XCTUnwrap(CoverImageCache.shared.memoryHit(request.url))
+        XCTAssertLessThanOrEqual(max(image.size.width, image.size.height) * image.scale, 240)
+    }
+}

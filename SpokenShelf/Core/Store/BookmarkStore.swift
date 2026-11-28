@@ -83,7 +83,7 @@ final class BookmarkStore {
                     )
                 case .deleteBookmark(let id, let time):
                     try database.writer.run("DELETE FROM bookmarks WHERE itemId = ? AND time = ?", [.text(id), .double(time)])
-                case .progress:
+                case .progress, .hideSeries:
                     break
                 }
             }
@@ -122,6 +122,8 @@ final class BookmarkStore {
             try await service.deleteBookmark(itemID: id, time: time)
         case .progress(let id, let patch):
             try await service.updateProgress(itemId: id, update: patch.update)
+        case .hideSeries(let id):
+            try await service.removeSeriesFromContinueListening(seriesId: id)
         }
     }
 }

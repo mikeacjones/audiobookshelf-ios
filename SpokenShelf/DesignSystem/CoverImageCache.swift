@@ -18,7 +18,7 @@ final class CoverImageCache {
     var extraHeaders: () -> [String: String] = { [:] }
 
     private init() {
-        memory.totalCostLimit = 48 * 1024 * 1024
+        memory.totalCostLimit = 96 * 1024 * 1024
         let fm = FileManager.default
         let caches = (try? fm.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? fm.temporaryDirectory
         diskDirectory = caches.appendingPathComponent("Covers", isDirectory: true)
@@ -71,6 +71,32 @@ final class CoverImageCache {
         if let image { memory.setObject(image, forKey: key, cost: Self.cost(of: image)) }
         return image
     }
+
+    /// Loads covers into memory ahead of display, a few at a time, from
+    /// disk or the network. A view asking for one of them meanwhile joins
+    /// the same load. The returned task finishes when every cover has
+    /// loaded or failed.
+    @discardableResult
+    func preload(_ requests: [CoverRequest]) -> Task<Void, Never>? {
+        var seen = Set<URL>()
+        let pending = requests.filter { memoryHit($0.url) == nil && inflight[$0.url as NSURL] == nil && seen.insert($0.url).inserted }
+        guard !pending.isEmpty else { return nil }
+        return Task(priority: .utility) {
+            var start = 0
+            while start < pending.count {
+                let batch = pending[start..<min(start + Self.preloadWidth, pending.count)]
+                await withTaskGroup(of: Void.self) { group in
+                    for request in batch {
+                        group.addTask { _ = await self.load(request.url, maxPixel: request.maxPixel) }
+                    }
+                }
+                start += Self.preloadWidth
+            }
+        }
+    }
+
+    /// Covers loaded at once by `preload`.
+    static let preloadWidth = 4
 
     func removeAll() {
         memory.removeAllObjects()

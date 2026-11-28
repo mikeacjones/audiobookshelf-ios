@@ -66,6 +66,51 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotEqual(after.now?.id, target.id)
     }
 
+    func test_removeFromContinueSeriesHidesTheSeriesTellsTheServerAndSurvivesASync() async throws {
+        let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let target = try XCTUnwrap(before.continueSeries.first)
+        let seriesID = try XCTUnwrap(before.continueSeriesIDs[target.id])
+
+        model.removeFromContinueSeries(target)
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertFalse(after.continueSeries.contains { $0.id == target.id }, "gone at once")
+        XCTAssertEqual(after.continueSeries.count, before.continueSeries.count - 1, "only that series")
+
+        // The server heard, so a sync (which replaces the local list with
+        // the server's) keeps it hidden.
+        for _ in 0..<50 where !((try? await model.service.me())?.seriesHideFromContinueListening ?? []).contains(seriesID) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        await model.syncNow()
+        XCTAssertTrue(model.cache.hiddenSeriesIDs.contains(seriesID))
+        let synced = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertFalse(synced.continueSeries.contains { $0.id == target.id })
+        model.cache.setHiddenSeries([])
+    }
+
+    func test_removeFromContinueSeriesOfflineIsQueuedAndNotUndoneByTheNextSync() async throws {
+        let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let target = try XCTUnwrap(before.continueSeries.first)
+        let seriesID = try XCTUnwrap(before.continueSeriesIDs[target.id])
+        model.cache.noteConnectivity(online: false)
+
+        model.removeFromContinueSeries(target)
+        XCTAssertEqual(model.pending.all().last?.op, .hideSeries(itemID: seriesID))
+        XCTAssertTrue(model.cache.hiddenSeriesIDs.contains(seriesID))
+
+        // A book that is not on the shelf does nothing.
+        let other = try XCTUnwrap(model.cache.books.first { before.continueSeriesIDs[$0.id] == nil })
+        let queued = model.pending.count
+        model.removeFromContinueSeries(other)
+        XCTAssertEqual(model.pending.count, queued)
+
+        // Back online: the queue is sent before the server's list is read.
+        await model.syncNow()
+        XCTAssertEqual(model.pending.count, 0)
+        XCTAssertTrue(model.cache.hiddenSeriesIDs.contains(seriesID))
+        model.cache.setHiddenSeries([])
+    }
+
     func test_markFinishedOfflineIsQueued() throws {
         let book = try XCTUnwrap(model.cache.books.first)
         model.cache.noteConnectivity(online: false)

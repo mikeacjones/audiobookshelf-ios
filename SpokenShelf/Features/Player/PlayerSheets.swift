@@ -8,7 +8,7 @@ struct SpeedSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 Section {
                     VStack(spacing: Spacing.m) {
                         Text(TimeFormat.speed(player.rate))
@@ -28,7 +28,7 @@ struct SpeedSheet: View {
                             ForEach(presets, id: \.self) { preset in
                                 Button(TimeFormat.speed(preset)) { player.setRate(preset) }
                                     .buttonStyle(.bordered)
-                                    .tint(abs(player.rate - preset) < 0.01 ? Color.accentColor : .secondary)
+                                    .tint(abs(player.rate - preset) < 0.01 ? nil : Color.secondary)
                                     .font(.footnote.monospacedDigit())
                             }
                         }
@@ -64,7 +64,7 @@ struct SleepTimerSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            ThemedForm {
                 if timer.isActive {
                     Section {
                         let _ = timer.tickCount
@@ -107,7 +107,7 @@ struct ChaptersSheet: View {
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                List {
+                ThemedList {
                     ForEach(Array(player.chapters.enumerated()), id: \.element.id) { index, chapter in
                         Button {
                             player.seekToChapter(chapter)
@@ -119,7 +119,7 @@ struct ChaptersSheet: View {
                                     .fontWeight(index == player.currentChapterIndex ? .semibold : .regular)
                                 Spacer()
                                 if index == player.currentChapterIndex {
-                                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(Color.accentColor)
+                                    Image(systemName: "speaker.wave.2.fill").foregroundStyle(.tint)
                                 }
                                 Text(TimeFormat.clock(chapter.duration)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                             }
@@ -145,13 +145,14 @@ struct BookmarksSheet: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.theme) private var theme
     @State private var editing: Bookmark?
     @State private var note = ""
 
     var body: some View {
         NavigationStack {
             let list = player.loadedItem.map { bookmarks.bookmarks(for: $0.id) } ?? []
-            List {
+            ThemedList {
                 ForEach(list) { bookmark in
                     Button {
                         player.seek(to: bookmark.time, cause: .bookmark)
@@ -168,7 +169,7 @@ struct BookmarksSheet: View {
                     .foregroundStyle(.primary)
                     .swipeActions {
                         Button("Delete", role: .destructive) { Task { await bookmarks.delete(bookmark) } }
-                        Button("Edit") { note = bookmark.title; editing = bookmark }.tint(.accentColor)
+                        Button("Edit") { note = bookmark.title; editing = bookmark }.tint(theme?.accent.color ?? .accentColor)
                     }
                     .accessibilityAction(named: "Edit note") { note = bookmark.title; editing = bookmark }
                     .accessibilityAction(named: "Delete") { Task { await bookmarks.delete(bookmark) } }
@@ -217,7 +218,9 @@ struct PositionHistorySheet: View {
                     }
                 }
                 .foregroundStyle(.primary)
+                .themedGroupedRows()
             }
+            .themedScreen()
             .overlay {
                 if entries.isEmpty {
                     ContentUnavailableView("No Jumps Yet", systemImage: "clock.arrow.circlepath",

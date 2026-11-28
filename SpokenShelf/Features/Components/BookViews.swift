@@ -19,7 +19,7 @@ struct BookGridCell: View {
                     if downloaded {
                         Image(systemName: "arrow.down.circle.fill")
                             .symbolRenderingMode(.palette)
-                            .foregroundStyle(.white, Color.accentColor)
+                            .foregroundStyle(.white, .tint)
                             .font(.callout)
                             .padding(Spacing.xs + 2)
                     }
@@ -45,6 +45,7 @@ struct BookGridCell: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .themedText()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
         .accessibilityAddTraits(.isButton)
@@ -78,7 +79,7 @@ struct BookRow: View {
                     .lineLimit(1)
                 HStack(spacing: Spacing.xs) {
                     if downloaded {
-                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.accentColor)
+                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
                     }
                     Text(BookAccessibility.status(item, progress: progress))
                 }
@@ -88,6 +89,7 @@ struct BookRow: View {
             Spacer(minLength: 0)
         }
         .contentShape(Rectangle())
+        .themedText()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
         .accessibilityAddTraits(.isButton)
@@ -145,7 +147,9 @@ extension LibraryService {
 /// The long-press menu and VoiceOver actions for a book, everywhere.
 struct BookMenu: ViewModifier {
     let item: LibraryItem
-    var showsRemoveFromContinue = false
+    /// The shelf-specific "remove from this shelf" action, if any.
+    enum Removal { case continueListening, continueSeries }
+    var removal: Removal?
 
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
@@ -173,8 +177,13 @@ struct BookMenu: ViewModifier {
                        systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
                     model.markFinished(item, !finished)
                 }
-                if showsRemoveFromContinue {
+                switch removal {
+                case .continueListening:
                     Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }
+                case .continueSeries:
+                    Button("Remove from Continue Series", systemImage: "eye.slash") { model.removeFromContinueSeries(item) }
+                case nil:
+                    EmptyView()
                 }
             }
             .accessibilityAction(named: "Play") { model.play(item) }
@@ -182,12 +191,19 @@ struct BookMenu: ViewModifier {
                 record == nil ? model.download(item) : model.removeDownload(item)
             }
             .accessibilityAction(named: "Add to Up Next") { queue.append(item.id) }
+            .accessibilityActions {
+                switch removal {
+                case .continueListening: Button("Remove from Continue") { model.removeFromContinue(item) }
+                case .continueSeries: Button("Remove from Continue Series") { model.removeFromContinueSeries(item) }
+                case nil: EmptyView()
+                }
+            }
     }
 }
 
 extension View {
-    func bookMenu(_ item: LibraryItem, removeFromContinue: Bool = false) -> some View {
-        modifier(BookMenu(item: item, showsRemoveFromContinue: removeFromContinue))
+    func bookMenu(_ item: LibraryItem, removal: BookMenu.Removal? = nil) -> some View {
+        modifier(BookMenu(item: item, removal: removal))
     }
 }
 

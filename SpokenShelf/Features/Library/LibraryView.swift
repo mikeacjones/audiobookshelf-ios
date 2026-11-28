@@ -136,7 +136,11 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { optionsMenu }
         }
-        .safeAreaInset(edge: .top) {
+        .themedScreen()
+        // A bar, not an inset: the navigation bar's scroll edge effect then
+        // extends under the picker, so books scrolling beneath it are
+        // blurred instead of showing through between the segments.
+        .safeAreaBar(edge: .top) {
             Picker("Show", selection: $options.scope) {
                 ForEach(LibraryOptions.Scope.allCases) { Text($0.label).tag($0) }
             }
@@ -201,6 +205,17 @@ struct BooksCollection: View {
     var subtitle: ((LibraryItem) -> String?)?
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
+    @State private var gridCellWidth: CGFloat = 0
+
+    /// Loads the covers a scroll is about to reach, so they are in memory
+    /// when their cells appear and no placeholder is drawn.
+    private func preloadCovers(after item: LibraryItem, width: CGFloat) {
+        guard width > 0, let index = books.firstIndex(where: { $0.id == item.id }) else { return }
+        if grid { CoverPreloader.rememberGridCellWidth(width) }
+        let ahead = books[(index + 1)...].prefix(CoverPreloader.scrollAhead)
+        CoverImageCache.shared.preload(ahead.compactMap { CoverRequest(item: $0, width: width, scale: displayScale) })
+    }
 
     var body: some View {
         if books.isEmpty {
@@ -213,6 +228,8 @@ struct BooksCollection: View {
                     ForEach(books) { item in
                         BookLink(item: item) { BookGridCell(item: item) }
                             .bookMenu(item)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridCellWidth = $0 }
+                            .onAppear { preloadCovers(after: item, width: gridCellWidth) }
                     }
                 }
                 .padding(.horizontal)
@@ -223,6 +240,8 @@ struct BooksCollection: View {
             List(books) { item in
                 BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
                     .bookMenu(item)
+                    .themedPlainRows()
+                    .onAppear { preloadCovers(after: item, width: CoverSize.row) }
             }
             .listStyle(.plain)
             .accessibilityIdentifier("library.list")
@@ -241,6 +260,7 @@ private struct SeriesList: View {
                 NavigationLink(value: Route.series(series.id)) {
                     SeriesRow(series: series)
                 }
+                .themedPlainRows()
             }
             .listStyle(.plain)
             .accessibilityIdentifier("library.series")
@@ -262,6 +282,7 @@ struct SeriesRow: View {
                 Text("\(finished) of \(series.books.count) finished").font(.subheadline).foregroundStyle(.secondary)
             }
         }
+        .themedText()
         .accessibilityElement(children: .combine)
     }
 }
@@ -300,8 +321,10 @@ private struct AuthorList: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
+                    .themedText()
                     .accessibilityElement(children: .combine)
                 }
+                .themedPlainRows()
             }
             .listStyle(.plain)
             .accessibilityIdentifier("library.authors")
@@ -350,8 +373,10 @@ private struct CollectionList: View {
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
+                    .themedText()
                     .accessibilityElement(children: .combine)
                 }
+                .themedPlainRows()
             }
             .listStyle(.plain)
             .accessibilityIdentifier("library.collections")
@@ -375,8 +400,10 @@ struct SeriesDetailView: View {
                         .compactMap { $0 }.joined(separator: " · ").nonEmptyString ?? item.authorName)
                 }
                 .bookMenu(item)
+                .themedPlainRows()
             }
             .listStyle(.plain)
+            .themedScreen()
             .navigationTitle(series.name)
             .accessibilityIdentifier("series.detail")
         } else {
@@ -412,6 +439,7 @@ struct BookGroupView: View {
 
     var body: some View {
         BooksCollection(books: books, grid: grid)
+            .themedScreen()
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
