@@ -78,6 +78,21 @@ extension URLRequest {
     }
 }
 
+/// Unit tests do not assert how fast something is: the same code is a
+/// hundred times slower on a shared CI machine than on a laptop, and a
+/// limit tight enough to mean something fails there at random. Speed is
+/// measured by `PerformanceTests`, on a known device. What a unit test can
+/// usefully say is that work on a large or hostile input finishes at all,
+/// so this only fails on something pathological (a hang, an accidental
+/// quadratic loop).
+enum TestClock {
+    static let runaway: TimeInterval = 120
+
+    static func assertNotRunaway(since start: Date, _ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertLessThan(Date().timeIntervalSince(start), runaway, "\(what) took far too long", file: file, line: line)
+    }
+}
+
 func offlineClient(config: ServerConfig, token: String?) -> APIClient {
     let sessionConfig = URLSessionConfiguration.ephemeral
     sessionConfig.protocolClasses = [OfflineURLProtocol.self]

@@ -34,7 +34,7 @@ final class AppModel {
     let queue: UpNextQueue
     let bookmarks: BookmarkStore
     let sleepTimer: SleepTimer
-    @ObservationIgnored let pending: PendingOperations
+    @ObservationIgnored let outbox: Outbox
     @ObservationIgnored let journal: ProgressJournal
     @ObservationIgnored let nowPlaying: NowPlayingPublishing
     @ObservationIgnored let isDemo: Bool
@@ -106,7 +106,7 @@ final class AppModel {
             tokenProvider: { auth.token },
             deviceID: DeviceID.current
         )
-        let pending = PendingOperations(database: database)
+        let outbox = Outbox(queue: PendingOperations(database: database))
         let history = PositionHistory(database: database)
         let journal = ProgressJournal(database: database)
         let sleepTimer = SleepTimer(shake: MotionShakeDetector())
@@ -119,11 +119,11 @@ final class AppModel {
         self.downloadManager = manager
         self.history = history
         self.queue = UpNextQueue(database: database)
-        self.pending = pending
+        self.outbox = outbox
         self.journal = journal
         self.sleepTimer = sleepTimer
         self.nowPlaying = NowPlayingPublisherFactory.make()
-        self.bookmarks = BookmarkStore(database: database, pending: pending, service: { nil })
+        self.bookmarks = BookmarkStore(database: database, outbox: outbox)
 
         engine.progressStore = progressStore
         engine.downloadStore = downloads
@@ -159,10 +159,13 @@ final class AppModel {
         if isDemo { CoverImageCache.shared.session = DemoMode.urlSession }
 
         downloadManager.refreshToken = { [weak self] rejected in await self?.auth.recoverToken(rejected: rejected) }
-        bookmarks.service = { [weak self] in
-            guard let self, self.isSignedIn, !self.cache.isOffline else { return nil }
-            return self.service
+        // One rule for when the server can be reached, for every change
+        // the listener makes.
+        outbox.transport = { [weak self] in
+            guard let self, self.isSignedIn else { return nil }
+            return LibraryServiceTransport(service: self.service)
         }
+        outbox.believesOffline = { [weak self] in self?.cache.isOffline ?? true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
         player.onStreamingLoad = { [weak self] item in self?.autoDownloadOnPlay(item) }
         player.onPositionSaved = { [weak self] id in
@@ -265,7 +268,7 @@ final class AppModel {
     func syncNow() async {
         guard isSignedIn else { return }
         let svc = service
-        await pending.flush { op in try await BookmarkStore.perform(op, service: svc) }
+        await outbox.flush()
         await cache.refresh(service: svc)
         preloadCovers()
         guard !cache.isOffline else { return }
@@ -273,7 +276,7 @@ final class AppModel {
             bookmarks.replace(with: me.bookmarks ?? [])
             // Only with nothing queued: a removal still waiting to be sent
             // is not in the server's list yet.
-            if pending.count == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
+            if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
         }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
@@ -380,6 +383,13 @@ final class AppModel {
         show(.book(id))
     }
 
+    /// What Home shows now, by the listener's settings. Home, CarPlay,
+    /// Siri suggestions and cover preloading all ask here, so they agree.
+    func homeSections() -> HomeSections {
+        HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
+                     hidesFinished: !settings.homeShowsFinished)
+    }
+
     // MARK: Up Next
 
     private func bookFinished(_ item: LibraryItem) {
@@ -418,14 +428,10 @@ final class AppModel {
         return nextInSeries(after: item)
     }
 
+    /// The first series that has something after this book decides.
     func nextInSeries(after item: LibraryItem) -> LibraryItem? {
-        for entry in cache.series where entry.books.contains(where: { $0.bookID == item.id }) {
-            guard let index = entry.books.firstIndex(where: { $0.bookID == item.id }) else { continue }
-            for candidate in entry.books.dropFirst(index + 1) {
-                if let book = cache.book(id: candidate.bookID), cache.progress(for: book.id)?.isFinished != true {
-                    return book
-                }
-            }
+        for series in cache.series where series.books.contains(where: { $0.bookID == item.id }) {
+            if let next = cache.reading(of: series).next(after: item.id) { return next }
         }
         return nil
     }
@@ -458,7 +464,7 @@ final class AppModel {
                                   isFinished: finished, pendingSync: false, updatedAt: now)
         if player.loadedItem?.id == item.id, !finished, !player.isPlaying { player.seek(to: 0, cause: .reload) }
         cache.refreshLocalProgress()
-        send(.progress(itemID: item.id, update: ProgressPatch(
+        outbox.submit(.progress(itemID: item.id, update: ProgressPatch(
             duration: item.duration > 0 ? item.duration : nil,
             currentTime: finished ? item.duration : 0, progress: finished ? 1 : 0, isFinished: finished
         )))
@@ -467,31 +473,15 @@ final class AppModel {
 
     func removeFromContinue(_ item: LibraryItem) {
         cache.applyProgressEdit(itemID: item.id) { $0.hideFromContinueListening = true }
-        send(.progress(itemID: item.id, update: ProgressPatch(hideFromContinueListening: true)))
+        outbox.submit(.progress(itemID: item.id, update: ProgressPatch(hideFromContinueListening: true)))
     }
 
     /// Takes the series this book stands for off Home's Continue Series
     /// shelf. It comes back when a book in the series is played again.
     func removeFromContinueSeries(_ item: LibraryItem) {
-        let shown = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id)
-        guard let seriesID = shown.continueSeriesIDs[item.id] else { return }
+        guard let seriesID = homeSections().continueSeriesIDs[item.id] else { return }
         cache.hideSeries(seriesID)
-        send(.hideSeries(itemID: seriesID))
-    }
-
-    private func send(_ op: PendingOperation) {
-        guard isSignedIn, !cache.isOffline, pending.count == 0 else { return pending.enqueue(op) }
-        let svc = service
-        let pending = pending
-        Task {
-            do {
-                try await BookmarkStore.perform(op, service: svc)
-            } catch APIError.http(let status, _) where (400..<500).contains(status) && ![401, 408, 429].contains(status) {
-                DiagnosticsLog.shared.record("\(op.kind) rejected: HTTP \(status)")
-            } catch {
-                pending.enqueue(op)
-            }
-        }
+        outbox.submit(.hideSeries(itemID: seriesID))
     }
 
     // MARK: Downloads
@@ -614,8 +604,7 @@ final class AppModel {
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
                                  isDownloaded: { self.downloads.isComplete($0) })
             : []
-        let home = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
-                                hidesFinished: !settings.homeShowsFinished)
+        let home = homeSections()
         CoverImageCache.shared.preload(CoverPreloader.requests(
             now: home.now, shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],
             library: library, libraryIsGrid: options.grid,

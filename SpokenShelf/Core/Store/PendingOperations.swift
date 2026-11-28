@@ -41,7 +41,8 @@ struct ProgressPatch: Codable, Equatable, Sendable {
     }
 }
 
-/// The durable queue of pending operations.
+/// The durable queue behind `Outbox`: operations in the order they were
+/// made. Nothing else reads or writes it.
 final class PendingOperations: Sendable {
     private let database: LibraryDatabase
 
@@ -68,23 +69,5 @@ final class PendingOperations: Sendable {
 
     func remove(_ id: Int64) {
         try? database.writer.run("DELETE FROM pending_ops WHERE id = ?", [.int(id)])
-    }
-
-    /// Sends each operation in order. Stops at the first that fails to
-    /// reach the server (it and the rest stay queued); drops one the server
-    /// rejects outright (4xx other than 401, 408 and 429), since sending it
-    /// again can't succeed.
-    func flush(using perform: @Sendable (PendingOperation) async throws -> Void) async {
-        for (id, op) in all() {
-            do {
-                try await perform(op)
-                remove(id)
-            } catch APIError.http(let status, _) where (400..<500).contains(status) && ![401, 408, 429].contains(status) {
-                DiagnosticsLog.shared.record("Dropped pending \(op.kind): HTTP \(status)")
-                remove(id)
-            } catch {
-                return
-            }
-        }
     }
 }

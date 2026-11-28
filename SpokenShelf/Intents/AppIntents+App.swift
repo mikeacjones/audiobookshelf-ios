@@ -34,7 +34,7 @@ struct BookQuery: EntityStringQuery {
     @MainActor
     func suggestedEntities() async throws -> [BookEntity] {
         guard let model = AppModel.current else { return [] }
-        let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: model.player.loadedItem?.id)
+        let sections = model.homeSections()
         return ([sections.now].compactMap { $0 } + sections.continueListening + sections.recentlyAdded).prefix(10).map(BookEntity.init)
     }
 }

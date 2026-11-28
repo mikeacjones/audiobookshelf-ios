@@ -114,18 +114,18 @@ final class AppModelTests: XCTestCase {
         model.cache.noteConnectivity(online: false)
 
         model.removeFromContinueSeries(target)
-        XCTAssertEqual(model.pending.all().last?.op, .hideSeries(itemID: seriesID))
+        XCTAssertEqual(model.outbox.waiting.last, .hideSeries(itemID: seriesID))
         XCTAssertTrue(model.cache.hiddenSeriesIDs.contains(seriesID))
 
         // A book that is not on the shelf does nothing.
         let other = try XCTUnwrap(model.cache.books.first { before.continueSeriesIDs[$0.id] == nil })
-        let queued = model.pending.count
+        let queued = model.outbox.waitingCount
         model.removeFromContinueSeries(other)
-        XCTAssertEqual(model.pending.count, queued)
+        XCTAssertEqual(model.outbox.waitingCount, queued)
 
         // Back online: the queue is sent before the server's list is read.
         await model.syncNow()
-        XCTAssertEqual(model.pending.count, 0)
+        XCTAssertEqual(model.outbox.waitingCount, 0)
         XCTAssertTrue(model.cache.hiddenSeriesIDs.contains(seriesID))
         model.cache.setHiddenSeries([])
     }
@@ -135,7 +135,7 @@ final class AppModelTests: XCTestCase {
         model.cache.noteConnectivity(online: false)
         model.markFinished(book, true)
         XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, true, "the UI updates immediately")
-        XCTAssertEqual(model.pending.all().last?.op.itemID, book.id, "queued for the server")
+        XCTAssertEqual(model.outbox.waiting.last?.itemID, book.id, "queued for the server")
     }
 
     func test_lowStorageBlocksAutomaticDownloadWithAReason() throws {

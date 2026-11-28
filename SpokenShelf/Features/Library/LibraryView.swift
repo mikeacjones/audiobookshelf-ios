@@ -384,18 +384,6 @@ private struct CollectionList: View {
     }
 }
 
-enum SeriesProgress {
-    /// The book to play next: the first in-progress one, else the first
-    /// unfinished one.
-    static func nextBookID(in series: SeriesEntry, progress: [String: MediaProgress]) -> String? {
-        if let started = series.books.first(where: { b in
-            guard let p = progress[b.bookID] else { return false }
-            return !p.isFinished && p.effectiveProgress > 0
-        }) { return started.bookID }
-        return series.books.first { progress[$0.bookID]?.isFinished != true }?.bookID
-    }
-}
-
 /// An author's, narrator's or collection's books, with the same cell and
 /// menu as the library.
 struct BookGroupView: View {

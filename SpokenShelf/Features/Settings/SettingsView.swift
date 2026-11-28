@@ -401,7 +401,7 @@ enum DiagnosticsExport {
             "Demo: \(model.isDemo)",
             "Library: \(model.cache.books.count) books, \(model.cache.series.count) series, offline=\(model.cache.isOffline)",
             "Downloads: \(model.downloads.completed.count) complete, \(model.downloads.active.count) active",
-            "Pending operations: \(model.pending.count)",
+            "Pending operations: \(model.outbox.waitingCount)",
             "Unsynced journal entries: \(model.journal.unsynced().count)",
             "Custom headers: \(model.auth.serverStore.customHeaders.count)",
             "Local address configured: \(!model.auth.serverStore.config.localURL.isEmpty)",
