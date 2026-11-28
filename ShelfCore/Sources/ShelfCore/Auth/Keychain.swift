@@ -1,19 +1,19 @@
 import Foundation
 import Security
 
-enum KeychainError: Error {
+public enum KeychainError: Error {
     case unexpectedStatus(OSStatus)
     case encodingFailed
 }
 
-struct Keychain: Sendable {
-    let service: String
+public struct Keychain: Sendable {
+    public let service: String
 
-    init(service: String = "tv.cruzjones.spokenshelf") {
+    public init(service: String = "tv.cruzjones.spokenshelf") {
         self.service = service
     }
 
-    func set(_ value: String, for key: String) throws {
+    public func set(_ value: String, for key: String) throws {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -35,7 +35,7 @@ struct Keychain: Sendable {
         if status != errSecSuccess { throw KeychainError.unexpectedStatus(status) }
     }
 
-    func get(_ key: String) -> String? {
+    public func get(_ key: String) -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -50,7 +50,7 @@ struct Keychain: Sendable {
     }
 
     @discardableResult
-    func delete(_ key: String) -> Bool {
+    public func delete(_ key: String) -> Bool {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -62,16 +62,16 @@ struct Keychain: Sendable {
 }
 
 extension Keychain {
-    enum Key {
+    public enum Key {
         /// Legacy non-expiring token from servers older than 2.26, or from
         /// installs that signed in before the app used refresh tokens.
-        static let token = "auth.token"
-        static let accessToken = "auth.accessToken"
-        static let refreshToken = "auth.refreshToken"
-        static let serverURL = "server.url"
-        static let username = "server.username"
-        static let password = "server.password"
-        static let localURL = "server.localURL"
-        static let customHeaders = "server.customHeaders"
+        public static let token = "auth.token"
+        public static let accessToken = "auth.accessToken"
+        public static let refreshToken = "auth.refreshToken"
+        public static let serverURL = "server.url"
+        public static let username = "server.username"
+        public static let password = "server.password"
+        public static let localURL = "server.localURL"
+        public static let customHeaders = "server.customHeaders"
     }
 }

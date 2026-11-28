@@ -1,9 +1,8 @@
 import Foundation
-import ShelfCore
 
 /// A server change made while offline (or that failed to send), replayed
 /// in order on the next sync.
-enum PendingOperation: Codable, Equatable, Sendable {
+public enum PendingOperation: Codable, Equatable, Sendable {
     case progress(itemID: String, update: ProgressPatch)
     case createBookmark(itemID: String, time: Double, title: String)
     case updateBookmark(itemID: String, time: Double, title: String)
@@ -11,13 +10,13 @@ enum PendingOperation: Codable, Equatable, Sendable {
     /// `itemID` is the series id.
     case hideSeries(itemID: String)
 
-    var itemID: String {
+    public var itemID: String {
         switch self {
         case .progress(let id, _), .createBookmark(let id, _, _), .updateBookmark(let id, _, _), .deleteBookmark(let id, _), .hideSeries(let id): id
         }
     }
 
-    var kind: String {
+    public var kind: String {
         switch self {
         case .progress: "progress"
         case .createBookmark: "createBookmark"
@@ -29,14 +28,28 @@ enum PendingOperation: Codable, Equatable, Sendable {
 }
 
 /// `MediaProgressUpdate` as a stored value.
-struct ProgressPatch: Codable, Equatable, Sendable {
-    var duration: Double?
-    var currentTime: Double?
-    var progress: Double?
-    var isFinished: Bool?
-    var hideFromContinueListening: Bool?
+public struct ProgressPatch: Codable, Equatable, Sendable {
+    public var duration: Double?
+    public var currentTime: Double?
+    public var progress: Double?
+    public var isFinished: Bool?
+    public var hideFromContinueListening: Bool?
 
-    var update: MediaProgressUpdate {
+    public init(
+        duration: Double? = nil,
+        currentTime: Double? = nil,
+        progress: Double? = nil,
+        isFinished: Bool? = nil,
+        hideFromContinueListening: Bool? = nil
+    ) {
+        self.duration = duration
+        self.currentTime = currentTime
+        self.progress = progress
+        self.isFinished = isFinished
+        self.hideFromContinueListening = hideFromContinueListening
+    }
+
+    public var update: MediaProgressUpdate {
         MediaProgressUpdate(duration: duration, currentTime: currentTime, progress: progress,
                             isFinished: isFinished, hideFromContinueListening: hideFromContinueListening)
     }
@@ -44,14 +57,14 @@ struct ProgressPatch: Codable, Equatable, Sendable {
 
 /// The durable queue behind `Outbox`: operations in the order they were
 /// made. Nothing else reads or writes it.
-final class PendingOperations: Sendable {
+public final class PendingOperations: Sendable {
     private let database: LibraryDatabase
 
-    init(database: LibraryDatabase) {
+    public init(database: LibraryDatabase) {
         self.database = database
     }
 
-    func enqueue(_ op: PendingOperation) {
+    public func enqueue(_ op: PendingOperation) {
         guard let data = try? JSONEncoder().encode(op) else { return }
         try? database.writer.run(
             "INSERT INTO pending_ops (kind, itemId, payload, createdAt) VALUES (?, ?, ?, ?)",
@@ -59,16 +72,16 @@ final class PendingOperations: Sendable {
         )
     }
 
-    func all() -> [(id: Int64, op: PendingOperation)] {
+    public func all() -> [(id: Int64, op: PendingOperation)] {
         (try? database.writer.query("SELECT id, payload FROM pending_ops ORDER BY id") { row -> (Int64, PendingOperation)? in
             guard let data = row.blob(1), let op = try? JSONDecoder().decode(PendingOperation.self, from: data) else { return nil }
             return (row.int(0), op)
         })?.compactMap { $0.map { (id: $0.0, op: $0.1) } } ?? []
     }
 
-    var count: Int { all().count }
+    public var count: Int { all().count }
 
-    func remove(_ id: Int64) {
+    public func remove(_ id: Int64) {
         try? database.writer.run("DELETE FROM pending_ops WHERE id = ?", [.int(id)])
     }
 }

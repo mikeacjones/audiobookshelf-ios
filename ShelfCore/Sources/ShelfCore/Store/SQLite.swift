@@ -20,7 +20,7 @@ enum SQLValue: Sendable, Equatable {
 struct SQLiteError: Error, CustomStringConvertible {
     let code: Int32
     let message: String
-    var description: String { "SQLite error \(code): \(message)" }
+var description: String { "SQLite error \(code): \(message)" }
 }
 
 /// One row of a query result, valid only inside the row closure.

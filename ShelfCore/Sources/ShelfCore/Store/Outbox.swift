@@ -1,18 +1,21 @@
 import Foundation
-import ShelfCore
 
 /// Carries one change to the server. The seam between the outbox's rules
 /// and the network: `LibraryServiceTransport` in the app, an in-memory
 /// one in tests.
-protocol OutboxTransport: Sendable {
+public protocol OutboxTransport: Sendable {
     func perform(_ op: PendingOperation) async throws
 }
 
 /// The app's transport: each operation as its Audiobookshelf request.
-struct LibraryServiceTransport: OutboxTransport {
-    let service: LibraryService
+public struct LibraryServiceTransport: OutboxTransport {
+    public let service: LibraryService
 
-    func perform(_ op: PendingOperation) async throws {
+    public init(service: LibraryService) {
+        self.service = service
+    }
+
+    public func perform(_ op: PendingOperation) async throws {
         switch op {
         case .createBookmark(let id, let time, let title):
             try await service.createBookmark(itemID: id, time: time, title: title)
@@ -41,17 +44,17 @@ struct LibraryServiceTransport: OutboxTransport {
 /// - anything else that fails is kept, and a flush stops at the first
 ///   change that cannot be delivered so order is preserved.
 @MainActor
-final class Outbox {
+public final class Outbox {
     private let queue: PendingOperations
     /// The way to the server; nil while signed out, when nothing can be
     /// sent at all.
-    var transport: @MainActor () -> OutboxTransport?
+    public var transport: @MainActor () -> OutboxTransport?
     /// True while the app believes the server is out of reach. A new
     /// change then waits instead of being tried and timing out, but
     /// `flush` still tries: a flush is how being back online is found out.
-    var believesOffline: @MainActor () -> Bool
+    public var believesOffline: @MainActor () -> Bool
 
-    init(queue: PendingOperations, transport: @escaping @MainActor () -> OutboxTransport? = { nil },
+    public init(queue: PendingOperations, transport: @escaping @MainActor () -> OutboxTransport? = { nil },
          believesOffline: @escaping @MainActor () -> Bool = { false }) {
         self.queue = queue
         self.transport = transport
@@ -59,14 +62,14 @@ final class Outbox {
     }
 
     /// Changes waiting to be sent, oldest first.
-    var waiting: [PendingOperation] { queue.all().map(\.op) }
-    var waitingCount: Int { queue.count }
+    public var waiting: [PendingOperation] { queue.all().map(\.op) }
+    public var waitingCount: Int { queue.count }
 
     /// Sends the change, or queues it. A change that has to wait is queued
     /// before this returns; one that can go now is sent from the returned
     /// task, which finishes when it has been delivered, dropped or queued.
     @discardableResult
-    func submit(_ op: PendingOperation) -> Task<Void, Never>? {
+    public func submit(_ op: PendingOperation) -> Task<Void, Never>? {
         guard queue.count == 0, !believesOffline(), let transport = transport() else {
             queue.enqueue(op)
             return nil
@@ -85,7 +88,7 @@ final class Outbox {
 
     /// Sends what is waiting, in order. Does nothing while signed out; it
     /// does try while the app believes it is offline.
-    func flush() async {
+    public func flush() async {
         guard let transport = transport() else { return }
         for (id, op) in queue.all() {
             do {

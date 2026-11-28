@@ -54,13 +54,7 @@ final class PlayerEngine {
     var timeLeftInBook: Double { max(duration - currentTime, 0) / Double(max(rate, 0.1)) }
 
     nonisolated static func chapter(at time: Double, in chapters: [BookChapter]) -> BookChapter? {
-        if let hit = chapters.first(where: { time >= $0.start && time < $0.end }) {
-            return hit
-        }
-        if let last = chapters.last, time >= last.start {
-            return last
-        }
-        return nil
+        chapters.chapter(at: time)
     }
 
     // MARK: - Dependencies

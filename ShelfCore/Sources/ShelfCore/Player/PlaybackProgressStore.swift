@@ -1,16 +1,15 @@
 import Foundation
-import ShelfCore
 
-struct PlaybackProgressRecord: Codable, Hashable {
-    let itemId: String
-    var duration: Double
-    var currentTime: Double
-    var progress: Double
-    var isFinished: Bool
-    var updatedAt: Int64
-    var pendingSync: Bool
+public struct PlaybackProgressRecord: Codable, Hashable {
+    public let itemId: String
+    public var duration: Double
+    public var currentTime: Double
+    public var progress: Double
+    public var isFinished: Bool
+    public var updatedAt: Int64
+    public var pendingSync: Bool
 
-    var update: MediaProgressUpdate {
+    public var update: MediaProgressUpdate {
         MediaProgressUpdate(
             duration: duration,
             currentTime: currentTime,
@@ -19,7 +18,7 @@ struct PlaybackProgressRecord: Codable, Hashable {
         )
     }
 
-    var mediaProgress: MediaProgress {
+    public var mediaProgress: MediaProgress {
         MediaProgress(
             id: "local-\(itemId)",
             libraryItemId: itemId,
@@ -37,35 +36,35 @@ struct PlaybackProgressRecord: Codable, Hashable {
 }
 
 @MainActor
-final class PlaybackProgressStore {
-    private(set) var records: [String: PlaybackProgressRecord] = [:]
+public final class PlaybackProgressStore {
+    public private(set) var records: [String: PlaybackProgressRecord] = [:]
     private let directory: URL
     private let metadataURL: URL
 
-    init(directory: URL = PlaybackProgressStore.defaultDirectory()) {
+    public init(directory: URL = PlaybackProgressStore.defaultDirectory()) {
         self.directory = directory
         self.metadataURL = directory.appendingPathComponent("playback-progress.json")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         load()
     }
 
-    nonisolated static func defaultDirectory() -> URL {
+    public nonisolated static func defaultDirectory() -> URL {
         let fm = FileManager.default
         let support = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory
         return support.appendingPathComponent("PlaybackProgress", isDirectory: true)
     }
 
-    func record(for itemId: String) -> PlaybackProgressRecord? {
+    public func record(for itemId: String) -> PlaybackProgressRecord? {
         records[itemId]
     }
 
-    var pendingRecords: [PlaybackProgressRecord] {
+    public var pendingRecords: [PlaybackProgressRecord] {
         records.values.filter(\.pendingSync).sorted { $0.updatedAt < $1.updatedAt }
     }
 
     @discardableResult
-    func save(
+    public func save(
         itemId: String,
         duration: Double,
         currentTime: Double,
@@ -91,7 +90,7 @@ final class PlaybackProgressStore {
         return record
     }
 
-    func save(serverProgress: MediaProgress) {
+    public func save(serverProgress: MediaProgress) {
         records[serverProgress.libraryItemId] = PlaybackProgressRecord(
             itemId: serverProgress.libraryItemId,
             duration: serverProgress.duration,
@@ -104,7 +103,7 @@ final class PlaybackProgressStore {
         persist()
     }
 
-    func merge(serverProgress: [String: MediaProgress]) {
+    public func merge(serverProgress: [String: MediaProgress]) {
         var changed = false
         for progress in serverProgress.values {
             let serverUpdatedAt = progress.lastUpdate ?? PlaybackProgressStore.nowMillis()
@@ -126,14 +125,14 @@ final class PlaybackProgressStore {
         if changed { persist() }
     }
 
-    func markSynced(itemId: String) {
+    public func markSynced(itemId: String) {
         guard var record = records[itemId] else { return }
         record.pendingSync = false
         records[itemId] = record
         persist()
     }
 
-    nonisolated static func nowMillis() -> Int64 {
+    public nonisolated static func nowMillis() -> Int64 {
         Int64(Date().timeIntervalSince1970 * 1000)
     }
 

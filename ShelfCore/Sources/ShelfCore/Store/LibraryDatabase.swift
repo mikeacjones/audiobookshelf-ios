@@ -1,5 +1,4 @@
 import Foundation
-import ShelfCore
 
 /// The on-device store: the library cache, progress mirror, listening
 /// journal, position history, bookmarks, queue and offline operations.
@@ -9,14 +8,14 @@ import ShelfCore
 /// synchronous reads (Home must draw from it on the first frame) and
 /// `writer` for everything else, so a sync's transaction never blocks a
 /// read.
-final class LibraryDatabase: Sendable {
+public final class LibraryDatabase: Sendable {
     let reader: SQLiteConnection
     let writer: SQLiteConnection
     let url: URL
 
     static let schemaVersion: Int64 = 1
 
-    init(url: URL) throws {
+    public init(url: URL) throws {
         self.url = url
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         writer = try SQLiteConnection(path: url.path)
@@ -26,13 +25,13 @@ final class LibraryDatabase: Sendable {
 
     /// An in-memory-like database in a temporary file, for tests and
     /// previews.
-    static func temporary() throws -> LibraryDatabase {
+    public static func temporary() throws -> LibraryDatabase {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("library-\(UUID().uuidString).sqlite")
         return try LibraryDatabase(url: url)
     }
 
-    nonisolated static func defaultURL(demo: Bool = false) -> URL {
+    public nonisolated static func defaultURL(demo: Bool = false) -> URL {
         let fm = FileManager.default
         let support = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
             ?? fm.temporaryDirectory

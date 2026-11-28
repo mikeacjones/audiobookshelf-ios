@@ -1,29 +1,28 @@
 import Foundation
 import Observation
-import ShelfCore
 
 @Observable
 @MainActor
-final class AuthStore {
-    enum State: Equatable {
+public final class AuthStore {
+    public enum State: Equatable {
         case loading
         case signedOut
         case signedIn(user: AuthUser)
     }
 
-    var state: State = .loading
-    var lastError: String?
+    public var state: State = .loading
+    public var lastError: String?
 
     private let keychain: Keychain
     private let clientFactory: @Sendable (ServerConfig, String?) -> APIClient
-    private(set) var serverStore: ServerConfigStore
+    public private(set) var serverStore: ServerConfigStore
     @ObservationIgnored private var refreshTask: Task<String?, Never>?
     /// Bumped whenever the stored session is discarded or replaced. A token
     /// response that started under an older epoch is dropped, so a refresh
     /// that lands after sign-out can't quietly sign the user back in.
     @ObservationIgnored private var sessionEpoch = 0
 
-    init(
+    public init(
         keychain: Keychain = .init(),
         serverStore: ServerConfigStore = ServerConfigStore(),
         clientFactory: @escaping @Sendable (ServerConfig, String?) -> APIClient = APIClient.default
@@ -35,18 +34,18 @@ final class AuthStore {
 
     /// The bearer token for API requests: the current access token, or the
     /// legacy token on servers (or installs) that predate refresh tokens.
-    var token: String? { Self.bearerToken(in: keychain) }
+    public var token: String? { Self.bearerToken(in: keychain) }
 
     /// Reads the token straight from the Keychain, so API clients can fetch
     /// the current one from any thread.
-    nonisolated static func bearerToken(in keychain: Keychain) -> String? {
+    public nonisolated static func bearerToken(in keychain: Keychain) -> String? {
         if let access = keychain.get(Keychain.Key.accessToken), !access.isEmpty { return access }
         return keychain.get(Keychain.Key.token)
     }
 
     /// A session is saved on this device: the shell can draw from the
     /// cache before the server confirms it.
-    var hasStoredSession: Bool {
+    public var hasStoredSession: Bool {
         token?.isEmpty == false && serverStore.config.baseURL != nil
     }
 
@@ -57,7 +56,7 @@ final class AuthStore {
 
     /// A client that always sends the current token and transparently
     /// refreshes it when the server answers 401.
-    var client: APIClient {
+    public var client: APIClient {
         var client = clientFactory(serverStore.config, token)
         client.extraHeaders = serverStore.customHeaders
         client.currentToken = { [keychain] in AuthStore.bearerToken(in: keychain) }
@@ -74,7 +73,7 @@ final class AuthStore {
         return client
     }
 
-    func restore() async {
+    public func restore() async {
         guard let token, !token.isEmpty, serverStore.config.baseURL != nil else {
             state = .signedOut
             return
@@ -104,7 +103,7 @@ final class AuthStore {
         return AuthUser(id: "offline", username: username.isEmpty ? "Offline" : username, type: nil)
     }
 
-    func signIn(url: String, username: String, password: String) async {
+    public func signIn(url: String, username: String, password: String) async {
         lastError = nil
         sessionEpoch += 1
         let epoch = sessionEpoch
@@ -124,14 +123,14 @@ final class AuthStore {
     /// Stores the tokens from a sign-in that didn't use a password (single
     /// sign-on). Without a saved password, a refused refresh token ends
     /// the session and the sign-in screen returns, which is correct.
-    func completeExternalSignIn(url: String, user: LoginUser) throws {
+    public func completeExternalSignIn(url: String, user: LoginUser) throws {
         sessionEpoch += 1
         try serverStore.save(url: url, username: user.username)
         try store(user)
         state = .signedIn(user: AuthUser(from: user))
     }
 
-    func signOut() {
+    public func signOut() {
         let refresh = refreshToken
         let client = bareClient
         clearTokens()
@@ -186,7 +185,7 @@ final class AuthStore {
     /// Returns a token to retry a 401'd request with. Concurrent callers
     /// share one refresh, because the server rotates the refresh token on
     /// every use and a second parallel refresh would present a stale one.
-    func recoverToken(rejected: String?) async -> String? {
+    public func recoverToken(rejected: String?) async -> String? {
         if let current = token, current != rejected { return current }
         if let refreshTask { return await refreshTask.value }
         let task = Task { @MainActor [weak self] in
@@ -268,7 +267,7 @@ final class AuthStore {
     /// Auto-signs-in using env vars if present. For simulator smoke tests only.
     /// Launch via: SIMCTL_CHILD_SPOKENSHELF_DEBUG_URL=... SIMCTL_CHILD_SPOKENSHELF_DEBUG_USER=...
     /// SIMCTL_CHILD_SPOKENSHELF_DEBUG_PASS=... xcrun simctl launch booted <bundle>
-    func debugAutoLoginIfRequested() async {
+    public func debugAutoLoginIfRequested() async {
         guard case .signedOut = state else { return }
         let env = ProcessInfo.processInfo.environment
         guard let url = env["SPOKENSHELF_DEBUG_URL"],
@@ -280,10 +279,10 @@ final class AuthStore {
     #endif
 }
 
-enum AuthError: LocalizedError {
+public enum AuthError: LocalizedError {
     case noTokenInResponse
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .noTokenInResponse: return "The server's sign-in response did not include a token"
         }

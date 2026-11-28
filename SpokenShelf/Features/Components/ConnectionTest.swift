@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// A "Test Connection" button for a server address, with its result on the

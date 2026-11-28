@@ -1,6 +1,5 @@
 import Foundation
 import os
-import ShelfCore
 
 /// Refreshes the on-device library from the server. Runs off the main
 /// actor; the cache reloads from the database when a sync finishes.
@@ -15,21 +14,21 @@ import ShelfCore
 ///   order come from each book's series field, so no endpoint that embeds
 ///   whole books is needed.
 /// - Progress is replaced from `/api/me/progress` on every sync.
-actor LibrarySync {
-    struct Report: Sendable, Equatable {
-        var librariesSynced = 0
-        var booksUpserted = 0
-        var booksDeleted = 0
-        var progressEntries = 0
+public actor LibrarySync {
+    public struct Report: Sendable, Equatable {
+        public var librariesSynced = 0
+        public var booksUpserted = 0
+        public var booksDeleted = 0
+        public var progressEntries = 0
     }
 
     private let database: LibraryDatabase
     private let pageSize: Int
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "sync")
-    static let signposter = OSSignposter(subsystem: "tv.cruzjones.spokenshelf", category: .pointsOfInterest)
+    public static let signposter = OSSignposter(subsystem: "tv.cruzjones.spokenshelf", category: .pointsOfInterest)
 
-    init(database: LibraryDatabase, pageSize: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
+    public init(database: LibraryDatabase, pageSize: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
         self.database = database
         self.pageSize = pageSize
         self.now = now
@@ -37,7 +36,7 @@ actor LibrarySync {
 
     /// Syncs every book library. `onProgress` reports the share of a first
     /// full load done, from 0 to 1; incremental syncs report nothing.
-    func sync(service: LibraryService, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
+    public func sync(service: LibraryService, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
         let signpost = Self.signposter.beginInterval("Library sync")
         defer { Self.signposter.endInterval("Library sync", signpost) }
 
@@ -134,7 +133,7 @@ actor LibrarySync {
 
     /// Builds series from their names and the books that name them, in
     /// sequence order.
-    static func series(from named: [LibraryFilterData.Named], books: [LibraryItem], libraryID: String) -> [SeriesEntry] {
+    public static func series(from named: [LibraryFilterData.Named], books: [LibraryItem], libraryID: String) -> [SeriesEntry] {
         var members: [String: [SeriesBook]] = [:]
         var firstAdded: [String: Int64] = [:]
         for book in books {
@@ -157,7 +156,7 @@ actor LibrarySync {
         }
     }
 
-    static func authors(from named: [LibraryFilterData.Named], books: [LibraryItem], libraryID: String) -> [AuthorEntry] {
+    public static func authors(from named: [LibraryFilterData.Named], books: [LibraryItem], libraryID: String) -> [AuthorEntry] {
         var counts: [String: Int] = [:]
         var lastFirst: [String: String] = [:]
         for book in books {
@@ -181,10 +180,10 @@ actor LibrarySync {
     }
 }
 
-enum SortKey {
+public enum SortKey {
     /// "The Hobbit" sorts as "Hobbit, The", like the server's
     /// `titleIgnorePrefix`.
-    static func ignoringArticle(_ value: String) -> String {
+    public static func ignoringArticle(_ value: String) -> String {
         for article in ["The ", "A ", "An "] where value.hasPrefix(article) && value.count > article.count {
             return String(value.dropFirst(article.count)) + ", " + article.trimmingCharacters(in: .whitespaces)
         }
@@ -192,7 +191,7 @@ enum SortKey {
     }
 
     /// "Arthur Conan Doyle" → "Doyle, Arthur Conan".
-    static func lastFirst(_ name: String) -> String {
+    public static func lastFirst(_ name: String) -> String {
         let parts = name.split(separator: " ")
         guard parts.count > 1, let last = parts.last else { return name }
         return "\(last), \(parts.dropLast().joined(separator: " "))"

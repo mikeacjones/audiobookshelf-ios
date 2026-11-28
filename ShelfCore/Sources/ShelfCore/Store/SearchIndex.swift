@@ -1,27 +1,38 @@
 import Foundation
-import ShelfCore
 
 /// Search over the cached library, built once per cache reload. Every
 /// field is folded (case, diacritics, apostrophes, punctuation) ahead of
 /// time, so a query is a scan of short ASCII-ish strings: well under a
 /// millisecond per thousand books.
-struct SearchIndex: Sendable {
-    struct Entry: Sendable {
-        let id: String
-        let title: [String]
-        let author: [String]
-        let narrator: [String]
-        let series: [String]
-        let subtitle: [String]
+public struct SearchIndex: Sendable {
+    public struct Entry: Sendable {
+        public let id: String
+        public let title: [String]
+        public let author: [String]
+        public let narrator: [String]
+        public let series: [String]
+        public let subtitle: [String]
     }
 
-    struct Results: Equatable, Sendable {
-        var bookIDs: [String] = []
-        var seriesNames: [String] = []
-        var authorNames: [String] = []
-        var narratorNames: [String] = []
+    public struct Results: Equatable, Sendable {
+        public var bookIDs: [String] = []
+        public var seriesNames: [String] = []
+        public var authorNames: [String] = []
+        public var narratorNames: [String] = []
 
-        var isEmpty: Bool { bookIDs.isEmpty && seriesNames.isEmpty && authorNames.isEmpty && narratorNames.isEmpty }
+        public init(
+            bookIDs: [String] = [],
+            seriesNames: [String] = [],
+            authorNames: [String] = [],
+            narratorNames: [String] = []
+        ) {
+            self.bookIDs = bookIDs
+            self.seriesNames = seriesNames
+            self.authorNames = authorNames
+            self.narratorNames = narratorNames
+        }
+
+        public var isEmpty: Bool { bookIDs.isEmpty && seriesNames.isEmpty && authorNames.isEmpty && narratorNames.isEmpty }
     }
 
     private let entries: [Entry]
@@ -29,7 +40,7 @@ struct SearchIndex: Sendable {
     private let authorNames: [(display: String, tokens: [String])]
     private let narratorNames: [(display: String, tokens: [String])]
 
-    init(books: [LibraryItem]) {
+    public init(books: [LibraryItem]) {
         var series: [String: String] = [:]
         var authors: [String: String] = [:]
         var narrators: [String: String] = [:]
@@ -58,7 +69,7 @@ struct SearchIndex: Sendable {
     /// Every query token must prefix some token of the field (in any
     /// order), so "holmes sher" finds "The Adventures of Sherlock Holmes".
     /// Books matching on title rank first, then author, narrator, series.
-    func search(_ query: String, limit: Int = 200) -> Results {
+    public func search(_ query: String, limit: Int = 200) -> Results {
         let q = Self.tokens(query)
         guard !q.isEmpty else { return Results() }
 
@@ -92,7 +103,7 @@ struct SearchIndex: Sendable {
     /// Folds case, diacritics and width, drops apostrophes (so "dont"
     /// finds "Don't"), and splits on everything that isn't a letter or
     /// digit.
-    static func tokens(_ text: String) -> [String] {
+    public static func tokens(_ text: String) -> [String] {
         let folded = text
             .folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil)
             .replacingOccurrences(of: "'", with: "")

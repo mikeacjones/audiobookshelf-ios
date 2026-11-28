@@ -1,40 +1,39 @@
 import Foundation
-import ShelfCore
 
 /// One saved position, with the listening time since the previous one.
-struct JournalEntry: Hashable, Sendable {
-    let seq: Int64
-    let itemID: String
-    let position: Double
-    let duration: Double
+public struct JournalEntry: Hashable, Sendable {
+    public let seq: Int64
+    public let itemID: String
+    public let position: Double
+    public let duration: Double
     /// Milliseconds since 1970, like the server's timestamps.
-    let wallTime: Int64
+    public let wallTime: Int64
     /// Seconds of audio heard since the previous entry for this book.
-    let listened: Double
+    public let listened: Double
     /// The server playback session the entry was recorded in, if one was
     /// open.
-    let sessionID: String?
-    let sessionOpen: Bool
-    let isFinished: Bool
-    let synced: Bool
+    public let sessionID: String?
+    public let sessionOpen: Bool
+    public let isFinished: Bool
+    public let synced: Bool
 }
 
 /// Append-only record of every position save. This is what makes progress
 /// impossible to lose: an entry is marked synced only by a 2xx answer to
 /// the request that carried it, so a failed, interrupted or rejected sync
 /// leaves it to be sent again.
-final class ProgressJournal: Sendable {
+public final class ProgressJournal: Sendable {
     private let database: LibraryDatabase
 
     /// A gap this long between entries starts a new offline stretch.
-    static let stretchGap: Int64 = 10 * 60 * 1000
+    public static let stretchGap: Int64 = 10 * 60 * 1000
 
-    init(database: LibraryDatabase) {
+    public init(database: LibraryDatabase) {
         self.database = database
     }
 
     @discardableResult
-    func append(itemID: String, position: Double, duration: Double, listened: Double,
+    public func append(itemID: String, position: Double, duration: Double, listened: Double,
                 sessionID: String?, sessionOpen: Bool, isFinished: Bool = false,
                 wallTime: Int64 = PlaybackProgressStore.nowMillis()) -> Int64 {
         do {
@@ -53,27 +52,27 @@ final class ProgressJournal: Sendable {
         }
     }
 
-    func unsynced(itemID: String? = nil) -> [JournalEntry] {
+    public func unsynced(itemID: String? = nil) -> [JournalEntry] {
         let sql = "SELECT seq, itemId, position, duration, wallTime, listened, sessionId, sessionOpen, isFinished, synced FROM journal WHERE synced = 0"
             + (itemID == nil ? "" : " AND itemId = ?") + " ORDER BY seq"
         return (try? database.writer.query(sql, itemID.map { [.text($0)] } ?? [], Self.entry(from:))) ?? []
     }
 
-    func latest(itemID: String) -> JournalEntry? {
+    public func latest(itemID: String) -> JournalEntry? {
         try? database.writer.query(
             "SELECT seq, itemId, position, duration, wallTime, listened, sessionId, sessionOpen, isFinished, synced FROM journal WHERE itemId = ? ORDER BY seq DESC LIMIT 1",
             [.text(itemID)], Self.entry(from:)
         ).first
     }
 
-    func all() -> [JournalEntry] {
+    public func all() -> [JournalEntry] {
         (try? database.writer.query(
             "SELECT seq, itemId, position, duration, wallTime, listened, sessionId, sessionOpen, isFinished, synced FROM journal ORDER BY seq",
             [], Self.entry(from:)
         )) ?? []
     }
 
-    func markSynced(_ seqs: [Int64]) {
+    public func markSynced(_ seqs: [Int64]) {
         guard !seqs.isEmpty else { return }
         try? database.writer.transaction {
             try database.writer.runMany("UPDATE journal SET synced = 1 WHERE seq = ?", seqs.map { [.int($0)] })
@@ -82,7 +81,7 @@ final class ProgressJournal: Sendable {
 
     /// Drops synced entries except the newest per book, which is kept as
     /// the record of where the book was left.
-    func compact() {
+    public func compact() {
         try? database.writer.run(
             "DELETE FROM journal WHERE synced = 1 AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)"
         )
@@ -101,7 +100,7 @@ final class ProgressJournal: Sendable {
     /// Groups unsynced entries into listening stretches per book: entries
     /// closer together than `stretchGap`. Each stretch becomes one local
     /// session whose listening time is the sum of its entries'.
-    static func stretches(from entries: [JournalEntry]) -> [[JournalEntry]] {
+    public static func stretches(from entries: [JournalEntry]) -> [[JournalEntry]] {
         var result: [[JournalEntry]] = []
         var open: [String: Int] = [:]
         for entry in entries.sorted(by: { $0.seq < $1.seq }) {
@@ -115,7 +114,7 @@ final class ProgressJournal: Sendable {
         return result
     }
 
-    static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current) -> LocalSessionPayload? {
+    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current) -> LocalSessionPayload? {
         guard let first = stretch.first, let last = stretch.last else { return nil }
         let listened = stretch.reduce(0) { $0 + $1.listened }
         let startedAt = first.wallTime - Int64(first.listened * 1000)
@@ -156,10 +155,10 @@ final class ProgressJournal: Sendable {
 
 /// How far to rewind when playback resumes after a pause, so the listener
 /// picks the thread back up.
-enum SmartRewind {
+public enum SmartRewind {
     /// Under 10 s: nothing; to 1 min: 3 s; to 10 min: 10 s; to 1 h: 20 s;
     /// beyond: 30 s.
-    static func amount(pausedFor seconds: TimeInterval) -> Double {
+    public static func amount(pausedFor seconds: TimeInterval) -> Double {
         switch seconds {
         case ..<10: 0
         case ..<60: 3
@@ -171,10 +170,10 @@ enum SmartRewind {
 
     /// The position to resume at: rewound by the table, never before the
     /// start of the chapter `position` is in.
-    static func resumePosition(from position: Double, pausedFor seconds: TimeInterval, chapters: [BookChapter]) -> Double {
+    public static func resumePosition(from position: Double, pausedFor seconds: TimeInterval, chapters: [BookChapter]) -> Double {
         let rewind = amount(pausedFor: seconds)
         guard rewind > 0 else { return position }
-        let floor = PlayerEngine.chapter(at: position, in: chapters)?.start ?? 0
+        let floor = chapters.chapter(at: position)?.start ?? 0
         return max(position - rewind, floor, 0)
     }
 }
@@ -182,25 +181,25 @@ enum SmartRewind {
 /// The moment playback last paused, persisted so smart rewind also applies
 /// after a relaunch. Cleared when a seek or chapter change caused the
 /// pause, or when playback resumes.
-struct PauseMarker {
+public struct PauseMarker {
     private let defaults: UserDefaults
     private static let timeKey = "player.pausedAt"
     private static let itemKey = "player.pausedItem"
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
 
-    func set(itemID: String, at date: Date) {
+    public func set(itemID: String, at date: Date) {
         defaults.set(date.timeIntervalSince1970, forKey: Self.timeKey)
         defaults.set(itemID, forKey: Self.itemKey)
     }
 
-    func pausedAt(itemID: String) -> Date? {
+    public func pausedAt(itemID: String) -> Date? {
         guard defaults.string(forKey: Self.itemKey) == itemID,
               let t = defaults.object(forKey: Self.timeKey) as? Double else { return nil }
         return Date(timeIntervalSince1970: t)
     }
 
-    func clear() {
+    public func clear() {
         defaults.removeObject(forKey: Self.timeKey)
         defaults.removeObject(forKey: Self.itemKey)
     }

@@ -117,11 +117,14 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 
 - `ShelfCore/` — a local Swift package with the code the iPhone app shares with the Apple Watch app (iOS and watchOS; no UIKit)
   - `Sources/ShelfCore/API/` — networking layer, server address and Codable models
+  - `Sources/ShelfCore/Auth/` — sign-in and token refresh, the Keychain, the saved server address and the address probe
+  - `Sources/ShelfCore/Store/` — the on-device SQLite store: library cache and sync, search index, series order, queue, bookmarks, offline operations
+  - `Sources/ShelfCore/Player/` — listening journal, saved positions and position history
+  - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
-  - `Core/` — auth, settings, player engine, downloads, diagnostics
-    - `Core/Store/` — the on-device SQLite store: library cache and sync, search index, queue, bookmarks, offline operations
-    - `Core/Player/` — `PlayerEngine`, listening journal, position history, sleep timer, Now Playing publishers, voice boost
+  - `Core/` — settings, single sign-on, player engine, downloads, MetricKit
+    - `Core/Player/` — `PlayerEngine`, sleep timer, Now Playing publishers, voice boost
   - `Features/` — one folder per screen: Shell, Home, Library, Search, BookDetail, Player, Settings, Login
   - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, the font override (`AppFonts.swift`), cover images and their preloading
   - `Resources/Fonts/` — the bundled font subsets and their licences

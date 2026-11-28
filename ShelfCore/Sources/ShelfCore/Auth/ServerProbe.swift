@@ -1,11 +1,10 @@
 import Foundation
-import ShelfCore
 
 /// Asks an address whether an Audiobookshelf server answers there, before
 /// any credentials are sent. It reads `/status`, which the server serves
 /// without signing in.
-struct ServerProbe: Sendable {
-    enum Result: Equatable, Sendable {
+public struct ServerProbe: Sendable {
+    public enum Result: Equatable, Sendable {
         /// Audiobookshelf answered; its version when it said one.
         case reachable(version: String?)
         /// Something answered, but not as Audiobookshelf: a different
@@ -16,13 +15,13 @@ struct ServerProbe: Sendable {
         /// The text is not an address.
         case invalidAddress
 
-        var isReachable: Bool {
+        public var isReachable: Bool {
             if case .reachable = self { return true }
             return false
         }
 
         /// One line for the sign-in screen.
-        var message: String {
+        public var message: String {
             switch self {
             case .reachable(let version?): "Audiobookshelf \(version) answered."
             case .reachable(nil): "Audiobookshelf answered."
@@ -40,7 +39,7 @@ struct ServerProbe: Sendable {
     }
 
     /// Short timeouts: this is a button someone is waiting on.
-    static let defaultSession: URLSession = {
+    public static let defaultSession: URLSession = {
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 6
         config.timeoutIntervalForResource = 8
@@ -48,11 +47,15 @@ struct ServerProbe: Sendable {
         return URLSession(configuration: config)
     }()
 
-    var session: URLSession = ServerProbe.defaultSession
+    public var session: URLSession = ServerProbe.defaultSession
+
+    public init(session: URLSession = ServerProbe.defaultSession) {
+        self.session = session
+    }
 
     /// `address` is as typed: a scheme is added the way sign-in adds it.
     /// `headers` are the custom headers a proxy may need.
-    func check(_ address: String, headers: [String: String] = [:]) async -> Result {
+    public func check(_ address: String, headers: [String: String] = [:]) async -> Result {
         guard let base = ServerConfig.normalize(address) else { return .invalidAddress }
         var request = URLRequest(url: base.appendingPathComponent("status"))
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -71,7 +74,7 @@ struct ServerProbe: Sendable {
     }
 
     /// The common failures in words that say what to check.
-    static func reason(_ error: URLError) -> String {
+    public static func reason(_ error: URLError) -> String {
         switch error.code {
         case .timedOut: "The address did not respond in time."
         case .cannotFindHost, .dnsLookupFailed: "That host name could not be found."
@@ -84,4 +87,8 @@ struct ServerProbe: Sendable {
         default: error.localizedDescription
         }
     }
+}
+
+extension String {
+    public var nonEmptyString: String? { isEmpty ? nil : self }
 }
