@@ -16,35 +16,7 @@ final class SettingsStore {
 
     typealias LockScreenButtons = ShelfCore.LockScreenButtons
 
-    /// When the next book of a series is downloaded while listening to
-    /// the one before it.
-    enum NextInSeriesDownload: String, CaseIterable, Identifiable, Sendable {
-        case off, atStart, atHalf, atEighty
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .off: "Off"
-            case .atStart: "When I Start a Book"
-            case .atHalf: "Halfway Through"
-            case .atEighty: "80% Through"
-            }
-        }
-
-        /// How far through the current book playback must be; nil is never.
-        var threshold: Double? {
-            switch self {
-            case .off: nil
-            case .atStart: 0
-            case .atHalf: 0.5
-            case .atEighty: 0.8
-            }
-        }
-
-        func isDue(progress: Double) -> Bool {
-            guard let threshold, progress.isFinite else { return false }
-            return progress >= threshold
-        }
-    }
+    typealias NextInSeriesDownload = ShelfCore.NextInSeriesDownload
 
     typealias HeadphonePresses = ShelfCore.HeadphonePresses
 

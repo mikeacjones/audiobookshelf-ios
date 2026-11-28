@@ -31,6 +31,9 @@ final class AppModel {
     let player: PlayerEngine
     let downloads: DownloadStore
     @ObservationIgnored let downloadManager: DownloadManager
+    /// Download on play, next in series, the low-storage block and the
+    /// removal of finished books.
+    let automaticDownloads: AutomaticDownloads
     let history: PositionHistory
     let queue: UpNextQueue
     let bookmarks: BookmarkStore
@@ -60,12 +63,11 @@ final class AppModel {
     /// Why the next book can't start (offline and not downloaded).
     private(set) var upNextMessage: String?
     /// Book ids whose automatic download was refused for lack of space.
-    private(set) var lowStorageBlocked: Set<String> = []
+    var lowStorageBlocked: Set<String> { automaticDownloads.blockedByLowStorage }
     /// Download errors already shown once.
     @ObservationIgnored private var reportedDownloadFailures: Set<String> = []
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
-    @ObservationIgnored private var nextInSeriesRequested: Set<String> = []
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
     /// The running model, for CarPlay and App Intents, which the system
     /// creates outside SwiftUI.
@@ -120,6 +122,7 @@ final class AppModel {
         self.player = engine
         self.downloads = downloads
         self.downloadManager = manager
+        self.automaticDownloads = AutomaticDownloads(store: downloads, cache: cache)
         self.history = history
         self.queue = UpNextQueue(database: database)
         self.outbox = outbox
@@ -178,6 +181,7 @@ final class AppModel {
         }
         player.onBookFinished = { [weak self] item in self?.bookFinished(item) }
         player.onTick = { [weak self] in self?.checkNextInSeriesDownload() }
+        automaticDownloads.start = { [weak self] item in self?.beginDownload(item, automatic: true) }
         sleepTimer.onExtended = { [weak self] in
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             self?.showToast("Sleep timer extended")
@@ -195,6 +199,11 @@ final class AppModel {
         sleepTimer.fadeEnabled = settings.sleepTimerFade
         sleepTimer.shakeEnabled = settings.shakeToExtend
         sleepTimer.setDefaultMinutes(settings.sleepTimerMinutes)
+        automaticDownloads.rules = .init(
+            onPlay: settings.autoDownload,
+            nextInSeries: settings.nextInSeriesDownload,
+            removeFinished: settings.removeFinished
+        )
         applyRemotePolicy()
     }
 
@@ -436,10 +445,7 @@ final class AppModel {
 
     /// The first series that has something after this book decides.
     func nextInSeries(after item: LibraryItem) -> LibraryItem? {
-        for series in cache.series where series.books.contains(where: { $0.bookID == item.id }) {
-            if let next = cache.reading(of: series).next(after: item.id) { return next }
-        }
-        return nil
+        cache.nextInSeries(after: item.id)
     }
 
     func cancelUpNextCountdown() {
@@ -493,12 +499,13 @@ final class AppModel {
     // MARK: Downloads
 
     func download(_ item: LibraryItem, automatic: Bool = false) {
-        let size = item.size ?? item.media.size ?? 0
-        if automatic, size > 0, downloads.isLowStorage(forBytes: size) {
-            lowStorageBlocked.insert(item.id)
-            return
-        }
-        lowStorageBlocked.remove(item.id)
+        if automatic { return automaticDownloads.request(item) }
+        automaticDownloads.listenerRequested(item.id)
+        beginDownload(item, automatic: false)
+    }
+
+    /// Starts or resumes the transfer; the rules have already had their say.
+    private func beginDownload(_ item: LibraryItem, automatic: Bool) {
         reportedDownloadFailures.remove(item.id)
         if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
             // Paused or failed: carry on from what is already on disk.
@@ -530,27 +537,18 @@ final class AppModel {
         downloadManager.pause(id: item.id)
     }
 
-    /// "Download books when I start them": a book that starts streaming is
-    /// saved for offline use, on Wi-Fi unless cellular is allowed.
+    /// A book started streaming: the automatic download rules decide
+    /// whether to save it, and whether the next in its series is due.
     private func autoDownloadOnPlay(_ item: LibraryItem) {
         // "When I Start a Book" should not wait for the first player tick.
         checkNextInSeriesDownload()
-        guard settings.autoDownload, downloads.record(for: item.id) == nil else { return }
-        download(item, automatic: true)
+        automaticDownloads.bookStartedStreaming(item)
     }
 
-    /// "Also download the next book in the series", once the current book
-    /// passes 80%.
-    /// "Download the Next in Series": asked once per book, when playback
-    /// reaches the point the setting names (the start, half or 80%).
-    /// Checked on every player tick, so a change to the setting takes
-    /// effect in the book that is playing.
+    /// Called on every player tick.
     func checkNextInSeriesDownload() {
-        guard let item = player.loadedItem, settings.nextInSeriesDownload.isDue(progress: player.progress),
-              !nextInSeriesRequested.contains(item.id) else { return }
-        nextInSeriesRequested.insert(item.id)
-        guard let next = nextInSeries(after: item), downloads.record(for: next.id) == nil else { return }
-        download(next, automatic: true)
+        guard let item = player.loadedItem else { return }
+        automaticDownloads.playbackAdvanced(in: item, progress: player.progress)
     }
 
     /// Called when the download store changes: switch the player onto a
@@ -566,21 +564,10 @@ final class AppModel {
     /// Removes downloads of finished books after the configured delay,
     /// never the loaded book.
     func removeFinishedDownloads() {
-        var finished: [String: Date] = [:]
-        for (id, p) in cache.progress where p.isFinished {
-            finished[id] = Date(timeIntervalSince1970: Double(p.finishedAt ?? p.lastUpdate ?? 0) / 1000)
-        }
-        DownloadCleanup(store: downloads, policy: settings.removeFinished)
-            .sweep(finishedAt: finished, loadedItemID: player.loadedItem?.id)
+        automaticDownloads.removeFinished(loadedItemID: player.loadedItem?.id)
     }
 
-    func finishedDownloadTimes() -> [String: Date] {
-        var finished: [String: Date] = [:]
-        for (id, p) in cache.progress where p.isFinished {
-            finished[id] = Date(timeIntervalSince1970: Double(p.finishedAt ?? p.lastUpdate ?? 0) / 1000)
-        }
-        return finished
-    }
+    func finishedDownloadTimes() -> [String: Date] { automaticDownloads.finishedAt }
 
     // MARK: Server address
 

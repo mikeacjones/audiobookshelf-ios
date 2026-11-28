@@ -114,7 +114,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `Sources/ShelfCore/Auth/` — sign-in and token refresh, the Keychain, the saved server address and the address probe
   - `Sources/ShelfCore/Store/` — the on-device SQLite store: library cache and sync, search index, series order, queue, bookmarks, offline operations
   - `Sources/ShelfCore/Player/` — `PlayerEngine`, listening journal, saved positions and position history, sleep timer, per-book speed, voice boost, the remote-control policy
-  - `Sources/ShelfCore/Downloads/` — download records, store, manager and the background `URLSession` transport
+  - `Sources/ShelfCore/Downloads/` — download records, store, manager and the background `URLSession` transport; `AutomaticDownloads` holds the rules for download on play, next in series, the low-storage block and removing finished books
   - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting, device id
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
