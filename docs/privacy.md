@@ -4,7 +4,7 @@ title: SpokenShelf Privacy Policy
 
 # SpokenShelf Privacy Policy
 
-_Last updated: REPLACE-ME date of publication_
+_Last updated: 28 November 2026_
 
 SpokenShelf is an audiobook player for an Audiobookshelf server that you run
 or have an account on. This policy says what the app keeps, where, and who it

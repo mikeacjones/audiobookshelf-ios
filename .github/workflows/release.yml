@@ -1,0 +1,123 @@
+# Cuts a release: picks the semantic version, tags it and publishes a GitHub
+# release with generated notes. Xcode Cloud does the rest: its workflow
+# starts on the tag, takes the version from it (ci_scripts/ci_post_clone.sh),
+# archives, signs and sends the build to TestFlight.
+#
+# Two ways in:
+#   - Actions, "Release", Run workflow on main, and choose patch, minor or
+#     major. The next version is computed from the highest vX.Y.Z tag
+#     (scripts/next_version.sh) and the tag is created here.
+#   - Push a tag yourself: git tag v1.2.0 && git push origin v1.2.0.
+#
+# The version comes from the tag alone, so no commit is needed to bump
+# project.yml, whose MARKETING_VERSION is only the default for other builds.
+# Xcode Cloud numbers the builds.
+#
+# Nothing here submits for review; see docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version part to increase (ignored when a version is given)"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Exact version, for example 1.0.0 (optional)"
+        type: string
+        default: ""
+      dry_run:
+        description: "Only compute and report the version; do not tag or publish"
+        type: boolean
+        default: false
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Choose the version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.pick.outputs.version }}
+      tag: ${{ steps.pick.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # All tags, to find the current version.
+          fetch-depth: 0
+
+      - name: Pick the version
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          BUMP: ${{ inputs.bump }}
+          EXACT: ${{ inputs.version }}
+        run: |
+          if [ "$EVENT" = "push" ]; then
+            version="${REF_NAME#v}"
+          elif [ -n "$EXACT" ]; then
+            version="${EXACT#v}"
+          else
+            version="$(scripts/next_version.sh "$BUMP")"
+          fi
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::'$version' is not a MAJOR.MINOR.PATCH version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+          echo "Releasing $version" >> "$GITHUB_STEP_SUMMARY"
+
+      # A run started by hand creates the tag, which is what starts the
+      # Xcode Cloud build. (A tag pushed with the workflow's own token does
+      # not start another GitHub run, so this run carries on to publish.)
+      - name: Create the tag
+        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
+        env:
+          TAG: ${{ steps.pick.outputs.tag }}
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != "refs/heads/main" ]; then
+            echo "::error::Releases are cut from main; this run is on $REF"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            echo "::error::$TAG already exists"
+            exit 1
+          fi
+          git tag "$TAG"
+          git push origin "$TAG"
+
+  publish:
+    name: Publish the GitHub release
+    needs: version
+    if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh release create "$TAG" --verify-tag --title "$TAG" --generate-notes \
+            --notes "Xcode Cloud builds ${TAG#v} from this tag and sends it to TestFlight."

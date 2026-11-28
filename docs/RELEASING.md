@@ -1,7 +1,9 @@
 # Releasing SpokenShelf
 
 The binary and the listing travel separately. The binary goes to App Store
-Connect from Xcode (or Xcode Cloud). The listing (text, review notes, age
+Connect from Xcode Cloud, started by the tag the "Release" GitHub workflow
+creates (or from Xcode by hand).
+The listing (text, review notes, age
 rating, screenshots) goes from `fastlane/` with the `metadata` lane, so App
 Store Connect is never edited by hand except for the few fields listed under
 [One-time setup](#one-time-setup).
@@ -36,6 +38,10 @@ Store Connect.
    }
    ```
 
+   `scripts/set_release_secrets.sh <KEY_ID> <ISSUER_ID> <file.p8>` builds
+   that JSON from the downloaded `.p8`, stores it as the GitHub secret (step
+   8) and puts it on the clipboard for the Xcode Cloud secret (step 9).
+
    Pass its path as `ASC_KEY_PATH`. `.gitignore` excludes `fastlane/*.p8` and
    `fastlane/asc_key*.json` as a backstop; don't rely on it.
 3. **Support and privacy pages.** App Store Connect requires a support URL
@@ -65,30 +71,77 @@ Store Connect.
    only from the server the user configures, plus the bundled public-domain
    demo library (sources in `SpokenShelf/Demo/SOURCES.md`); answer
    accordingly.
-8. **CI secrets** (only for the GitHub workflow). Create an environment named
-   `app-store` (Settings, Environments) and add `ASC_API_KEY_JSON` with the
-   whole JSON file above as its value. Optionally add `DELIVER_DEMO_USER` and
-   `DELIVER_DEMO_PASSWORD` (see [Demo account](#demo-account-for-app-review)).
-   Adding required reviewers to the environment makes every upload wait for
-   an approval.
+8. **CI secrets** (only for uploading the listing from GitHub). Create an
+   environment named `app-store` (Settings, Environments) and add
+   `ASC_API_KEY_JSON` with the whole JSON file above as its value.
+   Optionally add `DELIVER_DEMO_USER` and `DELIVER_DEMO_PASSWORD` (see
+   [Demo account](#demo-account-for-app-review)). Adding required reviewers
+   to the environment makes every upload wait for an approval. The
+   "Release" workflow needs no secrets.
+9. **Xcode Cloud release workflow.** This exists: the SpokenShelf product
+   has a workflow named "Release" next to "Default" (App Store Connect,
+   Xcode Cloud, SpokenShelf, Workflows). To recreate it:
+   - Start condition: Tag Changes, tags beginning with `v`. Remove the
+     default branch start condition, or every push to `main` uploads a
+     build.
+   - Action: Archive, scheme SpokenShelf, platform iOS, distribution
+     preparation "App Store Connect".
+   - Post-action: TestFlight Internal Testing (or External, with a group).
+   - Optional, to upload the listing from the same build: environment
+     variable `UPLOAD_LISTING` = `true` and a secret environment variable
+     `ASC_API_KEY_JSON` holding the JSON file above. See
+     [Uploading the listing from Xcode Cloud](#uploading-the-listing-from-xcode-cloud).
+
+   Xcode Cloud signs with its own cloud-managed certificate, so no
+   certificate, profile or signing key is stored anywhere. A tag that is
+   not `vMAJOR.MINOR.PATCH` builds with the version in the project.
 
 The `metadata` lane refuses to upload while any file in `fastlane/metadata/`
 still contains `REPLACE-ME`.
 
+## Versions
+
+Versions are semantic: `MAJOR.MINOR.PATCH`. Raise the patch number for
+fixes, the minor number for new features, and the major number for a
+headline or breaking release. A release is a git tag `vMAJOR.MINOR.PATCH`
+on `main`; the tag is the only place the version is recorded.
+
+The "Release" workflow (`.github/workflows/release.yml`) creates the tag.
+Xcode Cloud starts on it, and `ci_scripts/ci_post_clone.sh` writes the
+tag's version into the project as `MARKETING_VERSION` before the build, so
+nothing is committed to bump a version. Xcode Cloud numbers the builds
+itself.
+
+Builds of `main` (the "Default" Xcode Cloud workflow, internal TestFlight
+only) are not releases. The same script gives them the patch version after
+the highest release tag, because App Store Connect refuses an upload whose
+version is not above the last one approved. Until the first tag exists they
+use `MARKETING_VERSION` from `project.yml`, which is otherwise only the
+default for local builds.
+
+`scripts/next_version.sh patch|minor|major` prints the version the workflow
+would pick: the highest `v*` tag raised by that part, or `project.yml`'s
+version raised when there is no tag yet. For the first release, give the
+workflow the exact version (for example `1.0.0`) instead.
+
 ## Release steps
 
-1. **Bump the version** in `project.yml`, under `settings.base`:
-   `MARKETING_VERSION` (the version people see, for example `1.0.0`) and
-   `CURRENT_PROJECT_VERSION` (the build number; it must go up with every
-   upload, even for the same marketing version).
-2. **Regenerate the project** and commit both files together; CI fails when
-   they disagree:
+1. **Cut the release.** From GitHub: Actions, "Release", Run workflow on
+   `main`, and choose `patch`, `minor` or `major` (or type an exact
+   version). Or push a tag yourself:
 
    ```sh
-   xcodegen generate
-   git diff --stat SpokenShelf.xcodeproj
+   git tag v1.2.0 && git push origin v1.2.0
    ```
 
+   The workflow creates the tag (when started by hand) and publishes a
+   GitHub release with notes generated from the merged pull requests. Tick
+   "dry run" to see the version it would pick without tagging anything.
+2. **Xcode Cloud builds it.** The tag starts the Xcode Cloud release
+   workflow (One-time setup, step 9), which archives the app at the tag's
+   version, signs it and sends it to TestFlight. Wait until the build
+   finishes processing in App Store Connect (TestFlight tab). To upload by
+   hand instead, see step 5.
 3. **Update the listing text** in `fastlane/metadata/en-US/` if features
    changed, and write `release_notes.txt` for this version (App Store
    Connect does not accept release notes on an app's first version; deliver
@@ -110,10 +163,11 @@ still contains `REPLACE-ME`.
 
    This writes `fastlane/screenshots/en-US/` for the iPhone 18 Pro Max (6.9")
    and iPhone Duo simulators. Look through the PNGs and commit them.
-5. **Archive and upload the binary.** In Xcode: select the SpokenShelf scheme
+5. **Archive and upload the binary by hand** (only if Xcode Cloud was not
+   used). Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
+   `project.yml`, run `xcodegen generate`, and commit both files. In Xcode: select the SpokenShelf scheme
    and "Any iOS Device (arm64)", Product, Archive, then in the Organizer,
-   Distribute App, App Store Connect, Upload. Or start an Xcode Cloud workflow
-   with an App Store Connect distribution action. Wait until the build
+   Distribute App, App Store Connect, Upload. Wait until the build
    finishes processing in App Store Connect (TestFlight tab).
 6. **Upload the listing**, locally:
 
@@ -153,10 +207,20 @@ Store Connect, which is correct because the demo library needs no sign-in; if
 you entered a demo account by hand in App Store Connect, pass it this way on
 every upload or the lane will clear the flag.
 
-## If Xcode Cloud builds the binary
+## Uploading the listing from Xcode Cloud
 
-The listing can be uploaded from Xcode Cloud instead of GitHub Actions by
-calling the lane from `ci_scripts/ci_post_xcodebuild.sh`. Files those scripts
-use must live in, or be linked into, `ci_scripts/`, and the API key comes from
-an Xcode Cloud secret environment variable written to a temporary file, as
-the GitHub workflow does.
+`ci_scripts/ci_post_xcodebuild.sh` can run the `metadata` lane after the
+archive, so one tag sends both the build and the listing. It does so only
+when all of these hold: the workflow sets `UPLOAD_LISTING=true`, the action
+was a successful archive, and the build was started by a
+`vMAJOR.MINOR.PATCH` tag. It then needs the `ASC_API_KEY_JSON` secret, and
+accepts `DELIVER_SKIP_SCREENSHOTS`, `DELIVER_DEMO_USER` and
+`DELIVER_DEMO_PASSWORD` as the lane does. The script installs fastlane with
+Homebrew on the build machine and writes the key to a private temporary file
+that is removed when it ends. The tag's version is passed to the lane as
+`RELEASE_VERSION`, so the listing goes to that App Store version: the one
+being prepared is renamed to it, or it is created.
+
+Leave `UPLOAD_LISTING` unset to keep the listing a separate, deliberate step
+(step 6): the lane replaces that version's listing, screenshots included,
+and a failure in it fails the build.
