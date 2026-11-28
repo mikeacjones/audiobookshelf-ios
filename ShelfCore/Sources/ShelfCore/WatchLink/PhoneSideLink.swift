@@ -1,0 +1,84 @@
+import Foundation
+
+/// The phone's end of the link to the watch. It keeps the watch's picture
+/// of the shelf and the player current and hands back what the watch asks
+/// for.
+///
+/// Both the shelf and the player state are kept in the context, so a watch
+/// app opened hours later starts from the latest of each. While the watch
+/// is reachable the player state is also sent as a message, which arrives
+/// in about a second instead of whenever the system delivers the context.
+@MainActor
+public final class PhoneSideLink {
+    /// Called for each command the watch sends.
+    public var onCommand: ((WatchCommand) -> Void)?
+    /// Called when the watch becomes reachable or stops being so.
+    public var onReachabilityChange: ((Bool) -> Void)?
+
+    private let transport: WatchLinkTransport
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+    private var shelf: WatchShelf?
+    private var player: PhonePlayerState?
+    private var context: [String: Data] = [:]
+    /// A context the transport refused (the session was not up yet), to be
+    /// sent when the watch can next be reached.
+    private var contextIsStale = false
+
+    public init(transport: WatchLinkTransport) {
+        self.transport = transport
+        transport.onMessage = { [weak self] data in self?.receive(data) }
+        transport.onReachabilityChange = { [weak self] in self?.reachabilityChanged() }
+    }
+
+    public var isWatchReachable: Bool { transport.isReachable }
+
+    public func start() {
+        transport.activate()
+    }
+
+    /// Makes `shelf` the watch's shelf. Publishing the same shelf again
+    /// sends nothing.
+    public func publish(shelf newShelf: WatchShelf) {
+        let fitted = newShelf.fitting()
+        guard fitted != shelf else { return }
+        shelf = fitted
+        context[WatchLinkContextKey.shelf] = try? encoder.encode(fitted)
+        pushContext()
+    }
+
+    /// Makes `state` the watch's picture of the player. A state that only
+    /// says what the watch has already counted to sends nothing.
+    public func publish(player state: PhonePlayerState) {
+        if let player, player.tellsTheSame(as: state) { return }
+        player = state
+        context[WatchLinkContextKey.player] = try? encoder.encode(state)
+        pushContext()
+        guard transport.isReachable, let message = try? encoder.encode(WatchLinkMessage.player(state)) else { return }
+        Task { try? await transport.send(message) }
+    }
+
+    private func pushContext() {
+        do {
+            try transport.updateContext(context)
+            contextIsStale = false
+        } catch {
+            contextIsStale = true
+        }
+    }
+
+    private func reachabilityChanged() {
+        if contextIsStale { pushContext() }
+        // A watch that just came into reach may have missed the live
+        // messages; the context it holds can lag by a while.
+        if transport.isReachable, let player, let message = try? encoder.encode(WatchLinkMessage.player(player)) {
+            Task { try? await transport.send(message) }
+        }
+        onReachabilityChange?(transport.isReachable)
+    }
+
+    private func receive(_ data: Data) {
+        guard case .command(let command)? = try? decoder.decode(WatchLinkMessage.self, from: data) else { return }
+        onCommand?(command)
+    }
+}

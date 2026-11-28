@@ -125,6 +125,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `Sources/ShelfCore/Store/` — the on-device SQLite store: library cache and sync, search index, series order, queue, bookmarks, offline operations
   - `Sources/ShelfCore/Player/` — `PlayerEngine`, listening journal, saved positions and position history, sleep timer, per-book speed, voice boost, the remote-control policy
   - `Sources/ShelfCore/Downloads/` — download records, store, manager and the background `URLSession` transport; `AutomaticDownloads` holds the rules for download on play, next in series, the low-storage block and removing finished books
+  - `Sources/ShelfCore/WatchLink/` — the phone–watch link: the watch shelf, the phone's player state and the watch's commands, over WatchConnectivity (or an in-memory transport in tests)
   - `Sources/ShelfCore/Support/` — diagnostics log, signposts, time formatting, device id
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
@@ -134,9 +135,10 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, the font override (`AppFonts.swift`), cover images and their preloading
   - `Resources/Fonts/` — the bundled font subsets and their licences
   - `CarPlay/`, `Intents/` — CarPlay scene and App Intents
+  - `Watch/` — `WatchBridge`: publishes the shelf and player state to the watch app and performs its commands
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls
-- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. A placeholder screen for now
+- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now a plain readout of what the phone sends
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)

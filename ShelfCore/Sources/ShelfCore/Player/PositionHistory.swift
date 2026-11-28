@@ -15,6 +15,8 @@ public enum SeekCause: String, Sendable, CaseIterable {
     case undo
     case smartRewind
     case queue
+    /// A control on the Apple Watch app.
+    case watch
     /// Opening a new session or switching from the stream to downloaded
     /// files: never a jump.
     case reload
@@ -36,6 +38,7 @@ public enum SeekCause: String, Sendable, CaseIterable {
         case .undo: "Went back"
         case .smartRewind: "Smart rewind"
         case .queue: "Up Next"
+        case .watch: "Apple Watch"
         case .reload: "Reloaded"
         }
     }

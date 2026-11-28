@@ -1,0 +1,117 @@
+#if canImport(WatchConnectivity)
+import Foundation
+import WatchConnectivity
+
+/// `WatchLinkTransport` over `WCSession`. The same class serves both
+/// devices: the context goes through `updateApplicationContext`, messages
+/// through `sendMessageData` with a reply, so `send` knows the other side
+/// has it.
+@MainActor
+public final class WatchConnectivityTransport: NSObject, WatchLinkTransport {
+    public var onContext: (([String: Data]) -> Void)?
+    public var onMessage: ((Data) -> Void)?
+    public var onReachabilityChange: (() -> Void)?
+
+    /// `WCSession` is safe to call from any thread; it is not marked
+    /// `Sendable`, so say so for it.
+    private nonisolated(unsafe) let session: WCSession
+
+    /// Nil where the device cannot pair at all (an iPad, say).
+    public static func makeIfSupported() -> WatchConnectivityTransport? {
+        WCSession.isSupported() ? WatchConnectivityTransport(session: .default) : nil
+    }
+
+    private init(session: WCSession) {
+        self.session = session
+        super.init()
+    }
+
+    public var isReachable: Bool {
+        session.activationState == .activated && session.isReachable
+    }
+
+    public var receivedContext: [String: Data] {
+        Self.dataValues(session.receivedApplicationContext)
+    }
+
+    public func activate() {
+        session.delegate = self
+        session.activate()
+    }
+
+    public func updateContext(_ context: [String: Data]) throws {
+        guard session.activationState == .activated else { throw WatchLinkError.notReachable }
+        do {
+            try session.updateApplicationContext(context)
+        } catch {
+            throw WatchLinkError.failed(error.localizedDescription)
+        }
+    }
+
+    public func send(_ message: Data) async throws {
+        guard isReachable else { throw WatchLinkError.notReachable }
+        try await Self.deliver(message, over: session)
+    }
+
+    /// Not on the main actor, and that matters: `WCSession` calls the
+    /// reply and error handlers on a queue of its own, and a closure
+    /// written inside a main-actor method is checked to be on the main
+    /// actor when it runs, which stops the app.
+    private nonisolated static func deliver(_ message: Data, over session: WCSession) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            session.sendMessageData(message, replyHandler: { _ in
+                continuation.resume()
+            }, errorHandler: { error in
+                let code = (error as? WCError)?.code
+                let unreachable = code == .notReachable || code == .companionAppNotInstalled || code == .watchAppNotInstalled
+                continuation.resume(throwing: unreachable ? WatchLinkError.notReachable : WatchLinkError.failed(error.localizedDescription))
+            })
+        }
+    }
+
+    nonisolated static func dataValues(_ context: [String: Any]) -> [String: Data] {
+        context.compactMapValues { $0 as? Data }
+    }
+}
+
+extension WatchConnectivityTransport: WCSessionDelegate {
+    public nonisolated func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
+        // A context that arrived while this side was not running is
+        // waiting in `receivedApplicationContext`.
+        let waiting = Self.dataValues(session.receivedApplicationContext)
+        Task { @MainActor in
+            if !waiting.isEmpty { self.onContext?(waiting) }
+            self.onReachabilityChange?()
+        }
+    }
+
+    public nonisolated func sessionReachabilityDidChange(_ session: WCSession) {
+        Task { @MainActor in self.onReachabilityChange?() }
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        let context = Self.dataValues(applicationContext)
+        Task { @MainActor in self.onContext?(context) }
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data, replyHandler: @escaping (Data) -> Void) {
+        // Reply first: it is the sender's proof of delivery, and it must
+        // not wait on whatever the message sets off.
+        replyHandler(Data())
+        Task { @MainActor in self.onMessage?(messageData) }
+    }
+
+    public nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
+        Task { @MainActor in self.onMessage?(messageData) }
+    }
+
+    #if os(iOS)
+    public nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    /// The listener switched to another watch: start a session with it.
+    public nonisolated func sessionDidDeactivate(_ session: WCSession) {
+        session.activate()
+    }
+    #endif
+}
+#endif
