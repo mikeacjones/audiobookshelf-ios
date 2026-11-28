@@ -102,10 +102,12 @@ final class AppModel {
             identifier: isDemo ? DownloadManager.sessionIdentifier + ".demo" : DownloadManager.sessionIdentifier,
             localSourceProvider: demoSource
         )
+        manager.prefetchCover = { url in Task { _ = await CoverImageCache.shared.load(url) } }
         let engine = PlayerEngine(
             service: { LibraryService(client: auth.client) },
             tokenProvider: { auth.token },
-            deviceID: DeviceID.current
+            deviceID: DeviceID.current,
+            lifecycle: .iPhone
         )
         let outbox = Outbox(queue: PendingOperations(database: database))
         let history = PositionHistory(database: database)
@@ -176,7 +178,10 @@ final class AppModel {
         }
         player.onBookFinished = { [weak self] item in self?.bookFinished(item) }
         player.onTick = { [weak self] in self?.checkNextInSeriesDownload() }
-        sleepTimer.onExtended = { [weak self] in self?.showToast("Sleep timer extended") }
+        sleepTimer.onExtended = { [weak self] in
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            self?.showToast("Sleep timer extended")
+        }
         settings.onChange = { [weak self] in self?.applySettings() }
         applySettings()
     }

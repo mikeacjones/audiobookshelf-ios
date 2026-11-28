@@ -2,76 +2,76 @@ import CryptoKit
 import Foundation
 
 /// What the storage screen shows for one downloaded book.
-struct DownloadStorageItem: Identifiable, Hashable, Sendable {
-    let id: String
-    let title: String
-    let author: String
-    let status: DownloadRecord.Status
+public struct DownloadStorageItem: Identifiable, Hashable, Sendable {
+    public let id: String
+    public let title: String
+    public let author: String
+    public let status: DownloadRecord.Status
     /// Space the book's files take on disk.
-    let bytes: Int64
-    let lastPlayedAt: Date?
-    let completedAt: Date?
+    public let bytes: Int64
+    public let lastPlayedAt: Date?
+    public let completedAt: Date?
 }
 
 /// Space used by downloads and left on the device.
-struct DownloadStorageSummary: Hashable, Sendable {
+public struct DownloadStorageSummary: Hashable, Sendable {
     /// Allocated size of everything in the downloads folder, including
     /// `downloads.json` and resume data.
-    let totalBytes: Int64
+    public let totalBytes: Int64
     /// Free space for important data on the device, nil when unknown.
-    let freeBytes: Int64?
+    public let freeBytes: Int64?
     /// One row per record, largest first.
-    let books: [DownloadStorageItem]
+    public let books: [DownloadStorageItem]
 }
 
 /// What a launch-time orphan sweep removed.
-struct OrphanSweepResult: Equatable, Sendable {
+public struct OrphanSweepResult: Equatable, Sendable {
     /// Names of files in the downloads folder that no record referenced.
-    var removedFiles: [String] = []
+    public var removedFiles: [String] = []
     /// Ids of completed records with a file missing.
-    var removedRecords: [String] = []
+    public var removedRecords: [String] = []
 }
 
 extension DownloadStore {
     /// Space kept free beyond a book's size before storage counts as low.
-    nonisolated static let lowStorageMargin: Int64 = 1_000_000_000
+    public nonisolated static let lowStorageMargin: Int64 = 1_000_000_000
 
-    nonisolated static let resumeFolderName = ".resume"
+    public nonisolated static let resumeFolderName = ".resume"
 
     // MARK: - Resume data
 
     /// Resume data lives in a hidden folder next to `downloads.json`, one
     /// file per part, because it can be large and changes often.
-    var resumeDirectory: URL {
+    public var resumeDirectory: URL {
         directory.appendingPathComponent(Self.resumeFolderName, isDirectory: true)
     }
 
     /// Record ids come from the server and from an editable file, so the
     /// file name is a hash of the id, never the id itself.
-    func resumeDataURL(recordID: String, partIndex: Int) -> URL {
+    public func resumeDataURL(recordID: String, partIndex: Int) -> URL {
         resumeDirectory.appendingPathComponent("\(Self.resumeKey(recordID))-\(partIndex).resumedata")
     }
 
-    nonisolated static func resumeKey(_ recordID: String) -> String {
+    public nonisolated static func resumeKey(_ recordID: String) -> String {
         SHA256.hash(data: Data(recordID.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    func saveResumeData(_ data: Data, recordID: String, partIndex: Int) {
+    public func saveResumeData(_ data: Data, recordID: String, partIndex: Int) {
         let fm = FileManager.default
         try? fm.createDirectory(at: resumeDirectory, withIntermediateDirectories: true)
         try? data.write(to: resumeDataURL(recordID: recordID, partIndex: partIndex), options: .atomic)
     }
 
-    func resumeData(recordID: String, partIndex: Int) -> Data? {
+    public func resumeData(recordID: String, partIndex: Int) -> Data? {
         try? Data(contentsOf: resumeDataURL(recordID: recordID, partIndex: partIndex))
     }
 
-    func removeResumeData(recordID: String, partIndex: Int) {
+    public func removeResumeData(recordID: String, partIndex: Int) {
         try? FileManager.default.removeItem(at: resumeDataURL(recordID: recordID, partIndex: partIndex))
         removeResumeFolderIfEmpty()
     }
 
-    func removeResumeData(recordID: String) {
+    public func removeResumeData(recordID: String) {
         let prefix = Self.resumeKey(recordID) + "-"
         let fm = FileManager.default
         for name in (try? fm.contentsOfDirectory(atPath: resumeDirectory.path)) ?? [] where name.hasPrefix(prefix) {
@@ -90,7 +90,7 @@ extension DownloadStore {
 
     // MARK: - Played
 
-    func markPlayed(id: String, at date: Date = .now) {
+    public func markPlayed(id: String, at date: Date = .now) {
         guard var record = records[id] else { return }
         record.lastPlayedAt = date
         upsert(record)
@@ -98,22 +98,29 @@ extension DownloadStore {
 
     // MARK: - Storage accounting
 
-    nonisolated static func volumeFreeSpace(at url: URL) -> Int64? {
+    public nonisolated static func volumeFreeSpace(at url: URL) -> Int64? {
+        #if os(watchOS)
+        // watchOS has no "important usage" figure; the plain one is the
+        // space free right now, without what the system could purge.
+        let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        return values?.volumeAvailableCapacity.map(Int64.init)
+        #else
         let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
+        #endif
     }
 
-    var freeSpace: Int64? { freeSpaceProvider() }
+    public var freeSpace: Int64? { freeSpaceProvider() }
 
     /// True when downloading `bytes` more would leave less than 1 GB free.
     /// False when the free space can't be determined.
-    func isLowStorage(forBytes bytes: Int64) -> Bool {
+    public func isLowStorage(forBytes bytes: Int64) -> Bool {
         guard let free = freeSpace else { return false }
         return free < max(bytes, 0) &+ Self.lowStorageMargin
     }
 
     /// Space a file or folder (recursively) takes on disk.
-    nonisolated static func allocatedSize(of url: URL) -> Int64 {
+    public nonisolated static func allocatedSize(of url: URL) -> Int64 {
         let keys: Set<URLResourceKey> = [.isDirectoryKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
         func size(_ values: URLResourceValues?) -> Int64 {
             Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? values?.fileSize ?? 0)
@@ -130,13 +137,13 @@ extension DownloadStore {
     }
 
     /// Space one book's files take on disk.
-    func bytesOnDisk(for record: DownloadRecord) -> Int64 {
+    public func bytesOnDisk(for record: DownloadRecord) -> Int64 {
         record.resolvedParts.reduce(0) { $0 &+ Self.allocatedSize(of: localURL(for: $1)) }
     }
 
-    var totalBytesOnDisk: Int64 { Self.allocatedSize(of: directory) }
+    public var totalBytesOnDisk: Int64 { Self.allocatedSize(of: directory) }
 
-    func storageSummary() -> DownloadStorageSummary {
+    public func storageSummary() -> DownloadStorageSummary {
         let books = records.values.map { record in
             DownloadStorageItem(
                 id: record.id,
@@ -156,7 +163,7 @@ extension DownloadStore {
     /// outside the downloads folder (progress, library cache) are not
     /// touched. Callers with running transfers go through
     /// `DownloadManager.removeAll()`, which cancels them first.
-    func removeAll() {
+    public func removeAll() {
         let fm = FileManager.default
         for name in (try? fm.contentsOfDirectory(atPath: directory.path)) ?? [] where name != Self.metadataFileName {
             try? fm.removeItem(at: directory.appendingPathComponent(name))
@@ -173,7 +180,7 @@ extension DownloadStore {
     /// completed records with a file missing, together with the files they
     /// still have. Run it before any download starts.
     @discardableResult
-    func sweepOrphans() -> OrphanSweepResult {
+    public func sweepOrphans() -> OrphanSweepResult {
         let fm = FileManager.default
         var result = OrphanSweepResult()
 

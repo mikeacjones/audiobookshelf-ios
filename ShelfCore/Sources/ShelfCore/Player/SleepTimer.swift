@@ -1,13 +1,10 @@
 import Foundation
 import Observation
-import CoreMotion
-import ShelfCore
-import UIKit
 
 /// What the sleep timer needs from the player. `PlayerEngine` conforms;
 /// tests use a fake.
 @MainActor
-protocol SleepTimerHost: AnyObject {
+public protocol SleepTimerHost: AnyObject {
     var currentTime: Double { get }
     var duration: Double { get }
     var isPlaying: Bool { get }
@@ -21,47 +18,10 @@ protocol SleepTimerHost: AnyObject {
 
 /// Detects a deliberate shake. Behind a protocol so tests can fake it.
 @MainActor
-protocol ShakeDetecting: AnyObject {
+public protocol ShakeDetecting: AnyObject {
     var onShake: (() -> Void)? { get set }
     func start()
     func stop()
-}
-
-/// Shake detection from the accelerometer, which keeps delivering while
-/// the screen is locked as long as audio keeps the app running.
-@MainActor
-final class MotionShakeDetector: ShakeDetecting {
-    var onShake: (() -> Void)?
-    private let manager = CMMotionManager()
-    private var lastShake = Date.distantPast
-    private var strongSamples: [Date] = []
-
-    func start() {
-        guard manager.isAccelerometerAvailable, !manager.isAccelerometerActive else { return }
-        manager.accelerometerUpdateInterval = 1.0 / 30
-        manager.startAccelerometerUpdates(to: .main) { [weak self] data, _ in
-            guard let self, let a = data?.acceleration else { return }
-            MainActor.assumeIsolated { self.sample(a) }
-        }
-    }
-
-    func stop() {
-        manager.stopAccelerometerUpdates()
-        strongSamples.removeAll()
-    }
-
-    private func sample(_ a: CMAcceleration) {
-        let magnitude = sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
-        let now = Date()
-        // Three readings over 2.3 g within 0.8 s is a shake, not a step.
-        guard magnitude > 2.3 else { return }
-        strongSamples = strongSamples.filter { now.timeIntervalSince($0) < 0.8 } + [now]
-        if strongSamples.count >= 3, now.timeIntervalSince(lastShake) > 1.5 {
-            lastShake = now
-            strongSamples.removeAll()
-            onShake?()
-        }
-    }
 }
 
 /// The sleep timer: a clock-based deadline (right after the app was
@@ -69,48 +29,48 @@ final class MotionShakeDetector: ShakeDetecting {
 /// seconds; shake to extend; and an optional nightly automatic start.
 @Observable
 @MainActor
-final class SleepTimer {
-    enum Mode: Equatable {
+public final class SleepTimer {
+    public enum Mode: Equatable {
         case off
         case duration(deadline: Date, minutes: Int)
         case endOfChapter
         case endOfBook
     }
 
-    static let fadeDuration: Double = 30
-    static let shakeWindowBeforeEnd: TimeInterval = 60
-    static let shakeWindowAfterStop: TimeInterval = 120
+    public static let fadeDuration: Double = 30
+    public static let shakeWindowBeforeEnd: TimeInterval = 60
+    public static let shakeWindowAfterStop: TimeInterval = 120
 
-    private(set) var mode: Mode = .off
+    public private(set) var mode: Mode = .off
     /// When the timer last stopped playback; opens the after-stop shake
     /// window and tells Up Next not to continue.
-    private(set) var stoppedAt: Date?
+    public private(set) var stoppedAt: Date?
     /// Bumped on every tick while a timer runs, so the remaining-time
     /// label refreshes.
-    private(set) var tickCount = 0
+    public private(set) var tickCount = 0
 
-    @ObservationIgnored weak var host: SleepTimerHost?
+    @ObservationIgnored public weak var host: SleepTimerHost?
     @ObservationIgnored private let shake: ShakeDetecting
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var fadeStartPosition: Double?
     @ObservationIgnored private var lastMinutes = 30
     @ObservationIgnored private var ticker: Task<Void, Never>?
-    @ObservationIgnored var fadeEnabled = true
-    @ObservationIgnored var shakeEnabled = true
-    @ObservationIgnored var onExtended: (() -> Void)?
+    @ObservationIgnored public var fadeEnabled = true
+    @ObservationIgnored public var shakeEnabled = true
+    @ObservationIgnored public var onExtended: (() -> Void)?
 
-    init(shake: ShakeDetecting, now: @escaping () -> Date = Date.init) {
+    public init(shake: ShakeDetecting, now: @escaping () -> Date = Date.init) {
         self.shake = shake
         self.now = now
         shake.onShake = { [weak self] in self?.handleShake() }
     }
 
-    var isActive: Bool { mode != .off }
+    public var isActive: Bool { mode != .off }
 
     /// Seconds of audio left before the timer stops playback, in wall
     /// time (book time divided by the playback rate for chapter and book
     /// modes).
-    var remaining: TimeInterval? {
+    public var remaining: TimeInterval? {
         guard let host else { return nil }
         let rate = Double(max(host.playbackRate, 0.1))
         switch mode {
@@ -123,23 +83,23 @@ final class SleepTimer {
 
     /// Whether a timer stopped playback recently enough that Up Next must
     /// not start the next book.
-    func endedPlaybackRecently(within seconds: TimeInterval = 5) -> Bool {
+    public func endedPlaybackRecently(within seconds: TimeInterval = 5) -> Bool {
         guard let stoppedAt else { return false }
         return now().timeIntervalSince(stoppedAt) < seconds
     }
 
     // MARK: Control
 
-    func start(minutes: Int) {
+    public func start(minutes: Int) {
         guard minutes > 0 else { return cancel() }
         lastMinutes = minutes
         begin(.duration(deadline: now().addingTimeInterval(Double(minutes) * 60), minutes: minutes))
     }
 
-    func startEndOfChapter() { begin(.endOfChapter) }
-    func startEndOfBook() { begin(.endOfBook) }
+    public func startEndOfChapter() { begin(.endOfChapter) }
+    public func startEndOfBook() { begin(.endOfBook) }
 
-    func cancel() {
+    public func cancel() {
         restoreVolume()
         mode = .off
         fadeStartPosition = nil
@@ -159,14 +119,14 @@ final class SleepTimer {
 
     /// Arms the default timer when playback starts inside the nightly
     /// window, unless a timer is already set.
-    func armIfInWindow(enabled: Bool, startMinute: Int, endMinute: Int, defaultMinutes: Int, calendar: Calendar = .current) {
+    public func armIfInWindow(enabled: Bool, startMinute: Int, endMinute: Int, defaultMinutes: Int, calendar: Calendar = .current) {
         guard enabled, mode == .off, Self.isInWindow(now(), start: startMinute, end: endMinute, calendar: calendar) else { return }
         start(minutes: defaultMinutes)
     }
 
     /// True when `date` falls between two times of day; the window may
     /// cross midnight (22:00 to 06:00).
-    static func isInWindow(_ date: Date, start: Int, end: Int, calendar: Calendar = .current) -> Bool {
+    public static func isInWindow(_ date: Date, start: Int, end: Int, calendar: Calendar = .current) -> Bool {
         let parts = calendar.dateComponents([.hour, .minute], from: date)
         let minute = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
         if start == end { return false }
@@ -189,7 +149,7 @@ final class SleepTimer {
     /// Checks the deadline. Called by the ticker, by the player's time
     /// observer, and when the app becomes active, so it is right after a
     /// suspension.
-    func tick() {
+    public func tick() {
         guard let host, let remaining else { return }
         tickCount &+= 1
         guard host.isPlaying else { return }
@@ -202,7 +162,7 @@ final class SleepTimer {
 
     /// The player reached a file boundary: stop there if it is where the
     /// timer ends (end of chapter that is also the end of a file).
-    func shouldStop(atBookTime time: Double) -> Bool {
+    public func shouldStop(atBookTime time: Double) -> Bool {
         guard let host else { return false }
         switch mode {
         case .endOfChapter:
@@ -215,7 +175,7 @@ final class SleepTimer {
         }
     }
 
-    func fire() {
+    public func fire() {
         guard let host else { return }
         let rewindTo = fadeStartPosition
         host.sleepTimerPause()
@@ -251,12 +211,11 @@ final class SleepTimer {
 
     /// Adds the default duration again, within the last minute or the two
     /// minutes after the timer stopped playback.
-    func handleShake() {
+    public func handleShake() {
         guard shakeEnabled, inBeforeEndWindow || inAfterStopWindow else { return }
         let resume = mode == .off
         start(minutes: lastMinutes)
         if resume { host?.sleepTimerResume() }
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
         onExtended?()
     }
 
@@ -268,7 +227,7 @@ final class SleepTimer {
         }
     }
 
-    func setDefaultMinutes(_ minutes: Int) {
+    public func setDefaultMinutes(_ minutes: Int) {
         if minutes > 0 { lastMinutes = minutes }
     }
 }

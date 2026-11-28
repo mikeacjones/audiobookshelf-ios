@@ -1,6 +1,4 @@
 import Foundation
-import ShelfCore
-import UIKit
 
 /// Downloads audiobook files for offline play.
 ///
@@ -21,28 +19,28 @@ import UIKit
 /// manager reattaches running transfers to their parts, then starts the
 /// parts that were still queued.
 @MainActor
-final class DownloadManager {
-    nonisolated static let sessionIdentifier = "tv.cruzjones.spokenshelf.downloads"
+public final class DownloadManager {
+    public nonisolated static let sessionIdentifier = "tv.cruzjones.spokenshelf.downloads"
 
-    let store: DownloadStore
+    public let store: DownloadStore
     private let transport: DownloadTransport
 
     /// Transfers allowed at once across every book.
-    var maxConcurrentTransfers = 3
+    public var maxConcurrentTransfers = 3
     /// Retries per file for transient failures before the book fails.
-    var maxRetries = 5
+    public var maxRetries = 5
     /// Seconds to wait before retry number `attempt` (1-based).
-    var retryDelay: @MainActor (Int) -> TimeInterval
+    public var retryDelay: @MainActor (Int) -> TimeInterval
     /// Returns a fresh token after the server rejected `rejected` with a
     /// 401, or nil when there is none. The app wires this to
     /// `AuthStore.recoverToken(rejected:)`. Without it a 401 fails the book.
-    var refreshToken: (@MainActor (_ rejected: String?) async -> String?)?
+    public var refreshToken: (@MainActor (_ rejected: String?) async -> String?)?
     /// When it returns a file URL for a part's remote URL, that file is
     /// copied into place instead of fetched (demo mode; background
     /// sessions ignore custom `URLProtocol`s).
-    var localSourceProvider: (@Sendable (URL) -> URL?)?
+    public var localSourceProvider: (@Sendable (URL) -> URL?)?
     /// The server's custom request headers (proxies that need one).
-    var extraHeaders: @MainActor () -> [String: String] = { [:] }
+    public var extraHeaders: @MainActor () -> [String: String] = { [:] }
 
     private struct PartKey: Hashable {
         let recordID: String
@@ -66,8 +64,12 @@ final class DownloadManager {
     /// slot count is right before anything new starts.
     private var hasAdoptedExistingTasks = false
     private let relaunchGrace: TimeInterval
+    /// Called with a book's cover address when its download starts, so the
+    /// app can put the cover in its image cache while the server is still
+    /// reachable. Images are the platform's business, not this package's.
+    public var prefetchCover: (@MainActor (URL) -> Void)?
 
-    nonisolated static func defaultRetryDelay(attempt: Int) -> TimeInterval {
+    public nonisolated static func defaultRetryDelay(attempt: Int) -> TimeInterval {
         min(pow(2, Double(max(attempt, 1) - 1)), 60)
     }
 
@@ -77,7 +79,7 @@ final class DownloadManager {
     ///   - relaunchGrace: How long to wait after reattaching for events the
     ///     system delivers for transfers that ended while the app was gone,
     ///     before restarting parts that have no transfer.
-    init(
+    public init(
         store: DownloadStore,
         identifier: String = DownloadManager.sessionIdentifier,
         transport: DownloadTransport? = nil,
@@ -97,15 +99,15 @@ final class DownloadManager {
     }
 
     /// One audio file to fetch.
-    struct PartRequest {
-        let index: Int
-        let url: URL
-        let fileName: String
-        let startOffset: Double
-        let duration: Double
+    public struct PartRequest {
+        public let index: Int
+        public let url: URL
+        public let fileName: String
+        public let startOffset: Double
+        public let duration: Double
         /// The server's size for the file, used for progress up front and
         /// to reject a short file.
-        var expectedBytes: Int64? = nil
+        public var expectedBytes: Int64? = nil
     }
 
     /// Looks up the book's audio files and starts downloading them.
@@ -114,7 +116,7 @@ final class DownloadManager {
     /// opened just to learn their URLs. The token travels in the
     /// `Authorization` header, never in the URL, so it is not written to
     /// `downloads.json`.
-    func startDownload(item: LibraryItem, auth: AuthStore, allowsCellular: Bool) async throws {
+    public func startDownload(item: LibraryItem, auth: AuthStore, allowsCellular: Bool) async throws {
         let service = LibraryService(client: auth.client)
         let expanded = try await service.expandedItem(id: item.id)
         let tracks = (expanded.media.tracks ?? []).sorted { $0.index < $1.index }
@@ -146,7 +148,7 @@ final class DownloadManager {
 
     /// Replaces any download of the book with a new one and queues its
     /// files.
-    func start(
+    public func start(
         item: LibraryItem,
         parts: [PartRequest],
         token: String?,
@@ -194,16 +196,14 @@ final class DownloadManager {
         record.recomputeBytes()
         if let token, !token.isEmpty { tokens[item.id] = token } else { tokens.removeValue(forKey: item.id) }
         store.upsert(record)
-        if let coverURL {
-            Task { _ = await CoverImageCache.shared.load(coverURL) }
-        }
+        if let coverURL { prefetchCover?(coverURL) }
         pump()
     }
 
     /// Stops the book's transfers but keeps what was downloaded: finished
     /// files stay, and running ones leave resume data so `resume(id:)`
     /// continues where they stopped.
-    func pause(id: String) {
+    public func pause(id: String) {
         guard var record = store.record(for: id), record.isActive else { return }
         waitingToRetry = waitingToRetry.filter { $0.recordID != id }
         for (key, taskID) in running where key.recordID == id {
@@ -233,7 +233,7 @@ final class DownloadManager {
 
     /// Continues a paused or failed download. Parts with resume data pick
     /// up where they stopped; a failed book starts its files afresh.
-    func resume(id: String, allowsCellular: Bool? = nil) {
+    public func resume(id: String, allowsCellular: Bool? = nil) {
         guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
         if record.parts == nil { record.parts = record.resolvedParts }
         let wasFailed = record.status == .failed
@@ -253,7 +253,7 @@ final class DownloadManager {
 
     /// Stops the book and removes everything downloaded for it. The record
     /// stays, paused, so the book shows as not downloaded.
-    func cancel(id: String) {
+    public func cancel(id: String) {
         stopTransfers(recordID: id)
         store.removeResumeData(recordID: id)
         guard var record = store.record(for: id) else { return }
@@ -274,7 +274,7 @@ final class DownloadManager {
     }
 
     /// Stops the book and deletes its record, files and resume data.
-    func remove(id: String) {
+    public func remove(id: String) {
         stopTransfers(recordID: id)
         tokens.removeValue(forKey: id)
         store.remove(id: id)
@@ -283,7 +283,7 @@ final class DownloadManager {
 
     /// Stops every transfer and deletes every download. Progress and
     /// library data, which live outside the downloads folder, are kept.
-    func removeAll() {
+    public func removeAll() {
         for id in Set(running.keys.map(\.recordID)) { stopTransfers(recordID: id) }
         waitingToRetry.removeAll()
         awaitingResumeData.removeAll()
@@ -293,12 +293,12 @@ final class DownloadManager {
     }
 
     /// True when downloading `bytes` more would leave less than 1 GB free.
-    func isLowStorage(forBytes bytes: Int64) -> Bool {
+    public func isLowStorage(forBytes bytes: Int64) -> Bool {
         store.isLowStorage(forBytes: bytes)
     }
 
     /// Number of transfers in flight, for tests and diagnostics.
-    var activeTransferCount: Int { running.count }
+    public var activeTransferCount: Int { running.count }
 
     private func stopTransfers(recordID: String) {
         for (key, taskID) in running where key.recordID == recordID {
@@ -690,7 +690,7 @@ final class DownloadManager {
     /// The title, id and extension all come from the server, so each is
     /// reduced to characters that cannot leave the downloads folder, hide
     /// the file, or exceed the file system's 255-byte name limit.
-    nonisolated static func makeFileName(for item: LibraryItem, ext: String, part: Int? = nil) -> String {
+    public nonisolated static func makeFileName(for item: LibraryItem, ext: String, part: Int? = nil) -> String {
         let suffix = FileNameSanitizer.token(item.id, maxLength: 8, fallback: "book")
         let title = FileNameSanitizer.title(item.title, maxBytes: 150)
         let base = title.isEmpty ? "Audiobook" : title
@@ -703,16 +703,16 @@ final class DownloadManager {
 }
 
 /// Identifies which record and part a download task belongs to.
-struct TaskTag {
-    let recordID: String
-    let partIndex: Int
+public struct TaskTag {
+    public let recordID: String
+    public let partIndex: Int
 
-    init(recordID: String, partIndex: Int) {
+    public init(recordID: String, partIndex: Int) {
         self.recordID = recordID
         self.partIndex = partIndex
     }
 
-    init?(_ encoded: String?) {
+    public init?(_ encoded: String?) {
         guard let encoded, let separator = encoded.lastIndex(of: "|"),
               separator != encoded.startIndex,
               let index = Int(encoded[encoded.index(after: separator)...])
@@ -721,14 +721,14 @@ struct TaskTag {
         self.partIndex = index
     }
 
-    var encoded: String { "\(recordID)|\(partIndex)" }
+    public var encoded: String { "\(recordID)|\(partIndex)" }
 }
 
-enum DownloadError: LocalizedError {
+public enum DownloadError: LocalizedError {
     case noAudioFiles
     case invalidTrackURL
 
-    var errorDescription: String? {
+    public var errorDescription: String? {
         switch self {
         case .noAudioFiles: return "This book has no audio files to download"
         case .invalidTrackURL: return "Audio file URL is invalid"
@@ -740,27 +740,14 @@ enum DownloadError: LocalizedError {
 /// to deliver background download events. Calling it tells the system the
 /// events have been processed.
 @MainActor
-enum BackgroundDownloadEvents {
+public enum BackgroundDownloadEvents {
     private static var handlers: [String: () -> Void] = [:]
 
-    static func store(_ handler: @escaping () -> Void, for identifier: String) {
+    public static func store(_ handler: @escaping () -> Void, for identifier: String) {
         handlers[identifier] = handler
     }
 
-    static func finish(_ identifier: String) {
+    public static func finish(_ identifier: String) {
         handlers.removeValue(forKey: identifier)?()
-    }
-}
-
-
-/// Receives the background URLSession relaunch callback, which SwiftUI's
-/// `App` has no equivalent for.
-final class AppDelegate: NSObject, UIApplicationDelegate {
-    func application(
-        _ application: UIApplication,
-        handleEventsForBackgroundURLSession identifier: String,
-        completionHandler: @escaping () -> Void
-    ) {
-        BackgroundDownloadEvents.store(completionHandler, for: identifier)
     }
 }

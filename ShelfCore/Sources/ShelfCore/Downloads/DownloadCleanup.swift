@@ -1,17 +1,17 @@
 import Foundation
 
 /// When a finished book's download is removed automatically.
-enum RemoveFinished: String, CaseIterable, Codable, Sendable {
+public enum RemoveFinished: String, CaseIterable, Codable, Sendable {
     case never
     case immediately
     case afterOneDay
     case afterSevenDays
 
-    static let `default`: RemoveFinished = .afterOneDay
+    public static let `default`: RemoveFinished = .afterOneDay
 
     /// How long after the book was finished its files are kept, or nil to
     /// keep them until the user removes them.
-    var delay: TimeInterval? {
+    public var delay: TimeInterval? {
         switch self {
         case .never: return nil
         case .immediately: return 0
@@ -29,11 +29,11 @@ enum RemoveFinished: String, CaseIterable, Codable, Sendable {
 /// Books still downloading are skipped: their transfers belong to the
 /// `DownloadManager`, and a later sweep removes them once they finish.
 @MainActor
-struct DownloadCleanup {
-    let store: DownloadStore
-    var policy: RemoveFinished
+public struct DownloadCleanup {
+    public let store: DownloadStore
+    public var policy: RemoveFinished
 
-    init(store: DownloadStore, policy: RemoveFinished = .default) {
+    public init(store: DownloadStore, policy: RemoveFinished = .default) {
         self.store = store
         self.policy = policy
     }
@@ -41,7 +41,7 @@ struct DownloadCleanup {
     /// Removes each finished book whose delay has passed, record and files
     /// together. Returns the removed ids.
     @discardableResult
-    func sweep(finishedAt: [String: Date], loadedItemID: String?, now: Date = .now) -> [String] {
+    public func sweep(finishedAt: [String: Date], loadedItemID: String?, now: Date = .now) -> [String] {
         guard let delay = policy.delay else { return [] }
         let due = removable(finishedAt: finishedAt, loadedItemID: loadedItemID)
             .filter { now.timeIntervalSince($0.finished) >= delay }
@@ -54,7 +54,7 @@ struct DownloadCleanup {
     /// the policy's delay, longest-finished first, until `bytesNeeded` is
     /// freed (or every finished book when nil). Returns the removed ids.
     @discardableResult
-    func removeFinishedFirst(finishedAt: [String: Date], loadedItemID: String?, bytesNeeded: Int64? = nil) -> [String] {
+    public func removeFinishedFirst(finishedAt: [String: Date], loadedItemID: String?, bytesNeeded: Int64? = nil) -> [String] {
         var freed: Int64 = 0
         var removed: [String] = []
         for candidate in removable(finishedAt: finishedAt, loadedItemID: loadedItemID) {
@@ -69,7 +69,7 @@ struct DownloadCleanup {
     }
 
     /// Bytes `removeFinishedFirst` could free, for the prompt's wording.
-    func reclaimableBytes(finishedAt: [String: Date], loadedItemID: String?) -> Int64 {
+    public func reclaimableBytes(finishedAt: [String: Date], loadedItemID: String?) -> Int64 {
         removable(finishedAt: finishedAt, loadedItemID: loadedItemID).reduce(0) { total, candidate in
             guard let record = store.record(for: candidate.id) else { return total }
             return total &+ store.bytesOnDisk(for: record)

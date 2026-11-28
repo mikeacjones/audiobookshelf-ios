@@ -1,40 +1,7 @@
 import Foundation
 import MediaPlayer
+import ShelfCore
 import UIKit
-
-/// What the lock screen, Control Center, CarPlay and remotes may do. Built
-/// from the settings and the player lock.
-struct RemoteControlPolicy: Equatable, Sendable {
-    var scrubbing = false
-    var buttons: SettingsStore.LockScreenButtons = .skip
-    var headphonePresses: SettingsStore.HeadphonePresses = .skip
-    /// The master switch, or the player lock: play/pause only.
-    var playPauseOnly = false
-    var skipBack: Double = 15
-    var skipForward: Double = 30
-
-    var allowsSkip: Bool { !playPauseOnly && buttons == .skip }
-    /// Next/previous track commands. They carry headphone double and
-    /// triple presses, and show on the lock screen when skip is off.
-    var allowsTrackCommands: Bool { !playPauseOnly && buttons != .none }
-    var allowsScrubbing: Bool { !playPauseOnly && scrubbing }
-    /// What next/previous do: chapters on the lock screen in Chapters
-    /// mode; otherwise what the headphone setting says.
-    var trackCommandsMoveByChapter: Bool { buttons == .chapters || headphonePresses == .chapters }
-}
-
-/// Publishes the loaded book to the system's Now Playing surface and
-/// routes remote commands back. Exactly one implementation is active in a
-/// process: Apple documents that the iOS 27 NowPlaying framework must not
-/// be mixed with MPNowPlayingInfoCenter and MPRemoteCommandCenter.
-@MainActor
-protocol NowPlayingPublishing: AnyObject {
-    func bind(to player: PlayerEngine)
-    func apply(_ policy: RemoteControlPolicy)
-    func refreshMetadata()
-    func refreshElapsed()
-    func clear()
-}
 
 enum NowPlayingPublisherFactory {
     /// The NowPlaying framework on iOS 27 and later, MediaPlayer before.
@@ -46,41 +13,6 @@ enum NowPlayingPublisherFactory {
             return NowPlayingFrameworkPublisher()
         }
         return MediaPlayerPublisher()
-    }
-}
-
-/// Remote commands shared by both publishers, so they behave the same.
-@MainActor
-enum RemoteCommandActions {
-    static func play(_ player: PlayerEngine?) { player?.play() }
-    static func pause(_ player: PlayerEngine?) { player?.pause() }
-    static func toggle(_ player: PlayerEngine?) { player?.togglePlay() }
-
-    static func skipForward(_ player: PlayerEngine?, policy: RemoteControlPolicy) {
-        guard policy.allowsSkip else { return }
-        player?.skipForward(cause: .lockScreen)
-    }
-
-    static func skipBackward(_ player: PlayerEngine?, policy: RemoteControlPolicy) {
-        guard policy.allowsSkip else { return }
-        player?.skipBackward(cause: .lockScreen)
-    }
-
-    static func next(_ player: PlayerEngine?, policy: RemoteControlPolicy) {
-        guard policy.allowsTrackCommands else { return }
-        if policy.trackCommandsMoveByChapter { player?.nextChapter(cause: .headphones) }
-        else { player?.skipForward(cause: .headphones) }
-    }
-
-    static func previous(_ player: PlayerEngine?, policy: RemoteControlPolicy) {
-        guard policy.allowsTrackCommands else { return }
-        if policy.trackCommandsMoveByChapter { player?.previousChapter(cause: .headphones) }
-        else { player?.skipBackward(cause: .headphones) }
-    }
-
-    static func seek(_ player: PlayerEngine?, to position: Double, policy: RemoteControlPolicy) {
-        guard policy.allowsScrubbing else { return }
-        player?.seek(to: position, cause: .lockScreen)
     }
 }
 
