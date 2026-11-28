@@ -24,10 +24,10 @@ permissions:
 
 jobs:
   ui:
-    runs-on: xcode-27
+    # The project's own Mac; see the note in ci.yml.
+    runs-on: [self-hosted, xcode-27-local]
     timeout-minutes: 60
     env:
-      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
       SUITE: ${{ inputs.suite }}
     steps:
