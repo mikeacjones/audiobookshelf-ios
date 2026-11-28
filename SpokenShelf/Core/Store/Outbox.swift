@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// Carries one change to the server. The seam between the outbox's rules
 /// and the network: `LibraryServiceTransport` in the app, an in-memory

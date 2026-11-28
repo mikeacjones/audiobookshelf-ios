@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// The demo library as authored in `demo-catalog.json`, plus the values the
 /// server derives from it (ids, file names, durations, chapters). Immutable;

@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import ShelfCore
 import SwiftUI
 import UIKit
 import Network

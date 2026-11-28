@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 final class ModelDecodingTests: XCTestCase {
     private func decode<T: Decodable>(_ type: T.Type, from json: String, file: StaticString = #filePath, line: UInt = #line) throws -> T {

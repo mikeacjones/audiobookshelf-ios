@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// The range the scrubber covers and where the position sits in it. Pure,

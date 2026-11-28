@@ -6,6 +6,7 @@
 # Xcode
 # Keep the shared project checked in; Xcode Cloud builds from it.
 build/
+.build/
 DerivedData/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/

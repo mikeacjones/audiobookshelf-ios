@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// Asks an address whether an Audiobookshelf server answers there, before
 /// any credentials are sent. It reads `/status`, which the server serves

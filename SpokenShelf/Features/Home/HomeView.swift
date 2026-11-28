@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// What to listen to now. Sections in a fixed order, each hidden when

@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// Where a listener is in one series, and what comes next. Every rule
 /// about series order lives here: the series page, Home's Continue Series,

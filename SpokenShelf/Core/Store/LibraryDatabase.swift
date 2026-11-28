@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// The on-device store: the library cache, progress mirror, listening
 /// journal, position history, bookmarks, queue and offline operations.

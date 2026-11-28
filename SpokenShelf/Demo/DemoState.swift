@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// What a demo user can change: progress, bookmarks, open sessions, tokens.
 /// Lives in memory for the life of the process; `DemoServer.reset()` puts

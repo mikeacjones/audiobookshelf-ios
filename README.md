@@ -115,9 +115,10 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 
 ## Project layout
 
+- `ShelfCore/` — a local Swift package with the code the iPhone app shares with the Apple Watch app (iOS and watchOS; no UIKit)
+  - `Sources/ShelfCore/API/` — networking layer, server address and Codable models
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
-  - `API/` — networking layer and Codable models
   - `Core/` — auth, settings, player engine, downloads, diagnostics
     - `Core/Store/` — the on-device SQLite store: library cache and sync, search index, queue, bookmarks, offline operations
     - `Core/Player/` — `PlayerEngine`, listening journal, position history, sleep timer, Now Playing publishers, voice boost

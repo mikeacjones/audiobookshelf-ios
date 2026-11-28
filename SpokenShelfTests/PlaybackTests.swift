@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 final class PlaybackSessionDecodingTests: XCTestCase {
     func test_decodes_real_session_payload() throws {

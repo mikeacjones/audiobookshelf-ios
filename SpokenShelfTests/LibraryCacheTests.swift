@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// A fake server for sync: a book library whose items, progress and
 /// filter data the test edits between syncs.
@@ -260,12 +261,12 @@ final class SeriesNameParserTests: XCTestCase {
 }
 
 final class SearchIndexTests: XCTestCase {
-    private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil) -> SpokenShelf.LibraryItem {
+    private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil) -> ShelfCore.LibraryItem {
         let json: [String: Any] = [
             "id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
             "media": ["id": "m\(id)", "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? ""]],
         ]
-        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     func test_diacriticsApostrophesAndArticles() {
@@ -307,10 +308,10 @@ final class SearchIndexTests: XCTestCase {
 
 @MainActor
 final class LibraryQueryTests: XCTestCase {
-    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100) -> SpokenShelf.LibraryItem {
+    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100) -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": added,
                                    "media": ["id": "m\(id)", "duration": duration, "metadata": ["title": title, "authorName": "A"]]]
-        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     private func progress(_ id: String, time: Double, finished: Bool = false, updated: Int64 = 1) -> MediaProgress {
@@ -366,10 +367,10 @@ final class LibraryQueryTests: XCTestCase {
 /// Series order, through `SeriesReading`: the one place that decides what
 /// is next, what is left and how far through a series the listener is.
 final class SeriesReadingTests: XCTestCase {
-    private func book(_ id: String, duration: Double = 3600, author: String = "A") -> SpokenShelf.LibraryItem {
+    private func book(_ id: String, duration: Double = 3600, author: String = "A") -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
                                    "media": ["id": "m\(id)", "duration": duration, "metadata": ["title": "Book \(id)", "authorName": author]]]
-        return try! JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
     private func progress(_ id: String, time: Double, duration: Double = 3600, finished: Bool = false, finishedAt: Int64? = nil) -> MediaProgress {

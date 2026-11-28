@@ -1,4 +1,5 @@
 import CarPlay
+import ShelfCore
 import UIKit
 
 /// CarPlay: a tab bar of Continue, Downloaded and Library (series and

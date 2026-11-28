@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import os
+import ShelfCore
 
 /// What every screen reads: the library as last synced, held in memory on
 /// the main actor and loaded from `LibraryDatabase` in one read at launch,

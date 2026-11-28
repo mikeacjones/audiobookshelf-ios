@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// Drives `DownloadManager` through a fake transport, standing in for the
 /// background `URLSession` that `URLProtocol` stubs can't reach.
@@ -135,12 +136,12 @@ final class DownloadManagerTests: XCTestCase {
         }
     }
 
-    private func item(_ id: String, title: String = "Book") throws -> SpokenShelf.LibraryItem {
+    private func item(_ id: String, title: String = "Book") throws -> ShelfCore.LibraryItem {
         let object: [String: Any] = [
             "id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
             "media": ["id": "m-\(id)", "metadata": ["title": title], "duration": 100],
         ]
-        return try JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+        return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
     private func parts(_ id: String, count: Int, size: Int64? = 100) -> [DownloadManager.PartRequest] {

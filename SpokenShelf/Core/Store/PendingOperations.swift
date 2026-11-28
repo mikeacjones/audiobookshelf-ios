@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// A server change made while offline (or that failed to send), replayed
 /// in order on the next sync.

@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 @MainActor
 final class DownloadStorageTests: XCTestCase {
@@ -204,7 +205,7 @@ final class DownloadStorageTests: XCTestCase {
         let manager = DownloadManager(store: store, transport: transport, retryDelay: { _ in 0 }, relaunchGrace: 0)
         for _ in 0..<20 { await Task.yield() }
         let item = try JSONDecoder().decode(
-            SpokenShelf.LibraryItem.self,
+            ShelfCore.LibraryItem.self,
             from: JSONSerialization.data(withJSONObject: ["id": "x", "libraryId": "l", "mediaType": "book", "addedAt": 0, "media": ["id": "m", "metadata": ["title": "T"]]] as [String: Any])
         )
         manager.start(item: item, parts: [.init(index: 1, url: URL(string: "https://e.com/1")!, fileName: "x.mp3", startOffset: 0, duration: 1)], token: nil, allowsCellular: true)

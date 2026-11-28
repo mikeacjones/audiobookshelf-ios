@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 @MainActor
 final class ServerAddressTests: XCTestCase {

@@ -5,27 +5,27 @@ import Foundation
 ///  - `book`  → `[LibraryItem]` in `bookEntities`
 ///  - `series` → `[AbsSeries]` in `seriesEntities`
 ///  - anything else (e.g. `authors`) → not decoded, rendered as empty
-struct PersonalizedShelf: Decodable, Identifiable {
-    let id: String
-    let label: String
-    let labelStringKey: String?
-    let type: String
-    let category: String?
-    let total: Int?
-    let bookEntities: [LibraryItem]?
-    let seriesEntities: [AbsSeries]?
+public struct PersonalizedShelf: Decodable, Identifiable, Sendable {
+    public let id: String
+    public let label: String
+    public let labelStringKey: String?
+    public let type: String
+    public let category: String?
+    public let total: Int?
+    public let bookEntities: [LibraryItem]?
+    public let seriesEntities: [AbsSeries]?
 
-    var isBookShelf: Bool { type == "book" }
-    var isSeriesShelf: Bool { type == "series" }
+    public var isBookShelf: Bool { type == "book" }
+    public var isSeriesShelf: Bool { type == "series" }
 
     /// Legacy accessor used by existing views that only care about book shelves.
-    var entities: [LibraryItem]? { bookEntities }
+    public var entities: [LibraryItem]? { bookEntities }
 
     private enum CodingKeys: String, CodingKey {
         case id, label, labelStringKey, type, category, total, entities
     }
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try c.decode(String.self, forKey: .id)
         self.label = try c.decode(String.self, forKey: .label)

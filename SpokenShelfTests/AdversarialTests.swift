@@ -1,5 +1,6 @@
 import XCTest
 @testable import SpokenShelf
+@testable import ShelfCore
 
 /// Hostile and broken inputs: a server that misbehaves, local files that
 /// were tampered with, and callers racing each other. Everything here runs
@@ -219,12 +220,12 @@ final class AdversarialDownloadTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    private func item(id: String, title: String) throws -> SpokenShelf.LibraryItem {
+    private func item(id: String, title: String) throws -> ShelfCore.LibraryItem {
         let object: [String: Any] = [
             "id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
             "media": ["id": "m", "metadata": ["title": title]],
         ]
-        return try JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+        return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
     func test_fileNamesFromHostileTitlesAndIDsStayInsideTheDownloadsFolder() throws {
@@ -394,7 +395,7 @@ final class AdversarialPlayerTests: XCTestCase {
         let service = LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
         let engine = PlayerEngine(service: { service }, tokenProvider: { "t" }, deviceID: "d")
         engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent(UUID().uuidString))
-        let item = try JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: Self.book)
+        let item = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: Self.book)
         await engine.load(item: item)
         return engine
     }
@@ -470,7 +471,7 @@ final class AdversarialPlayerTests: XCTestCase {
 
     func test_loadingOtherBooksAndTearingDownMidLoadLeavesAConsistentPlayer() async throws {
         let engine = try await engine(sessionJSON: session(tracks: #"{"index": 1, "duration": 100, "contentUrl": "/a", "startOffset": 0}"#))
-        let item = try JSONDecoder().decode(SpokenShelf.LibraryItem.self, from: Self.book)
+        let item = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: Self.book)
         // Re-entrant loads, transport calls and a teardown, all interleaved.
         async let a: Void = engine.load(item: item)
         engine.teardown()

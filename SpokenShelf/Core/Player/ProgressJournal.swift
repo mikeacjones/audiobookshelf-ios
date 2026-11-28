@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 /// One saved position, with the listening time since the previous one.
 struct JournalEntry: Hashable, Sendable {
@@ -16,53 +17,6 @@ struct JournalEntry: Hashable, Sendable {
     let sessionOpen: Bool
     let isFinished: Bool
     let synced: Bool
-}
-
-/// A stretch of listening recorded without a live server session, in the
-/// shape `POST /api/session/local-all` accepts.
-struct LocalSessionPayload: Codable, Equatable, Sendable {
-    let id: String
-    let libraryId: String?
-    let libraryItemId: String
-    let episodeId: String?
-    let mediaType: String
-    let displayTitle: String
-    let displayAuthor: String
-    let duration: Double
-    let playMethod: Int
-    let mediaPlayer: String
-    let deviceInfo: DeviceInfoPayload
-    let timeListening: Double
-    let startTime: Double
-    let currentTime: Double
-    let startedAt: Int64
-    let updatedAt: Int64
-    let date: String
-    let dayOfWeek: String
-
-    struct DeviceInfoPayload: Codable, Equatable, Sendable {
-        let deviceId: String
-        let clientName: String
-        let clientVersion: String
-        let manufacturer: String
-        let model: String
-    }
-
-    /// The server's "local" play method.
-    static let localPlayMethod = 3
-}
-
-struct LocalSessionsRequest: Encodable {
-    let sessions: [LocalSessionPayload]
-}
-
-struct LocalSessionsResponse: Decodable {
-    struct Result: Decodable {
-        let id: String
-        let success: Bool
-        let error: String?
-    }
-    let results: [Result]
 }
 
 /// Append-only record of every position save. This is what makes progress

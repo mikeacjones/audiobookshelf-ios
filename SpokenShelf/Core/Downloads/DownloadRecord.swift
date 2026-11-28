@@ -1,4 +1,5 @@
 import Foundation
+import ShelfCore
 
 struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
     enum Status: String, Codable, Sendable {
