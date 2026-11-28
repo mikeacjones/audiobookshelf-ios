@@ -41,9 +41,9 @@ CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple g
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 
-# The watch app, for the watch simulator
+# The watch app's UI tests, on the watch simulator, against a scripted phone (no iPhone needed)
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
-  -destination 'generic/platform=watchOS Simulator' build
+  -destination 'platform=watchOS Simulator,name=Apple Watch Series 12 (46mm)' test
 
 # UI smoke tests: the app launches into the demo library and each main screen opens
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
@@ -64,6 +64,20 @@ xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
 ```
 
 Pull requests run the unit tests and the UI smoke tests (`.github/workflows/ci.yml`). The detailed UI flows play audio and use long presses and drags, which a shared CI machine does not do reliably, so they are run locally or by hand from the "Full UI tests" workflow (`.github/workflows/ui-full.yml`) before a release. Unit tests do not assert how fast something runs; speed is measured by `PerformanceTests` on a known device.
+
+### Watch app
+
+Launch the watch app with `-demo` to run it with no iPhone: a scripted phone in memory (`SpokenShelfWatch/Demo/DemoPhone.swift`) publishes a small shelf and answers the controls, through the same link code the real phone uses. The watch UI tests run this way.
+
+To try the real link, use a paired pair of simulators (`xcrun simctl list pairs`): run the iPhone app on the phone (with `-demo` for a library) and the watch app on its watch. One UI test drives that end to end and is skipped unless asked for; the iPhone app must already be running on the paired phone:
+
+```sh
+TEST_RUNNER_WATCH_LIVE_PHONE=1 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 4 (49mm)' \
+  -only-testing:SpokenShelfWatchUITests/WatchLivePhoneUITests test
+```
+
+The simulators carry the shelf, the player state and commands. They do not deliver file transfers, so covers (sent with `WCSession.transferFile`) only show on real devices; `log stream --predicate 'category == "watchlink"'` shows each cover being sent and received.
 
 ### CI runner
 
@@ -138,7 +152,8 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `Watch/` — `WatchBridge`: publishes the shelf and player state to the watch app and performs its commands
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls
-- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now a plain readout of what the phone sends
+- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now it is the iPhone's remote: Now Playing, Shelf and Book screens fed by the phone–watch link
+- `SpokenShelfWatchUITests/` — the watch app's UI tests
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)

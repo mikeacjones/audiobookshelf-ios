@@ -1,0 +1,70 @@
+import Foundation
+
+/// The phone's loaded book as the watch's Now Playing screen shows it:
+/// the player state joined with the book's chapters from the shelf, and
+/// the readings a screen needs at a given moment. Nil when the phone has
+/// no book loaded.
+public struct RemoteNowPlaying: Equatable, Sendable {
+    public let state: PhonePlayerState
+    public let bookID: String
+    /// Empty when the phone did not send chapters for this book.
+    public let chapters: [BookChapter]
+
+    public init?(player: PhonePlayerState?, shelf: WatchShelf) {
+        guard let player, let bookID = player.bookID else { return nil }
+        self.state = player
+        self.bookID = bookID
+        self.chapters = shelf.books.first { $0.id == bookID }?.chapters ?? []
+    }
+
+    public func position(at now: Date) -> Double { state.position(at: now) }
+
+    public func chapter(at now: Date) -> BookChapter? {
+        chapters.chapter(at: position(at: now))
+    }
+
+    /// The stretch the progress bar covers: the current chapter, or the
+    /// whole book when there are no chapters.
+    public func span(at now: Date) -> (start: Double, end: Double) {
+        if let chapter = chapter(at: now), chapter.end > chapter.start { return (chapter.start, chapter.end) }
+        return (0, state.duration)
+    }
+
+    /// 0 to 1 through `span`.
+    public func progress(at now: Date) -> Double {
+        let span = span(at: now)
+        guard span.end > span.start else { return 0 }
+        return min(max((position(at: now) - span.start) / (span.end - span.start), 0), 1)
+    }
+
+    /// Seconds into `span`.
+    public func elapsed(at now: Date) -> Double {
+        max(position(at: now) - span(at: now).start, 0)
+    }
+
+    /// Seconds of audio left in `span`.
+    public func remaining(at now: Date) -> Double {
+        max(span(at: now).end - position(at: now), 0)
+    }
+
+    /// "Sleep in 12 min", "Sleep at end of chapter", or nil when off.
+    public func sleepTimerLabel(at now: Date) -> String? {
+        switch state.sleepTimer {
+        case .off: return nil
+        case .until(let deadline):
+            let left = deadline.timeIntervalSince(now)
+            guard left > 0 else { return nil }
+            return left < 60 ? "Sleep in under a minute" : "Sleep in \(Int((left / 60).rounded(.up))) min"
+        case .endOfChapter: return "Sleep at end of chapter"
+        case .endOfBook: return "Sleep at end of book"
+        }
+    }
+
+    public var isSleepTimerOn: Bool { state.sleepTimer != .off }
+
+    /// The jump that can still be taken back at `now`.
+    public func undo(at now: Date) -> PhonePlayerState.Undo? {
+        guard let undo = state.undo, undo.expires > now else { return nil }
+        return undo
+    }
+}

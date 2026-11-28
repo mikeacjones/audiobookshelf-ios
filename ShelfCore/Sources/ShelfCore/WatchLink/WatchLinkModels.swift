@@ -197,3 +197,15 @@ enum WatchLinkContextKey {
     static let shelf = "shelf"
     static let player = "player"
 }
+
+/// Names files are sent under.
+enum WatchLinkFileName {
+    private static let coverPrefix = "cover:"
+
+    static func cover(_ bookID: String) -> String { coverPrefix + bookID }
+
+    /// The book a cover file belongs to, or nil for any other file.
+    static func coverBookID(_ name: String) -> String? {
+        name.hasPrefix(coverPrefix) ? String(name.dropFirst(coverPrefix.count)) : nil
+    }
+}

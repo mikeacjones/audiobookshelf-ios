@@ -10,6 +10,8 @@ import Foundation
 ///   much later.
 /// - a *message* is delivered at once, and only while the other side is
 ///   reachable. Sending one otherwise throws.
+/// - a *file* is queued and delivered when the system gets to it, in
+///   order, whether or not the other side is running.
 @MainActor
 public protocol WatchLinkTransport: AnyObject {
     var isReachable: Bool { get }
@@ -19,11 +21,17 @@ public protocol WatchLinkTransport: AnyObject {
     var onContext: (([String: Data]) -> Void)? { get set }
     var onMessage: ((Data) -> Void)? { get set }
     var onReachabilityChange: (() -> Void)? { get set }
+    /// Called with a received file and the name it was sent under. The
+    /// file is the receiver's to move or delete.
+    var onFile: ((URL, String) -> Void)? { get set }
 
     func activate()
     func updateContext(_ context: [String: Data]) throws
     /// Returns once the other side has the message.
     func send(_ message: Data) async throws
+    /// Queues the file at `url` for the other side under `name`. The
+    /// transport takes the file over and deletes it once it has gone.
+    func sendFile(at url: URL, name: String)
 }
 
 public enum WatchLinkError: LocalizedError, Equatable {
@@ -46,18 +54,23 @@ public final class InMemoryWatchLinkTransport: WatchLinkTransport {
     public var onContext: (([String: Data]) -> Void)?
     public var onMessage: ((Data) -> Void)?
     public var onReachabilityChange: (() -> Void)?
+    public var onFile: ((URL, String) -> Void)?
     public private(set) var receivedContext: [String: Data] = [:]
     public private(set) var isActivated = false
     /// Every context this end has sent, oldest first.
     public private(set) var sentContexts: [[String: Data]] = []
     /// Every message this end has delivered, oldest first.
     public private(set) var sentMessages: [Data] = []
+    /// The name of every file this end has sent, oldest first.
+    public private(set) var sentFileNames: [String] = []
 
     private weak var other: InMemoryWatchLinkTransport?
     private var reachable = true
     /// A context sent while the other end was not running, delivered when
     /// it activates. Only the latest is kept, as the system does.
     private var undelivered: [String: Data]?
+    /// Files sent while the other end was not running, in order.
+    private var undeliveredFiles: [(URL, String)] = []
 
     public init() {}
 
@@ -89,6 +102,10 @@ public final class InMemoryWatchLinkTransport: WatchLinkTransport {
             receivedContext = pending
             onContext?(pending)
         }
+        if let waiting = other?.undeliveredFiles, !waiting.isEmpty {
+            other?.undeliveredFiles = []
+            waiting.forEach { onFile?($0.0, $0.1) }
+        }
         onReachabilityChange?()
         other?.onReachabilityChange?()
     }
@@ -108,5 +125,13 @@ public final class InMemoryWatchLinkTransport: WatchLinkTransport {
         guard isReachable, let other else { throw WatchLinkError.notReachable }
         sentMessages.append(message)
         other.onMessage?(message)
+    }
+
+    public func sendFile(at url: URL, name: String) {
+        sentFileNames.append(name)
+        guard let other else { return }
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        guard (try? FileManager.default.moveItem(at: url, to: copy)) != nil else { return }
+        if other.isActivated { other.onFile?(copy, name) } else { undeliveredFiles.append((copy, name)) }
     }
 }
