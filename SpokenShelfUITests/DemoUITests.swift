@@ -145,6 +145,38 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("shelf.continueSeries").exists)
     }
 
+    /// A full-cast book: narrator names wrap whole instead of being cut to
+    /// a few letters, and a long list collapses behind "and N more".
+    func testManyNarratorsWrapAndExpand() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Dracula")
+        let result = app.element("book.li-dracula")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+
+        // The first names are whole, not truncated.
+        XCTAssertTrue(app.buttons["Narrated by LibriVox Volunteers"].exists)
+        XCTAssertTrue(app.buttons["Narrated by Lantern Lane Reader"].exists)
+        XCTAssertFalse(app.buttons["Narrated by Fennel Court Reader"].exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "N1-Narrators-Collapsed"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        app.element("detail.morePeople").tap()
+        XCTAssertTrue(app.buttons["Narrated by Fennel Court Reader"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.element("detail.morePeople").exists)
+        let expanded = XCTAttachment(screenshot: app.screenshot())
+        expanded.name = "N2-Narrators-Expanded"
+        expanded.lifetime = .keepAlways
+        add(expanded)
+    }
+
     func testLongPressMenuOffersTheBookActions() {
         let app = launchHome()
         let shelf = app.element("shelf.continueSeries")
