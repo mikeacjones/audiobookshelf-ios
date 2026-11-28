@@ -146,4 +146,12 @@ extension LibraryCache {
     public func reading(of series: SeriesEntry) -> SeriesReading {
         SeriesReading(series: series, books: series.books.compactMap { book(id: $0.bookID) }, progress: progress)
     }
+
+    /// The book after `itemID` in the first of its series that has one.
+    public func nextInSeries(after itemID: String) -> LibraryItem? {
+        for series in series where series.books.contains(where: { $0.bookID == itemID }) {
+            if let next = reading(of: series).next(after: itemID) { return next }
+        }
+        return nil
+    }
 }
