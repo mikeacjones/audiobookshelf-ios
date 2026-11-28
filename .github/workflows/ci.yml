@@ -22,7 +22,7 @@ jobs:
     # Switch to macos-latest once its image lists Xcode 27.2; the
     # DEVELOPER_DIR below has to name an Xcode that exists on the image.
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
@@ -58,16 +58,20 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/UnitTests.xcresult" \
             test
 
-      # The demo UI tests run against the built-in demo library, so they need
-      # no server or credentials. ScreenshotTests is left to
-      # scripts/capture_screenshots.sh.
-      - name: Demo UI tests
+      # Three plain checks that the app launches into the built-in demo
+      # library and its main screens open: taps only, no audio, no timing.
+      # A test that fails is run once more before the step fails, so one
+      # slow simulator start does not fail a pull request. The detailed UI
+      # flows (DemoUITests and the rest) are not run here; see ui-full.yml.
+      - name: UI smoke tests
         run: |
           xcodebuild -project SpokenShelf.xcodeproj \
             -scheme SpokenShelfUITests \
             -destination "$DESTINATION" \
-            -only-testing:SpokenShelfUITests/DemoUITests \
-            -resultBundlePath "$RUNNER_TEMP/DemoUITests.xcresult" \
+            -only-testing:SpokenShelfUITests/SmokeUITests \
+            -parallel-testing-enabled NO \
+            -retry-tests-on-failure -test-iterations 2 \
+            -resultBundlePath "$RUNNER_TEMP/SmokeUITests.xcresult" \
             test
 
       - name: Upload test results

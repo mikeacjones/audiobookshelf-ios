@@ -60,6 +60,7 @@
 		4CC2FF1A23623DB64F14BC95 /* DownloadStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E0640C454FCC00138D85B /* DownloadStorageTests.swift */; };
 		4ED72C4F23D3E94F483C9A33 /* SpokenShelfWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2441A23D86169E22B58DA59E /* SpokenShelfWidgets.swift */; };
 		50775E1A86A221A2A06CBEF1 /* DemoJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = D759E583461346B76962A3A1 /* DemoJSON.swift */; };
+		52D48EA29527FC66C4BFE476 /* SmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */; };
 		547396FC5A3787021F14A03A /* demo-cover-li-the-sign-of-the-four.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 07B66DA9FDDA0422AF2EA747 /* demo-cover-li-the-sign-of-the-four.jpg */; };
 		5525DCCC0BDFB081881AFA11 /* LiveRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80697001B059D15042DEEE55 /* LiveRedesignTests.swift */; };
 		57B4DF1ECD2930BD867C488C /* demo-audio-pride-and-prejudice.m4a in Resources */ = {isa = PBXBuildFile; fileRef = BED02C1871B6393E328240CE /* demo-audio-pride-and-prejudice.m4a */; };
@@ -325,6 +326,7 @@
 		8B4C8E0B6EB4B9DBC0CC919A /* NowPlayingFrameworkPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingFrameworkPublisher.swift; sourceTree = "<group>"; };
 		8BC1A019918BEAA94D3261EA /* PlayerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerEngine.swift; sourceTree = "<group>"; };
 		8D95F3DC2878424D99D1437A /* LiveServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveServerTests.swift; sourceTree = "<group>"; };
+		8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeUITests.swift; sourceTree = "<group>"; };
 		94B4E4B6A2950C5E12B06719 /* SpokenShelfWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpokenShelfWidgets.entitlements; sourceTree = "<group>"; };
 		94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverPreloader.swift; sourceTree = "<group>"; };
 		9667F42EE2E788A1D60A44BF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
@@ -573,6 +575,7 @@
 				4DFE46FF47F5FD8C07F72305 /* LoginUITests.swift */,
 				6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */,
 				A86AC6EAB27C9210E47AF1D1 /* ScreenshotTests.swift */,
+				8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */,
 			);
 			path = SpokenShelfUITests;
 			sourceTree = "<group>";
@@ -1038,6 +1041,7 @@
 				9439486577D473DC27E1615E /* LoginUITests.swift in Sources */,
 				3E700DF22EBBFBC67155B4A7 /* PerformanceTests.swift in Sources */,
 				BFDE79DE68EF125AE9E69FCB /* ScreenshotTests.swift in Sources */,
+				52D48EA29527FC66C4BFE476 /* SmokeUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

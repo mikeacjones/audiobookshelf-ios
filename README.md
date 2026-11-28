@@ -41,10 +41,16 @@ CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple g
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 
-# UI tests on the demo library: no server or credentials needed
+# UI smoke tests: the app launches into the demo library and each main screen opens
+xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
+  -destination 'platform=iOS Simulator,name=iPhone 17' \
+  -only-testing:SpokenShelfUITests/SmokeUITests test
+
+# The detailed UI flows on the demo library: no server or credentials needed
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   -only-testing:SpokenShelfUITests/DemoUITests \
+  -only-testing:SpokenShelfUITests/AppearanceUITests \
   -only-testing:SpokenShelfUITests/AccessibilityAuditTests test
 
 # Performance tests (launch, scroll hitches, memory, search, resume) on a 2,000-book demo library
@@ -52,6 +58,8 @@ xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
   -destination 'platform=iOS Simulator,name=iPhone 17' \
   -only-testing:SpokenShelfUITests/PerformanceTests test
 ```
+
+Pull requests run the unit tests and the UI smoke tests (`.github/workflows/ci.yml`). The detailed UI flows play audio and use long presses and drags, which a shared CI machine does not do reliably, so they are run locally or by hand from the "Full UI tests" workflow (`.github/workflows/ui-full.yml`) before a release. Unit tests do not assert how fast something runs; speed is measured by `PerformanceTests` on a known device.
 
 Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads, library sync, offline sessions, bookmarks, stream-to-download switch) run only when credentials are passed to the test runner; otherwise they skip:
 

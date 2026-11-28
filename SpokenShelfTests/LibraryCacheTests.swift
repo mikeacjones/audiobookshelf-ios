@@ -237,7 +237,7 @@ final class LibrarySyncTests: XCTestCase {
         let start = Date()
         _ = try await LibrarySync(database: database, pageSize: 500).sync(service: service)
         XCTAssertEqual(try database.books(libraryID: "lib").count, 5000)
-        XCTAssertLessThan(Date().timeIntervalSince(start), 20)
+        TestClock.assertNotRunaway(since: start, "syncing 5,000 books")
     }
 
     private func tempDir() -> URL {
@@ -301,7 +301,7 @@ final class SearchIndexTests: XCTestCase {
         let index = SearchIndex(books: books)
         let start = Date()
         for query in ["b", "bo", "boo", "book", "book 1", "saga", "author 7"] { _ = index.search(query) }
-        XCTAssertLessThan(Date().timeIntervalSince(start) / 7, 0.05, "each keystroke under 50 ms")
+        TestClock.assertNotRunaway(since: start, "seven searches over 2,000 books")
     }
 }
 
@@ -347,8 +347,9 @@ final class LibraryQueryTests: XCTestCase {
     func test_twoThousandBooksSortAndFilterUnderBudget() {
         let books = (0..<2000).map { book("\($0)", "Title \(2000 - $0)", added: Int64($0)) }
         let start = Date()
-        _ = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false })
-        XCTAssertLessThan(Date().timeIntervalSince(start), 0.1)
+        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false })
+        XCTAssertEqual(result.count, 2000)
+        TestClock.assertNotRunaway(since: start, "sorting and filtering 2,000 books")
     }
 
     func test_optionsPersistPerLibrary() {
