@@ -138,7 +138,15 @@ private struct ServerSection: View {
                 LabeledContent("Server", value: "Demo library")
             } else {
                 LabeledContent("Address", value: auth.serverStore.config.primaryURL?.host() ?? auth.serverStore.config.url)
+                // Each confirmation hangs off the button that asks for it:
+                // iOS 26 shows it as a popover pointing at whatever it is
+                // attached to, and on the section that is the wrong place.
                 Button("Change Address…") { changeAddress = true }
+                    .confirmationDialog("Change the server address?", isPresented: $changeAddress, titleVisibility: .visible) {
+                        Button("Sign Out and Change", role: .destructive) { model.signOut() }
+                    } message: {
+                        Text("You'll sign in again on the new server.")
+                    }
                 NavigationLink("Local Address") { LocalAddressView() }
                 NavigationLink("Custom Headers") { HeadersView() }
             }
@@ -147,23 +155,18 @@ private struct ServerSection: View {
             }
             Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) { confirmSignOut = true }
                 .accessibilityIdentifier("settings.signOut")
+                .confirmationDialog(model.isDemo ? "Leave the demo library?" : "Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+                    Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) {
+                        model.signOut()
+                        if model.isDemo { leaveDemo() }
+                    }
+                } message: {
+                    Text("Downloads stay on this device. Listening not yet synced is kept and sent when you sign in again.")
+                }
         } header: {
             Text("Server")
         } footer: {
             if model.isDemo { Text("The demo library is built in and works without a server.") }
-        }
-        .confirmationDialog(model.isDemo ? "Leave the demo library?" : "Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) {
-                model.signOut()
-                if model.isDemo { leaveDemo() }
-            }
-        } message: {
-            Text("Downloads stay on this device. Listening not yet synced is kept and sent when you sign in again.")
-        }
-        .confirmationDialog("Change the server address?", isPresented: $changeAddress, titleVisibility: .visible) {
-            Button("Sign Out and Change", role: .destructive) { model.signOut() }
-        } message: {
-            Text("You'll sign in again on the new server.")
         }
     }
 }
@@ -181,6 +184,7 @@ private struct LocalAddressView: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit(save)
+                ConnectionTest(address: address, headers: auth.serverStore.customHeaders, identifier: "settings.localURL")
             } footer: {
                 Text("Tried first, on each launch and network change. Used only when it answers as the same server; otherwise the main address is used.")
             }
@@ -350,18 +354,18 @@ struct StorageView: View {
             if !summary.books.isEmpty {
                 Section {
                     Button("Remove All Downloads", role: .destructive) { confirmRemoveAll = true }
+                        .confirmationDialog("Remove all downloads?", isPresented: $confirmRemoveAll, titleVisibility: .visible) {
+                            Button("Remove All", role: .destructive) {
+                                if model.player.isPlaying && !model.player.isStreaming { model.player.pause() }
+                                model.downloadManager.removeAll()
+                            }
+                        } message: {
+                            Text("Frees \(Self.bytes(summary.totalBytes)). Your progress and library stay.")
+                        }
                 }
             }
         }
         .navigationTitle("Storage")
-        .confirmationDialog("Remove all downloads?", isPresented: $confirmRemoveAll, titleVisibility: .visible) {
-            Button("Remove All", role: .destructive) {
-                if model.player.isPlaying && !model.player.isStreaming { model.player.pause() }
-                model.downloadManager.removeAll()
-            }
-        } message: {
-            Text("Frees \(Self.bytes(summary.totalBytes)). Your progress and library stay.")
-        }
     }
 
     static func bytes(_ value: Int64) -> String {
