@@ -48,6 +48,9 @@ public final class PlayerEngine {
         return chapters.firstIndex(of: current)
     }
 
+    /// Book time left: seconds of audio from here to the end.
+    public var bookTimeLeft: Double { max(duration - currentTime, 0) }
+
     /// Time left in the book at the current speed.
     public var timeLeftInBook: Double { max(duration - currentTime, 0) / Double(max(rate, 0.1)) }
 

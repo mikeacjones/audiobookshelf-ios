@@ -32,6 +32,7 @@ struct RootView: View {
         .environment(model)
         .environment(model.auth)
         .environment(model.settings)
+        .environment(\.listeningTime, model.listeningTime)
         .environment(model.cache)
         .environment(model.player)
         .environment(model.downloads)

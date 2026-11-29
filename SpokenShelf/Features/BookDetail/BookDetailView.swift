@@ -279,6 +279,7 @@ private struct PrimaryActions: View {
 
 private struct PrimaryLabel: View {
     let item: LibraryItem
+    @Environment(\.listeningTime) private var time
     @Environment(LibraryCache.self) private var cache
     @Environment(PlayerEngine.self) private var player
 
@@ -290,10 +291,10 @@ private struct PrimaryLabel: View {
         } else if progress?.isFinished == true {
             Label("Play Again", systemImage: "arrow.counterclockwise")
         } else if isLoaded || (progress?.currentTime ?? 0) > 0 {
-            let left = isLoaded ? player.timeLeftInBook : max(item.duration - (progress?.currentTime ?? 0), 0)
-            Label("Resume · \(TimeFormat.left(left))", systemImage: "play.fill")
+            let left = isLoaded ? player.bookTimeLeft : max(item.duration - (progress?.currentTime ?? 0), 0)
+            Label("Resume · \(TimeFormat.left(time.duration(left, itemID: item.id)))", systemImage: "play.fill")
         } else {
-            Label("Play · \(TimeFormat.short(item.duration))", systemImage: "play.fill")
+            Label("Play · \(TimeFormat.short(time.duration(item.duration, itemID: item.id)))", systemImage: "play.fill")
         }
     }
 }

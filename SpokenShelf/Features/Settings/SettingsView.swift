@@ -37,6 +37,7 @@ struct SettingsView: View {
                     Picker("Progress Bar Shows", selection: $settings.scrubberScope) {
                         ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
                     }
+                    Toggle("Show Time at Playback Speed", isOn: $settings.speedAdjustedTime)
                     Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
                 }
 

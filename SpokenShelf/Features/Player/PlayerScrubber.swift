@@ -12,6 +12,7 @@ struct PlayerScrubber: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.listeningTime) private var time
     @State private var dragFraction: Double?
     private static let scopeWidth: CGFloat = 168
 
@@ -24,6 +25,10 @@ struct PlayerScrubber: View {
         // At the accessibility text sizes the two times need the whole
         // row, so the scope control goes on a row of its own beneath.
         let stacked = typeSize.isAccessibilitySize
+        // Elapsed is a position and stays in book time; what is left is a
+        // duration and follows the time setting.
+        let itemID = player.loadedItem?.id
+        let left = time.duration(max(range.end - position, 0), itemID: itemID)
 
         VStack(spacing: Spacing.s) {
             if let dragFraction {
@@ -64,7 +69,7 @@ struct PlayerScrubber: View {
                     // Room for the scope control, which is laid over this row so
                     // that it stays a control of its own for assistive tech.
                     if hasScope, !stacked { Color.clear.frame(width: Self.scopeWidth, height: 44) }
-                    Text(TimeFormat.remaining(max(range.end - position, 0)))
+                    Text(TimeFormat.remaining(left))
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .font(.caption.monospacedDigit())
@@ -85,7 +90,7 @@ struct PlayerScrubber: View {
             // Time left in the book is read by the line beneath when the
             // bar covers a chapter, and is the bar's own remainder when it
             // covers the book: said once either way.
-            .accessibilityValue("\(TimeFormat.spoken(position - range.start)) of \(TimeFormat.spoken(range.length))")
+            .accessibilityValue("\(TimeFormat.spoken(position - range.start)) in, \(TimeFormat.spoken(left)) left\(time.note(for: itemID).map { " \($0)" } ?? "")")
             .accessibilityAdjustableAction { direction in
                 guard !model.isPlayerLocked else { return }
                 switch direction {
@@ -114,6 +119,12 @@ struct PlayerScrubber: View {
 
             if partOfBook {
                 BookProgressLine()
+            } else if let note = time.note(for: itemID) {
+                // With no book line to carry it, say that the time left is
+                // not book time.
+                Text("Time left \(note)")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
             }
         }
     }
@@ -135,6 +146,7 @@ struct PlayerScrubber: View {
 
 private struct BookProgressLine: View {
     @Environment(PlayerEngine.self) private var player
+    @Environment(\.listeningTime) private var time
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
@@ -145,10 +157,13 @@ private struct BookProgressLine: View {
                 }
             }
             .frame(height: 2)
-            Text(TimeFormat.left(player.timeLeftInBook) + " in book")
+            let itemID = player.loadedItem?.id
+            let left = time.duration(player.bookTimeLeft, itemID: itemID)
+            let note = time.note(for: itemID).map { " \($0)" } ?? ""
+            Text(TimeFormat.left(left) + " in book" + note)
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("\(TimeFormat.spoken(player.timeLeftInBook)) left in book")
+                .accessibilityLabel("\(TimeFormat.spoken(left)) left in book\(note)")
         }
         .padding(.top, Spacing.xs)
     }

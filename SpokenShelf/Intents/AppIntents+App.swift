@@ -135,7 +135,7 @@ extension AppModel: PlaybackIntentHandling {
         let item = player.loadedItem
         let snapshot = WidgetSnapshot(
             itemID: item?.id, title: item?.title ?? "", author: item?.authorName ?? "",
-            progress: player.progress, timeLeft: player.timeLeftInBook, isPlaying: player.isPlaying, updatedAt: Date()
+            progress: player.progress, timeLeft: listeningTime.duration(player.bookTimeLeft, itemID: player.loadedItem?.id), isPlaying: player.isPlaying, updatedAt: Date()
         )
         let previous = WidgetSnapshot.load()
         snapshot.save()

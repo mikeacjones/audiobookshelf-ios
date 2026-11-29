@@ -237,6 +237,7 @@ private struct SeriesBookRow: View {
     static let numeralWidth: CGFloat = 34
     private static let coverSize: CGFloat = 72
 
+    @Environment(\.listeningTime) private var time
     @Environment(LibraryCache.self) private var cache
     @Environment(DownloadStore.self) private var downloads
 
@@ -298,12 +299,12 @@ private struct SeriesBookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded))\(isNext ? ", up next" : "")")
+        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))\(isNext ? ", up next" : "")")
         .accessibilityAddTraits(.isButton)
     }
 
     private func detail(progress: MediaProgress?, finished: Bool, started: Bool) -> String {
-        if started, let progress { return TimeFormat.left(max(item.duration - progress.currentTime, 0)) }
-        return item.duration > 0 ? TimeFormat.short(item.duration) : (finished ? "Finished" : "")
+        if started, let progress { return TimeFormat.left(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id)) }
+        return item.duration > 0 ? TimeFormat.short(time.duration(item.duration, itemID: item.id)) : (finished ? "Finished" : "")
     }
 }

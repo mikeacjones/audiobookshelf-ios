@@ -128,7 +128,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         guard let model else { return CPListItem(text: book.title, detailText: nil) }
         let progress = model.cache.progress(for: book.id)
         let playable = model.isPlayable(book)
-        let detail = playable ? [book.authorName, BookAccessibility.status(book, progress: progress)].filter { !$0.isEmpty }.joined(separator: " · ")
+        let detail = playable ? [book.authorName, BookAccessibility.status(book, progress: progress, time: model.listeningTime)].filter { !$0.isEmpty }.joined(separator: " · ")
             : "Not downloaded"
         let cover = LibraryService.coverURL(for: book).flatMap { CoverImageCache.shared.cached($0, maxPixel: 200) }
         let row = CPListItem(text: book.title, detailText: detail, image: cover ?? UIImage(systemName: "book.closed"))

@@ -162,3 +162,48 @@ final class DiagnosticsExportTests: XCTestCase {
         XCTAssertFalse(text.contains("eyJa"))
     }
 }
+
+@MainActor
+final class ListeningTimeTests: XCTestCase {
+    func test_offIsBookTimeWhateverTheSpeed() {
+        let time = ListeningTime(isOn: { false }, speed: { _ in 2 })
+        XCTAssertEqual(time.duration(3600, itemID: "a"), 3600)
+        XCTAssertNil(time.note(for: "a"))
+        XCTAssertEqual(ListeningTime.bookTime.duration(90, itemID: nil), 90)
+    }
+
+    func test_onDividesADurationByThatBooksSpeed() {
+        let speeds: [String: Float] = ["fast": 1.5, "normal": 1]
+        let time = ListeningTime(isOn: { true }, speed: { speeds[$0 ?? ""] ?? 2 })
+        XCTAssertEqual(time.duration(6 * 3600, itemID: "fast"), 4 * 3600, accuracy: 0.01, "six hours of audio take four at 1.5x")
+        XCTAssertEqual(time.note(for: "fast"), "at 1.5×")
+        XCTAssertEqual(time.duration(600, itemID: "normal"), 600)
+        XCTAssertNil(time.note(for: "normal"), "nothing to mark at 1x")
+        XCTAssertEqual(time.duration(600, itemID: "unknown"), 300, "another book takes the default")
+    }
+
+    func test_aBrokenSpeedNeverDividesByZero() {
+        for bad: Float in [0, -1, .nan, .infinity] {
+            let time = ListeningTime(isOn: { true }, speed: { _ in bad })
+            XCTAssertEqual(time.duration(100, itemID: "a"), 100)
+        }
+    }
+
+    /// The app's rule for which speed: the player's for the loaded book,
+    /// the remembered one for another, else the default; and off until asked.
+    func test_appUsesTheRememberedSpeedForOtherBooks() {
+        let model = AppModel(isDemo: true)
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "x"), 600, "off by default")
+        model.settings.speedAdjustedTime = true
+        model.settings.defaultSpeed = 2
+        model.settings.rememberSpeedPerBook = true
+        model.player.speeds?.setSpeed(1.5, for: "remembered")
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "remembered"), 400, accuracy: 0.01)
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "other"), 300, accuracy: 0.01)
+        model.settings.rememberSpeedPerBook = false
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "remembered"), 300, accuracy: 0.01)
+        model.settings.speedAdjustedTime = false
+        model.settings.defaultSpeed = 1
+        model.settings.rememberSpeedPerBook = true
+    }
+}

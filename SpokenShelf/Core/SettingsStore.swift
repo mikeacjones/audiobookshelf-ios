@@ -28,6 +28,7 @@ final class SettingsStore {
         static let rememberSpeedPerBook = "settings.v2.rememberSpeedPerBook"
         static let defaultSpeed = "settings.v2.defaultSpeed"
         static let scrubberScope = "settings.v2.scrubberScope"
+        static let speedAdjustedTime = "settings.v2.speedAdjustedTime"
         static let continueSeries = "settings.v2.continueSeries"
         static let lockScreenScrubbing = "settings.v2.lockScreenScrubbing"
         static let lockScreenButtons = "settings.v2.lockScreenButtons"
@@ -108,6 +109,8 @@ final class SettingsStore {
     var rememberSpeedPerBook: Bool { didSet { store(rememberSpeedPerBook, Key.rememberSpeedPerBook) } }
     var defaultSpeed: Double { didSet { store(defaultSpeed, Key.defaultSpeed) } }
     var scrubberScope: ScrubberScope { didSet { store(scrubberScope.rawValue, Key.scrubberScope) } }
+    /// Show time left and lengths as they will take at the playback speed.
+    var speedAdjustedTime: Bool { didSet { store(speedAdjustedTime, Key.speedAdjustedTime) } }
     var continueToNextInSeries: Bool { didSet { store(continueToNextInSeries, Key.continueSeries) } }
 
     // Lock screen and remotes
@@ -161,6 +164,7 @@ final class SettingsStore {
         rememberSpeedPerBook = bool(Key.rememberSpeedPerBook, true)
         defaultSpeed = Self.clampSpeed(double(Key.defaultSpeed, 1.0))
         scrubberScope = string(Key.scrubberScope).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
+        speedAdjustedTime = bool(Key.speedAdjustedTime, false)
         continueToNextInSeries = bool(Key.continueSeries, true)
         lockScreenScrubbing = bool(Key.lockScreenScrubbing, false)
         lockScreenButtons = string(Key.lockScreenButtons).flatMap(LockScreenButtons.init(rawValue:)) ?? .skip

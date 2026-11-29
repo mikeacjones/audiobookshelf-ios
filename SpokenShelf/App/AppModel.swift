@@ -154,6 +154,18 @@ final class AppModel {
 
     var service: LibraryService { LibraryService(client: auth.client) }
 
+    /// Durations as the listener will hear them, by the setting: the
+    /// player's rate for the loaded book, the remembered speed for another.
+    @ObservationIgnored private(set) lazy var listeningTime = ListeningTime(
+        isOn: { [settings] in settings.speedAdjustedTime },
+        speed: { [weak self] itemID in
+            guard let self else { return 1 }
+            if let itemID, itemID == self.player.loadedItem?.id { return self.player.rate }
+            if self.settings.rememberSpeedPerBook, let itemID, let remembered = self.player.speeds?.speed(for: itemID) { return remembered }
+            return Float(self.settings.defaultSpeed)
+        }
+    )
+
     /// Defaults for UI preferences: the demo keeps its own, reset each
     /// launch.
     var defaults: UserDefaults { isDemo ? DemoMode.defaults : .standard }
@@ -194,7 +206,11 @@ final class AppModel {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             self?.showToast("Sleep timer extended")
         }
-        settings.onChange = { [weak self] in self?.applySettings() }
+        settings.onChange = { [weak self] in
+            self?.applySettings()
+            // The widget's time left follows the time setting.
+            self?.publishWidgetSnapshot()
+        }
         applySettings()
     }
 

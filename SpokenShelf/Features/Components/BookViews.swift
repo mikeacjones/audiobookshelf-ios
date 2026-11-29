@@ -9,6 +9,7 @@ struct BookGridCell: View {
     var showsAuthor = true
 
     @Environment(LibraryCache.self) private var cache
+    @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
 
     var body: some View {
@@ -48,7 +49,7 @@ struct BookGridCell: View {
         }
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -61,6 +62,7 @@ struct BookRow: View {
     var subtitle: String?
 
     @Environment(LibraryCache.self) private var cache
+    @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
 
     var body: some View {
@@ -82,7 +84,7 @@ struct BookRow: View {
                     if downloaded {
                         Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
                     }
-                    Text(BookAccessibility.status(item, progress: progress))
+                    Text(BookAccessibility.status(item, progress: progress, time: time))
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -92,7 +94,7 @@ struct BookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -113,21 +115,23 @@ struct ProgressLine: View {
 }
 
 enum BookAccessibility {
-    static func status(_ item: LibraryItem, progress: MediaProgress?) -> String {
+    @MainActor
+    static func status(_ item: LibraryItem, progress: MediaProgress?, time: ListeningTime = .bookTime) -> String {
         if progress?.isFinished == true { return "Finished" }
         if let progress, progress.effectiveProgress > 0 {
-            return TimeFormat.left(max(item.duration - progress.currentTime, 0))
+            return TimeFormat.left(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id))
         }
-        return item.duration > 0 ? TimeFormat.short(item.duration) : ""
+        return item.duration > 0 ? TimeFormat.short(time.duration(item.duration, itemID: item.id)) : ""
     }
 
-    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool) -> String {
+    @MainActor
+    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool, time: ListeningTime = .bookTime) -> String {
         var parts = [item.title]
         if !item.authorName.isEmpty { parts.append("by \(item.authorName)") }
         if progress?.isFinished == true {
             parts.append("finished")
         } else if let progress, progress.effectiveProgress > 0 {
-            parts.append("\(Int(progress.effectiveProgress * 100)) percent, \(TimeFormat.spoken(max(item.duration - progress.currentTime, 0))) left")
+            parts.append("\(Int(progress.effectiveProgress * 100)) percent, \(TimeFormat.spoken(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id))) left")
         }
         if downloaded { parts.append("downloaded") }
         return parts.joined(separator: ", ")
