@@ -234,6 +234,25 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertFalse(timer.isActive)
     }
 
+    /// A fade that began before a jump was for the place just left: after
+    /// the jump the timer stops where it now stands, not back there.
+    func test_aSeekDuringTheFadeForgetsWhereTheFadeBegan() {
+        host.chapterEnds = [100, 200, 300]
+        host.currentTime = 80
+        host.playbackRate = 1
+        timer.start(chapters: 1)
+        advance(5)                       // 15 s left: fading
+        XCTAssertLessThan(host.volume, 1)
+        host.currentTime = 290           // jump to near the end of chapter three
+        timer.playerDidSeek()
+        XCTAssertEqual(host.volume, 1, "the fade is called off by the jump")
+        timer.fadeEnabled = false
+        advance(5)
+        advance(6)
+        XCTAssertEqual(host.pauses, 1, "it stops at the end of the chapter it is now in")
+        XCTAssertEqual(host.seeks.last?.0 ?? 300, 300, accuracy: 1.5, "at that chapter's end, not back in chapter one")
+    }
+
     func test_fadesOverTheLastThirtySecondsRewindsAndRestoresVolume() {
         host.currentTime = 1000
         timer.start(minutes: 1)

@@ -81,4 +81,10 @@ final class KeychainTests: XCTestCase {
         XCTAssertTrue(kc.delete("password"))
         XCTAssertNil(kc.get("password"))
     }
+
+    func test_anAddressSchemeIsTakenInAnyCase() {
+        XCTAssertEqual(ServerConfig.normalize("HTTP://127.0.0.1:13401")?.absoluteString, "http://127.0.0.1:13401")
+        XCTAssertEqual(ServerConfig.normalize("Https://Books.Example.com")?.scheme, "https")
+        XCTAssertEqual(ServerConfig.normalize("books.example.com")?.absoluteString, "https://books.example.com")
+    }
 }

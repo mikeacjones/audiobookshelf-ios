@@ -166,6 +166,12 @@ public final class SleepTimer {
     public func playerDidSeek() {
         trackedChapterEnd = nil
         trackedPosition = nil
+        // A fade that had begun was for the place just left: where it
+        // began is not where to return to from here.
+        if fadeStartPosition != nil {
+            fadeStartPosition = nil
+            restoreVolume()
+        }
         positionBeforeRewind = nil
     }
     public func startEndOfBook() { begin(.endOfBook) }
