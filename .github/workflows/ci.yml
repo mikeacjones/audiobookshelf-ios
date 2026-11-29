@@ -27,7 +27,8 @@ jobs:
     timeout-minutes: 30
     env:
       DESTINATION: platform=iOS Simulator,name=iPhone 17,OS=27.2
-      WATCH_DESTINATION: platform=watchOS Simulator,name=Apple Watch Series 12 (46mm),OS=27.2
+      WATCH_SIMULATOR: SpokenShelf CI Watch
+      WATCH_DESTINATION: platform=watchOS Simulator,name=SpokenShelf CI Watch,OS=27.2
     steps:
       - uses: actions/checkout@v4
 
@@ -53,8 +54,18 @@ jobs:
       # iPhone is involved. Building it compiles all of ShelfCore for
       # watchOS, so an iOS-only dependency that creeps into the shared
       # package fails here too. Retried once, like the phone's smoke tests.
+      #
+      # They run on a watch simulator of their own that is paired with no
+      # iPhone. On a paired one the simulator's install service removes
+      # the app under test partway through the run ("IX terminating
+      # bundleIDs for uninstallation" in its log): the next launch finds no
+      # shelf, and the relaunch after that fails with "Simulator device
+      # failed to launch".
       - name: Watch app UI tests
         run: |
+          xcrun simctl list devices | grep -q "$WATCH_SIMULATOR (" || xcrun simctl create "$WATCH_SIMULATOR" \
+            com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-12-46mm \
+            com.apple.CoreSimulator.SimRuntime.watchOS-27-2
           xcodebuild -project SpokenShelf.xcodeproj \
             -scheme SpokenShelfWatch \
             -destination "$WATCH_DESTINATION" \

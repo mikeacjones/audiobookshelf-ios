@@ -41,9 +41,14 @@ CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple g
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
   -destination 'platform=iOS Simulator,name=iPhone 17' test
 
-# The watch app's UI tests, on the watch simulator, against a scripted phone (no iPhone needed)
+# The watch app's UI tests, on the watch simulator, against a scripted phone (no iPhone needed).
+# Use a watch simulator that is not paired with an iPhone: on a paired one the simulator
+# uninstalls the app partway through the run. CI creates this one if it is missing.
+xcrun simctl create 'SpokenShelf CI Watch' \
+  com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-12-46mm \
+  com.apple.CoreSimulator.SimRuntime.watchOS-27-2   # once
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
-  -destination 'platform=watchOS Simulator,name=Apple Watch Series 12 (46mm)' test
+  -destination 'platform=watchOS Simulator,name=SpokenShelf CI Watch' test
 
 # UI smoke tests: the app launches into the demo library and each main screen opens
 xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
