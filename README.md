@@ -4,7 +4,7 @@ SpokenShelf is a native SwiftUI client for [AudiobookShelf](https://www.audioboo
 
 ## Status
 
-A clean, fast audiobook player for a self-hosted AudiobookShelf server: the library is cached on the device and draws before any network call; a book you start downloads itself; every position change over a minute can be undone; the lock screen and headphone controls are fully configurable; Settings, Appearance offers light or dark, ten open-source colour themes for each, and six typefaces, two of them bundled open-source fonts (JetBrains Mono and Iosevka Term, see `SpokenShelf/Resources/Fonts`). Podcast libraries are hidden.
+A clean, fast audiobook player for a self-hosted AudiobookShelf server: the library is cached on the device and draws before any network call; a book you start downloads itself; every position change over a minute can be undone; the lock screen and headphone controls are fully configurable; Settings, Appearance offers light or dark, fifteen open-source colour themes for each, and nine typefaces, five of them bundled open-source fonts (Literata, Atkinson Hyperlegible Next, Manrope, JetBrains Mono and Iosevka Term, see `SpokenShelf/Resources/Fonts`). Podcast libraries are hidden.
 
 ## Requirements
 

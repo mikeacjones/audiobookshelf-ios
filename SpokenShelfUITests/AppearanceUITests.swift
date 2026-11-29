@@ -31,6 +31,12 @@ final class AppearanceUITests: XCTestCase {
             app.swipeUp(velocity: .slow)
             tries += 1
         }
+        // A font change reflows the page, which can leave the tile above
+        // the screen instead of below it.
+        while !(tile.exists && tile.isHittable) && tries < 12 {
+            app.swipeDown(velocity: .slow)
+            tries += 1
+        }
         XCTAssertTrue(tile.exists, "missing \(id)")
         return tile
     }
@@ -38,7 +44,7 @@ final class AppearanceUITests: XCTestCase {
     func testChoosingADarkThemeAppliesEverywhereAndCanBeUndone() {
         let app = XCUIApplication.demo(appearance: "Light")
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
 
         openAppearance(app)
         attach(app, "A1-Appearance-System")
@@ -67,14 +73,14 @@ final class AppearanceUITests: XCTestCase {
 
         // The player is a full-screen cover with its own background: it
         // must take the theme too.
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
         app.element("mini.playPause").tap()
         app.element("mini.player").tap()
         XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
         attach(app, "A5b-Player-Dracula")
         app.element("player.dismiss").tap()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 5))
 
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
@@ -109,7 +115,7 @@ final class AppearanceUITests: XCTestCase {
     func testThemeSurvivesARelaunch() {
         var app = XCUIApplication.demo(appearance: "Light")
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
         openAppearance(app)
         app.element("appearance.mode").buttons["Dark"].tap()
         tile(app, "theme.dark.tokyoNight").tap()
@@ -117,7 +123,7 @@ final class AppearanceUITests: XCTestCase {
 
         app = XCUIApplication.demo(["-demo-keep"], appearance: "Light")
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
         attach(app, "R1-Home-TokyoNight-AfterRelaunch")
         openAppearance(app)
         XCTAssertTrue(tile(app, "theme.dark.tokyoNight").isSelected)
@@ -128,11 +134,16 @@ final class AppearanceUITests: XCTestCase {
     func testBundledFontAppliesAndItsLicenceIsShown() {
         let app = XCUIApplication.demo(appearance: "Light")
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
         openAppearance(app)
         // With a system design chosen, the other tiles keep their own faces.
         tile(app, "font.serif").tap()
         attach(app, "F0-Appearance-Serif")
+        for font in ["literata", "atkinson", "manrope"] {
+            tile(app, "font.\(font)").tap()
+            XCTAssertTrue(tile(app, "font.\(font)").isSelected)
+            attach(app, "F0-Appearance-\(font)")
+        }
         tile(app, "font.jetBrainsMono").tap()
         XCTAssertTrue(app.element("font.jetBrainsMono").isSelected)
         attach(app, "F1-Appearance-JetBrainsMono")
@@ -164,7 +175,7 @@ final class AppearanceUITests: XCTestCase {
         for appearance in ["Light", "Dark"] {
             let app = XCUIApplication.demo(appearance: appearance)
             app.launch()
-            XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+            XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
             app.tab("Library").tap()
             XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
             app.element("library.grid").swipeUp(velocity: .slow)

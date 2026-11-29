@@ -33,9 +33,6 @@ enum CoverPreloader {
     /// Covers loaded past the last visible cell while scrolling.
     static let scrollAhead = 12
 
-    /// The Now card's cover width (see `NowCard`).
-    static let heroWidth = CoverSize.hero * 0.62
-
     private static let gridWidthKey = "covers.gridCellWidth"
 
     /// The Library grid's cell width, measured the last time it was drawn.
@@ -54,10 +51,9 @@ enum CoverPreloader {
     /// The covers for Home and the top of the Library, most urgent first.
     /// `gridWidth` is nil until the Library grid has been drawn once; the
     /// Library is then left to load as it appears.
-    static func requests(now: LibraryItem?, shelves: [[LibraryItem]], library: [LibraryItem], libraryIsGrid: Bool,
+    static func requests(shelves: [[LibraryItem]], library: [LibraryItem], libraryIsGrid: Bool,
                          gridWidth: CGFloat?, scale: CGFloat) -> [CoverRequest] {
         var result: [CoverRequest] = []
-        if let now, let request = CoverRequest(item: now, width: heroWidth, scale: scale) { result.append(request) }
         for shelf in shelves {
             result += shelf.prefix(perShelf).compactMap { CoverRequest(item: $0, width: CoverSize.shelf, scale: scale) }
         }

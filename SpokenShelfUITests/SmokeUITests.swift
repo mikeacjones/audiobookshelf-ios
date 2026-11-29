@@ -21,7 +21,7 @@ final class SmokeUITests: XCTestCase {
     private func launch() -> XCUIApplication {
         let app = XCUIApplication.demo()
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: patience), "Home didn't load the demo library")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: patience), "Home didn't load the demo library")
         return app
     }
 
@@ -35,7 +35,7 @@ final class SmokeUITests: XCTestCase {
         XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: patience), "Search didn't open")
 
         app.tab("Home").tap()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: patience), "Home didn't come back")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: patience), "Home didn't come back")
     }
 
     func testABookAndASeriesOpenFromTheLibrary() {

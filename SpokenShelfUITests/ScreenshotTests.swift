@@ -23,12 +23,12 @@ final class ScreenshotTests: XCTestCase {
     func testStoreScreenshots() throws {
         let app = XCUIApplication.demo(appearance: "Light")
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
         capture(app, "01-Home")
 
         // The player, after a chapter jump: the undo chip is the feature
         // no other client has.
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
         app.element("mini.playPause").tap()
         app.element("mini.player").tap()
@@ -55,7 +55,7 @@ final class ScreenshotTests: XCTestCase {
         // Start again rather than back out, as for Appearance below.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
 
@@ -81,7 +81,7 @@ final class ScreenshotTests: XCTestCase {
         // popover, with no back button to find.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't load")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
 
         app.tab("Search").tap()
         let field = app.searchFields.firstMatch

@@ -75,6 +75,16 @@ struct Theme: Identifiable, Equatable, Sendable {
               background: .init(0xFBFBFB), surface: .init(0xF0F0F0), text: .init(0x403F53), muted: .init(0x637777), accent: .init(0x4876D6)),
         Theme(id: "nordLight", name: "Nord Light", isDark: false,
               background: .init(0xECEFF4), surface: .init(0xE5E9F0), text: .init(0x2E3440), muted: .init(0x4C566A), accent: .init(0x5E81AC)),
+        Theme(id: "flexokiLight", name: "Flexoki Light", isDark: false,
+              background: .init(0xFFFCF0), surface: .init(0xF2F0E5), text: .init(0x100F0F), muted: .init(0x6F6E69), accent: .init(0x205EA6)),
+        Theme(id: "kanagawaLotus", name: "Kanagawa Lotus", isDark: false,
+              background: .init(0xF2ECBC), surface: .init(0xE7DBA0), text: .init(0x43436C), muted: .init(0x545464), accent: .init(0x4D699B)),
+        Theme(id: "selenizedLight", name: "Selenized Light", isDark: false,
+              background: .init(0xFBF3DB), surface: .init(0xECE3CC), text: .init(0x3A4D53), muted: .init(0x53676D), accent: .init(0x0072D4)),
+        Theme(id: "melangeLight", name: "Melange Light", isDark: false,
+              background: .init(0xF1F1F1), surface: .init(0xE9E1DB), text: .init(0x54433A), muted: .init(0x7D6658), accent: .init(0xBC5C00)),
+        Theme(id: "dayfox", name: "Dayfox", isDark: false,
+              background: .init(0xF6F2EE), surface: .init(0xE4DCD4), text: .init(0x3D2B5A), muted: .init(0x643F61), accent: .init(0x2848A9)),
     ]
 
     static let dark: [Theme] = [
@@ -98,6 +108,16 @@ struct Theme: Identifiable, Equatable, Sendable {
               background: .init(0x011627), surface: .init(0x0B2942), text: .init(0xD6DEEB), muted: .init(0x7F9BB3), accent: .init(0x82AAFF)),
         Theme(id: "rosePine", name: "Rosé Pine", isDark: true,
               background: .init(0x191724), surface: .init(0x26233A), text: .init(0xE0DEF4), muted: .init(0x908CAA), accent: .init(0xEBBCBA)),
+        Theme(id: "githubDark", name: "GitHub Dark", isDark: true,
+              background: .init(0x0D1117), surface: .init(0x161B22), text: .init(0xC9D1D9), muted: .init(0x8B949E), accent: .init(0x58A6FF)),
+        Theme(id: "everforestDark", name: "Everforest Dark", isDark: true,
+              background: .init(0x2D353B), surface: .init(0x3D484D), text: .init(0xD3C6AA), muted: .init(0x9DA9A0), accent: .init(0xA7C080)),
+        Theme(id: "flexokiDark", name: "Flexoki Dark", isDark: true,
+              background: .init(0x100F0F), surface: .init(0x1C1B1A), text: .init(0xCECDC3), muted: .init(0x878580), accent: .init(0x3AA99F)),
+        Theme(id: "kanagawa", name: "Kanagawa", isDark: true,
+              background: .init(0x1F1F28), surface: .init(0x2A2A37), text: .init(0xDCD7BA), muted: .init(0xC8C093), accent: .init(0x7E9CD8)),
+        Theme(id: "melangeDark", name: "Melange Dark", isDark: true,
+              background: .init(0x292522), surface: .init(0x34302C), text: .init(0xECE1D7), muted: .init(0xC1A78E), accent: .init(0xEBC06D)),
     ]
 
     /// The theme with this id for the given appearance; `nil` for the
@@ -145,7 +165,7 @@ enum AppearanceMode: String, CaseIterable, Identifiable, Sendable {
 /// of its four designs, or a bundled family (see Resources/Fonts). Every
 /// choice keeps Dynamic Type and weights.
 enum FontChoice: String, CaseIterable, Identifiable, Sendable {
-    case standard, rounded, serif, monospaced, jetBrainsMono, iosevkaTerm
+    case standard, rounded, serif, monospaced, literata, atkinson, manrope, jetBrainsMono, iosevkaTerm
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -153,6 +173,9 @@ enum FontChoice: String, CaseIterable, Identifiable, Sendable {
         case .rounded: "Rounded"
         case .serif: "Serif"
         case .monospaced: "Mono"
+        case .literata: "Literata"
+        case .atkinson: "Atkinson"
+        case .manrope: "Manrope"
         case .jetBrainsMono: "JetBrains Mono"
         case .iosevkaTerm: "Iosevka Term"
         }
@@ -162,7 +185,7 @@ enum FontChoice: String, CaseIterable, Identifiable, Sendable {
     /// replaces the system font instead.
     var design: Font.Design {
         switch self {
-        case .standard, .jetBrainsMono, .iosevkaTerm: .default
+        case .standard, .literata, .atkinson, .manrope, .jetBrainsMono, .iosevkaTerm: .default
         case .rounded: .rounded
         case .serif: .serif
         case .monospaced: .monospaced
@@ -172,6 +195,9 @@ enum FontChoice: String, CaseIterable, Identifiable, Sendable {
     /// The bundled family's name, as its font files declare it.
     var family: String? {
         switch self {
+        case .literata: "Literata"
+        case .atkinson: "Atkinson Hyperlegible Next"
+        case .manrope: "Manrope"
         case .jetBrainsMono: "JetBrains Mono"
         case .iosevkaTerm: "Iosevka Term"
         case .standard, .rounded, .serif, .monospaced: nil
@@ -181,11 +207,23 @@ enum FontChoice: String, CaseIterable, Identifiable, Sendable {
     /// The PostScript names of the bundled files, regular first.
     var faceNames: [String] {
         switch self {
+        case .literata: ["Literata-Regular", "Literata-Medium", "Literata-SemiBold", "Literata-Bold"]
+        case .atkinson: ["AtkinsonHyperlegibleNext-Regular", "AtkinsonHyperlegibleNext-Medium",
+                         "AtkinsonHyperlegibleNext-SemiBold", "AtkinsonHyperlegibleNext-Bold"]
+        case .manrope: ["Manrope-Regular", "Manrope-Medium", "Manrope-SemiBold", "Manrope-Bold"]
         case .jetBrainsMono: ["JetBrainsMono-Regular", "JetBrainsMono-Medium", "JetBrainsMono-SemiBold", "JetBrainsMono-Bold"]
         case .iosevkaTerm: ["Iosevka-Term", "Iosevka-Term-Medium", "Iosevka-Term-Semibold", "Iosevka-Term-Bold"]
         case .standard, .rounded, .serif, .monospaced: []
         }
     }
+
+    /// Whether the bundled family is fixed-width.
+    var isMonospaced: Bool { self == .jetBrainsMono || self == .iosevkaTerm }
+
+    /// Whether the bundled family has Greek and Cyrillic as well as
+    /// Latin. Atkinson Hyperlegible Next is Latin only; it is here for
+    /// its legibility, and other scripts fall back to the system font.
+    var coversGreekAndCyrillic: Bool { self != .atkinson }
 
     /// This choice at a fixed size, whatever the app is set to: for the
     /// samples in Settings.
