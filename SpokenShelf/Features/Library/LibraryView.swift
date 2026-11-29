@@ -478,14 +478,16 @@ struct BookGroupView: View {
         case author(String)
         case narrator(String)
         case collection(String)
+        case downloaded
     }
 
     let kind: Kind
     @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
     @State private var grid = true
 
     var body: some View {
-        BooksCollection(books: books, grid: grid)
+        BooksCollection(books: books, grid: grid, emptyMessage: kind == .downloaded ? "No downloaded books." : "No books.")
             .themedScreen()
             .navigationTitle(title)
             .toolbar {
@@ -502,6 +504,7 @@ struct BookGroupView: View {
         switch kind {
         case .author(let name), .narrator(let name): name
         case .collection(let id): cache.collections.first { $0.id == id }?.name ?? "Collection"
+        case .downloaded: "Downloads"
         }
     }
 
@@ -516,6 +519,9 @@ struct BookGroupView: View {
             return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
         case .collection(let id):
             return (cache.collections.first { $0.id == id }?.bookIDs ?? []).compactMap { cache.book(id: $0) }
+        case .downloaded:
+            let books = downloads.completed.compactMap { cache.book(id: $0.id) ?? downloads.cachedItem(for: $0.id) }
+            return LibraryQuery.sorted(books, by: .title, progress: cache.progress)
         }
     }
 }

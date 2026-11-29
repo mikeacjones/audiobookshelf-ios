@@ -80,6 +80,7 @@ extension View {
             case .narrator(let name): BookGroupView(kind: .narrator(name))
             case .collection(let id): BookGroupView(kind: .collection(id))
             case .bookmarks: BookmarksView()
+            case .downloaded: BookGroupView(kind: .downloaded)
             }
         }
     }

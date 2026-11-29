@@ -35,6 +35,7 @@ struct SearchView: View {
     @State private var results = SearchIndex.Results()
     @State private var serverBooks: [LibraryItem] = []
     @State private var bookmarkResults: [BookmarkEntry] = []
+    @FocusState private var searchFocused: Bool
     @Environment(BookmarkStore.self) private var bookmarks
     @State private var recents: [String] = []
     private var recentStore: RecentSearches { RecentSearches(defaults: model.defaults) }
@@ -78,6 +79,11 @@ struct SearchView: View {
         .themedScreen()
         .navigationTitle("Search")
         .searchable(text: $query, prompt: "Titles, authors, narrators, series, bookmarks")
+        .searchFocused($searchFocused)
+        .onChange(of: model.searchFocusRequests, initial: true) { old, new in
+            // A request made before this tab was first shown still counts.
+            if new > 0, new != old || !searchFocused { searchFocused = true }
+        }
         .onSubmit(of: .search) { recentStore.add(query); recents = recentStore.items }
         .onAppear { recents = recentStore.items }
         .onChange(of: query) { _, new in

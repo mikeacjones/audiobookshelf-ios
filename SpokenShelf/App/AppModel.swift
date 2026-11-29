@@ -15,6 +15,8 @@ enum Route: Hashable {
     case collection(String)
     /// Every bookmark in the library.
     case bookmarks
+    /// The books downloaded to this device.
+    case downloaded
 }
 
 enum AppTab: Hashable {
@@ -60,6 +62,8 @@ final class AppModel {
     }
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
+    /// Bumped to ask the Search tab to put the cursor in its field.
+    private(set) var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
     private(set) var upNextCountdown: (item: LibraryItem, deadline: Date)?
     /// Why the next book can't start (offline and not downloaded).
@@ -440,6 +444,21 @@ final class AppModel {
         }
         play(item, at: bookmark.time, cause: .bookmark)
         return true
+    }
+
+    /// Opens the Search tab with the field ready to type in.
+    func showSearch() {
+        isPlayerPresented = false
+        searchPath = NavigationPath()
+        selectedTab = .search
+        searchFocusRequests += 1
+    }
+
+    /// Opens the books downloaded to this device, in the Library tab.
+    func showDownloads() {
+        isPlayerPresented = false
+        selectedTab = .library
+        libraryPath = NavigationPath([Route.downloaded])
     }
 
     /// Opens the list of every bookmark, in the Library tab (Home Screen

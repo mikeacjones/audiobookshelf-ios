@@ -48,6 +48,7 @@ struct RootView: View {
             if model.isDemo, case .signedOut = model.auth.state {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
             }
+            await QuickActionCenter.runPending(on: model)
             #if DEBUG
             await model.auth.debugAutoLoginIfRequested()
             #endif

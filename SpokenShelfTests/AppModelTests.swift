@@ -323,3 +323,16 @@ final class PlayerRestoreAndHistoryTests: XCTestCase {
         engine.teardown()
     }
 }
+
+final class QuickActionTests: XCTestCase {
+    /// The types here must be the ones Info.plist declares, or the system
+    /// hands the app an action it does not recognise.
+    func test_everyActionMatchesAnInfoPlistItem() throws {
+        let plist = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]])
+        let declared = plist.compactMap { $0["UIApplicationShortcutItemType"] as? String }
+        XCTAssertEqual(declared, QuickAction.allCases.map(\.type), "same actions, same order")
+        XCTAssertLessThanOrEqual(declared.count, 4, "the system shows at most four")
+        for type in declared { XCTAssertNotNil(QuickAction(type: type)) }
+        XCTAssertNil(QuickAction(type: "com.example.other"))
+    }
+}

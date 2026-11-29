@@ -195,6 +195,35 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 20), "the bookmark plays")
     }
 
+    /// The Home Screen quick actions, started the way a cold launch from
+    /// the icon's menu starts them. (A test cannot press the icon.)
+    func testQuickActionsOpenWhatTheyName() {
+        var app = XCUIApplication.demo(["-quickAction", "bookmarks"])
+        app.launch()
+        XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 20), "Bookmarks opens the list of bookmarks")
+        XCTAssertTrue(app.navigationBars["Bookmarks"].exists)
+        app.terminate()
+
+        app = XCUIApplication.demo(["-quickAction", "downloads"])
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Downloads"].waitForExistence(timeout: 20), "Downloads opens the downloaded books")
+        app.terminate()
+
+        app = XCUIApplication.demo(["-quickAction", "search"])
+        app.launch()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "Search opens the Search tab")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "with the field ready to type in")
+        app.terminate()
+
+        // Resume with nothing listened to yet in this launch's fresh demo
+        // state plays the book the demo left off in, or just opens Home.
+        app = XCUIApplication.demo(["-quickAction", "resume"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Resume leaves the app on Home")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "and shows no error")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()
