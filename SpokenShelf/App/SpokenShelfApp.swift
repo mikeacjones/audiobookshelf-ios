@@ -54,8 +54,15 @@ struct SpokenShelfApp: App {
                         // saved: go to that account, with its downloads and
                         // places, and drop this second copy of it.
                         if let identity = model.accountIdentity, let twin = accounts.twin(of: id, identity: identity) {
+                            // A slot that was another account before (it
+                            // has a name) keeps its row and its downloads:
+                            // it is only signed out again. Removing an
+                            // account is something the listener is asked
+                            // about, never a side effect of signing in.
+                            let wasAnAccount = accounts.saved.first { $0.id == id }?.label.isEmpty == false
+                            if wasAnAccount { model.signOut() }
                             switchAccount(twin.id)
-                            accounts.remove(id)
+                            if !wasAnAccount { accounts.remove(id) }
                             self.model?.showToast("Already signed in: switched to that account")
                             return
                         }
