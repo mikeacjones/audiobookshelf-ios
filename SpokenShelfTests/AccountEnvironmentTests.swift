@@ -17,15 +17,13 @@ final class AccountEnvironmentTests: XCTestCase {
         return environment
     }
 
-    func test_thePrimaryAccountKeepsTheLocationsTheAppAlwaysUsed() {
-        let primary = AccountEnvironment.live()
-        XCTAssertEqual(primary.id, AccountEnvironment.primaryID)
-        XCTAssertEqual(primary.keychain.service, Keychain().service, "an existing sign-in is found where it was left")
-        XCTAssertEqual(primary.databaseURL, LibraryDatabase.defaultURL())
-        XCTAssertEqual(primary.progressDirectory, PlaybackProgressStore.defaultDirectory())
-        XCTAssertEqual(primary.downloadsDirectory, DownloadStore.defaultDirectory())
-        XCTAssertEqual(primary.downloadSessionIdentifier, DownloadManager.sessionIdentifier, "downloads in flight still report to the app")
-        XCTAssertTrue(primary.defaults === UserDefaults.standard)
+    func test_theFirstAccountIsAnAccountLikeAnyOther() {
+        let first = AccountEnvironment.live()
+        XCTAssertEqual(first.id, AccountEnvironment.primaryID)
+        XCTAssertEqual(first.keychain.service, "tv.cruzjones.spokenshelf.account.primary")
+        XCTAssertTrue(first.databaseURL.path.hasSuffix("Accounts/primary/library.sqlite"))
+        XCTAssertFalse(first.defaults === UserDefaults.standard, "what it remembers is its own, apart from the settings")
+        XCTAssertTrue(first.settingsDefaults === UserDefaults.standard)
     }
 
     func test_anotherAccountSharesNothingWithThePrimaryOrWithAThird() {
@@ -126,12 +124,12 @@ final class AccountsTests: XCTestCase {
         let accounts = Accounts(defaults: defaults)
         XCTAssertEqual(accounts.saved.map(\.id), [AccountEnvironment.primaryID])
         XCTAssertEqual(accounts.activeID, AccountEnvironment.primaryID)
-        XCTAssertEqual(accounts.activeEnvironment.databaseURL, LibraryDatabase.defaultURL(), "an existing install's data is the primary account's")
         XCTAssertTrue(accounts.others.isEmpty)
     }
 
     func test_addedAccountsAndTheActiveOneSurviveARelaunch() {
         let accounts = Accounts(defaults: defaults)
+        accounts.setLabel("root · books.example.com", for: AccountEnvironment.primaryID)
         let second = accounts.add()
         accounts.setLabel("reader · books.example.com", for: second.id)
         accounts.activate(second.id)
@@ -141,7 +139,7 @@ final class AccountsTests: XCTestCase {
         XCTAssertEqual(relaunched.activeID, second.id)
         XCTAssertEqual(relaunched.saved.last?.label, "reader · books.example.com")
         XCTAssertEqual(relaunched.others.map(\.id), [AccountEnvironment.primaryID])
-        XCTAssertNotEqual(relaunched.activeEnvironment.databaseURL, LibraryDatabase.defaultURL())
+        XCTAssertNotEqual(relaunched.activeEnvironment.databaseURL, AccountEnvironment.live().databaseURL)
         relaunched.remove(second.id)
     }
 
@@ -271,16 +269,6 @@ final class UnifiedLibraryTests: XCTestCase {
         let first = accounts.add()
         XCTAssertEqual(accounts.add().id, first.id)
         XCTAssertEqual(accounts.saved.count, 2)
-    }
-
-    func test_thePrimaryIsNeverPrunedForHavingNoLabel() {
-        let defaults = UserDefaults(suiteName: "accounts-tests-\(UUID().uuidString)")!
-        let accounts = Accounts(defaults: defaults)
-        // An install from before accounts had labels, launched offline.
-        XCTAssertEqual(accounts.saved.first?.label, "")
-        let added = accounts.add()
-        accounts.activate(added.id)
-        XCTAssertTrue(accounts.saved.contains { $0.id == AccountEnvironment.primaryID })
     }
 
     func test_twoSavedAccountsWithTheSameServerAndUserAreRecognised() {

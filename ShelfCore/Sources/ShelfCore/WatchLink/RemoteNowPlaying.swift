@@ -27,7 +27,7 @@ public struct RemoteNowPlaying: Equatable, Sendable {
     /// as the phone's: the current chapter, or the whole book when that is
     /// the setting or there are no chapters.
     public func span(at now: Date) -> (start: Double, end: Double) {
-        let range = ScrubberRange.make(scope: state.progressScope ?? .chapter, chapter: chapter(at: now), duration: state.duration)
+        let range = ScrubberRange.make(scope: state.progressScope, chapter: chapter(at: now), duration: state.duration)
         return (range.start, range.end)
     }
 

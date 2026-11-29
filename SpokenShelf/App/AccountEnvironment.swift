@@ -14,9 +14,8 @@ struct AccountEnvironment: Sendable {
         case demo
     }
 
-    /// The first account an install has. It keeps the locations the app
-    /// used before there could be more than one, so nothing of an existing
-    /// listener's has to be moved.
+    /// The id of the account an install starts with. An account like any
+    /// other: it only needs a name before there is a list to give it one.
     static let primaryID = "primary"
 
     let id: String
@@ -44,18 +43,9 @@ struct AccountEnvironment: Sendable {
 
     var isDemo: Bool { kind == .demo }
 
-    /// A real account. The primary one is where the app has always kept
-    /// its data; any other has a folder, a Keychain service and a
-    /// defaults suite named for it.
+    /// A real account: a folder, a Keychain service and a defaults suite
+    /// named for it.
     static func live(id: String = primaryID) -> AccountEnvironment {
-        if id == primaryID {
-            return AccountEnvironment(
-                id: id, kind: .live, keychain: Keychain(), defaults: .standard, settingsDefaults: .standard,
-                databaseURL: LibraryDatabase.defaultURL(), progressDirectory: PlaybackProgressStore.defaultDirectory(),
-                downloadsDirectory: DownloadStore.defaultDirectory(), downloadSessionIdentifier: DownloadManager.sessionIdentifier,
-                clientFactory: APIClient.default, localMedia: nil, coverSession: nil
-            )
-        }
         let root = accountsDirectory.appendingPathComponent(id, isDirectory: true)
         return AccountEnvironment(
             id: id, kind: .live, keychain: Keychain(service: "tv.cruzjones.spokenshelf.account.\(id)"),
@@ -119,12 +109,6 @@ struct AccountEnvironment: Sendable {
 
     private static func defaultsSuite(for id: String) -> String { "tv.cruzjones.spokenshelf.account.\(id)" }
 
-    /// The keys of `defaults` that belong to the account. For the primary
-    /// account they sit among the settings in the standard defaults, so
-    /// erasing has to name them.
-    static let accountDefaultsKeys = ["library.selectedID", "home.hiddenSeries.v2", "player.lastItemID", "account.canEditCollections",
-                                      "player.pausedItem", "player.pausedAt", "watch.account.revision"]
-
     /// Removes everything the account has on this device: its secrets,
     /// its library, its downloads and its saved choices. For an account
     /// being removed for good.
@@ -137,12 +121,9 @@ struct AccountEnvironment: Sendable {
         for suffix in ["", "-wal", "-shm"] { try? fm.removeItem(atPath: databaseURL.path + suffix) }
         try? fm.removeItem(at: progressDirectory)
         try? fm.removeItem(at: downloadsDirectory)
-        if id == Self.primaryID || isDemo {
-            for key in Self.accountDefaultsKeys { defaults.removeObject(forKey: key) }
-            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("library.options.") { defaults.removeObject(forKey: key) }
-        } else {
-            defaults.removePersistentDomain(forName: Self.defaultsSuite(for: id))
-            try? fm.removeItem(at: Self.accountsDirectory.appendingPathComponent(id, isDirectory: true))
-        }
+        // The demo resets itself each launch (DemoMode.resetLocalState).
+        guard !isDemo else { return }
+        defaults.removePersistentDomain(forName: Self.defaultsSuite(for: id))
+        try? fm.removeItem(at: Self.accountsDirectory.appendingPathComponent(id, isDirectory: true))
     }
 }

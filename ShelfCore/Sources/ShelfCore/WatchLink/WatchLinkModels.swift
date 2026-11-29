@@ -132,20 +132,11 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     public var skipForward: Double
     public var sleepTimer: SleepTimer
     /// With `sleepTimer == .endOfChapter`: how many chapter ends are left,
-    /// when more than one. A field of its own, not a new case, so a watch
-    /// app from before it still reads the state (as "end of chapter").
+    /// when more than one.
     public var sleepChaptersLeft: Int?
     /// What the phone's progress bar covers, so the watch's covers the
-    /// same. Nil from a phone app that predates it: the chapter, as the
-    /// watch always showed.
-    public var progressScope: ScrubberScope? {
-        get { progressScopeName.flatMap(ScrubberScope.init(rawValue:)) }
-        set { progressScopeName = newValue?.rawValue }
-    }
-    /// Sent as its name, not as the enum: a watch app older than a scope
-    /// added later then reads one it does not know as "not said" instead
-    /// of failing to read the whole state.
-    public var progressScopeName: String?
+    /// same.
+    public var progressScope: ScrubberScope
     /// As `WatchShelfBook.timeRate`, for the loaded book.
     public var timeRate: Double?
     public var undo: Undo?
@@ -170,7 +161,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         skipForward: Double = 30,
         sleepTimer: SleepTimer = .off,
         sleepChaptersLeft: Int? = nil,
-        progressScope: ScrubberScope? = nil,
+        progressScope: ScrubberScope = .chapter,
         timeRate: Double? = nil,
         undo: Undo? = nil
     ) {
@@ -187,7 +178,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         self.skipForward = skipForward
         self.sleepTimer = sleepTimer
         self.sleepChaptersLeft = sleepChaptersLeft
-        self.progressScopeName = progressScope?.rawValue
+        self.progressScope = progressScope
         self.undo = undo
     }
 

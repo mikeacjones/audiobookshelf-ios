@@ -384,46 +384,10 @@ final class BookListsTests: XCTestCase {
         XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["d", "a", "b", "c"], "a move to where it is changes nothing")
     }
 
-    /// A store from before lists (schema 1) opens with its collections
-    /// carried over and everything else intact.
-    func test_aVersionOneStoreMigratesItsCollectionsToLists() throws {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("v1-\(UUID().uuidString).sqlite")
-        defer { try? FileManager.default.removeItem(at: url) }
-        do {
-            let old = try SQLiteConnection(path: url.path)
-            try old.execute(LibraryDatabase.schemaV1)
-            try old.execute("PRAGMA user_version = 1")
-            try old.run("INSERT INTO collections (id, libraryId, name, description) VALUES ('c1', 'lib', 'Classics', 'Old books')")
-            try old.runMany("INSERT INTO collection_books (collectionId, bookId, position) VALUES (?, ?, ?)",
-                            [[.text("c1"), .text("b2"), .int(0)], [.text("c1"), .text("b1"), .int(1)]])
-            try old.run("INSERT INTO bookmarks (itemId, time, title, createdAt) VALUES ('b1', 10, 'kept', 5)")
-            try old.run("INSERT INTO queue (itemId, position) VALUES ('b1', 0)")
-            try old.run("INSERT INTO pending_ops (kind, itemId, payload, createdAt) VALUES ('hideSeries', 's', x'00', 1)")
-        }
-        let migrated = try LibraryDatabase(url: url)
-        let lists = try migrated.lists(libraryID: "lib")
-        XCTAssertEqual(lists.map(\.name), ["Classics"])
-        XCTAssertEqual(lists.first?.kind, .collection)
-        XCTAssertEqual(lists.first?.id, "c1")
-        XCTAssertEqual(lists.first?.serverID, "c1")
-        XCTAssertEqual(lists.first?.state, .saved)
-        XCTAssertEqual(lists.first?.description, "Old books")
-        XCTAssertEqual(lists.first?.bookIDs, ["b2", "b1"], "in order")
-        XCTAssertEqual(try migrated.collections(libraryID: "lib").map(\.name), ["Classics"])
-        XCTAssertEqual(try migrated.writer.scalarInt("SELECT COUNT(*) FROM bookmarks"), 1)
-        XCTAssertEqual(try migrated.writer.scalarInt("SELECT COUNT(*) FROM queue"), 1)
-        XCTAssertEqual(try migrated.writer.scalarInt("SELECT COUNT(*) FROM pending_ops"), 1)
-        XCTAssertEqual(try migrated.writer.scalarInt("PRAGMA user_version"), 2)
-        // Opening it again changes nothing.
-        XCTAssertEqual(try LibraryDatabase(url: url).lists(libraryID: "lib").count, 1)
-    }
-
-    func test_operationsQueuedByAnOlderAppStillDecode() throws {
-        let old = try JSONEncoder().encode(PendingOperation.createBookmark(itemID: "b", time: 5, title: "t"))
-        XCTAssertEqual(try JSONDecoder().decode(PendingOperation.self, from: old), .createBookmark(itemID: "b", time: 5, title: "t"))
-        let new = PendingOperation.listDelete(itemID: "k", serverID: "s", kind: .playlist)
-        XCTAssertEqual(try JSONDecoder().decode(PendingOperation.self, from: JSONEncoder().encode(new)), new)
-        XCTAssertEqual(new.itemID, "k")
-        XCTAssertEqual(new.kind, "listDelete")
+    func test_listOperationsSurviveTheQueue() throws {
+        let op = PendingOperation.listDelete(itemID: "k", serverID: "s", kind: .playlist)
+        XCTAssertEqual(try JSONDecoder().decode(PendingOperation.self, from: JSONEncoder().encode(op)), op)
+        XCTAssertEqual(op.itemID, "k")
+        XCTAssertEqual(op.kind, "listDelete")
     }
 }

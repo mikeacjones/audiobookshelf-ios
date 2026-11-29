@@ -329,23 +329,10 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertTrue(RemoteNowPlaying(player: state, shelf: shelf)!.coversChapter(at: t0))
     }
 
-    /// The scope crosses the link as a name. A state from a phone that
-    /// predates it, and one naming a scope this build does not know, both
-    /// still decode and mean the chapter.
-    func test_progressScopeSurvivesEncodingAndUnknownOrMissingValuesDecode() throws {
+    func test_progressScopeCrossesTheLink() throws {
         let state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 110, duration: 300, asOf: t0, progressScope: .book)
         let data = try JSONEncoder().encode(state)
         XCTAssertEqual(try JSONDecoder().decode(PhonePlayerState.self, from: data).progressScope, .book)
-
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        object["progressScopeName"] = "a-scope-from-the-future"
-        let future = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
-        XCTAssertNil(future.progressScope)
-        XCTAssertEqual(future.title, "Book 1", "the rest of the state is still read")
-
-        object.removeValue(forKey: "progressScopeName")
-        let older = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
-        XCTAssertNil(older.progressScope)
     }
 
     func test_theWatchRemembersThePhonesScopeForItsOwnPlayer() {
@@ -359,27 +346,18 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .book, "a phone that says nothing changes nothing")
     }
 
-    /// The chapter count travels in a field of its own, so a watch app
-    /// from before it still decodes the state and shows "end of chapter".
-    func test_sleepAfterSeveralChaptersIsLabelledAndOlderStatesStillDecode() throws {
+    func test_sleepAfterSeveralChaptersIsLabelled() {
         var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", duration: 300, asOf: t0,
                                      sleepTimer: .endOfChapter, sleepChaptersLeft: 3)
         let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
         XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep after 3 chapters")
         state.sleepChaptersLeft = 1
         XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep at end of chapter")
-
-        // What an older phone sends has no such field.
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        object.removeValue(forKey: "sleepChaptersLeft")
-        let older = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
-        XCTAssertNil(older.sleepChaptersLeft)
-        XCTAssertEqual(older.sleepTimer, .endOfChapter)
     }
 
     /// The phone decides whether time left is shown at the playback speed
     /// and sends the speed to use; the watch only divides.
-    func test_timeLeftFollowsTheRateThePhoneGivesAndOlderStatesStillDecode() throws {
+    func test_timeLeftFollowsTheRateThePhoneGives() {
         var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0,
                                      progressScope: .book, timeRate: 2)
         let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
@@ -395,10 +373,6 @@ final class WatchLinkTests: XCTestCase {
         onShelf.timeRate = nil
         XCTAssertEqual(onShelf.timeLeft, 3000, accuracy: 0.01)
 
-        // A phone app from before the field sends neither.
-        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(onShelf)) as? [String: Any])
-        object.removeValue(forKey: "timeRate")
-        XCTAssertNil(try JSONDecoder().decode(WatchShelfBook.self, from: JSONSerialization.data(withJSONObject: object)).timeRate)
         state.timeRate = 2
         XCTAssertFalse(state.tellsTheSame(as: PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0, progressScope: .book)),
                        "a change of rate is news to the watch")

@@ -25,10 +25,6 @@ protocol CloudKeyValueStore: AnyObject {
 @MainActor
 final class SettingsSync {
     static let enabledKey = "settings.icloudSync"
-    /// The newest settings layout this build understands. A cloud copy
-    /// written by a newer build is left alone.
-    static let layoutVersion = 2
-    static let versionKey = "settings.layoutVersion"
     /// A value larger than this is not sent: the whole store holds 1 MB.
     static let largestValue = 200_000
 
@@ -145,9 +141,6 @@ final class SettingsSync {
                 reconcile()
             }
         }
-        // A newer build's settings may mean things this one does not know.
-        if let version = cloud.object(forKey: Self.versionKey) as? Int, version > Self.layoutVersion { return }
-
         let cloudKeys = cloud.keys.filter { !$0.hasPrefix("at.") && isSynced($0) }
         let localKeys = defaults.dictionaryRepresentation().keys.filter(isSynced)
         var pulled: [String] = []
@@ -184,10 +177,7 @@ final class SettingsSync {
                 pushedAny = true
             }
         }
-        if pushedAny {
-            cloud.set(Self.layoutVersion, forKey: Self.versionKey)
-            cloud.synchronize()
-        }
+        if pushedAny { cloud.synchronize() }
         if !pulled.isEmpty { onPulled?(pulled) }
     }
 

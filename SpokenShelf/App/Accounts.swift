@@ -46,7 +46,7 @@ final class Accounts {
     /// so backing out of adding does not leave a row behind each time.
     @discardableResult
     func add() -> Saved {
-        if let unused = saved.first(where: { $0.label.isEmpty && $0.id != activeID && $0.id != AccountEnvironment.primaryID }) { return unused }
+        if let unused = saved.first(where: { $0.label.isEmpty && $0.id != activeID }) { return unused }
         let account = Saved(id: UUID().uuidString.lowercased(), label: "")
         saved.append(account)
         persist()
@@ -55,13 +55,12 @@ final class Accounts {
 
     /// Leaving an account that was added and never signed in to takes
     /// it off the list: it has nothing, and "Not signed in" rows would
-    /// otherwise pile up. Never the primary: an install from before
-    /// accounts had names can be signed in there with no label yet.
+    /// otherwise pile up.
     func activate(_ id: String) {
         guard saved.contains(where: { $0.id == id }) else { return }
         let left = activeID
         activeID = id
-        if left != id, left != AccountEnvironment.primaryID, saved.first(where: { $0.id == left })?.label.isEmpty == true {
+        if left != id, saved.first(where: { $0.id == left })?.label.isEmpty == true {
             AccountEnvironment.live(id: left).eraseEverything()
             saved.removeAll { $0.id == left }
         }

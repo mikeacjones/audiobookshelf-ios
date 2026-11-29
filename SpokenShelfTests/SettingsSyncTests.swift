@@ -228,19 +228,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(pad.object(forKey: SettingsStore.Key.removeFinished))
     }
 
-    func test_aCloudCopyFromANewerBuildIsLeftAlone() async {
-        let (phone, phoneSync) = device()
-        phone.set(10, forKey: SettingsStore.Key.skipBack)
-        phoneSync.start()
-        let newer = account.device()
-        newer.set(SettingsSync.layoutVersion + 1, forKey: SettingsSync.versionKey)
-        newer.set("something this build does not understand", forKey: SettingsStore.Key.skipBack)
-        newer.set(clock.timeIntervalSince1970 + 1000, forKey: "at." + SettingsStore.Key.skipBack)
-        newer.synchronize()
-        await settle()
-        XCTAssertEqual(phone.integer(forKey: SettingsStore.Key.skipBack), 10)
-    }
-
     func test_aValueTooLargeForTheStoreIsNotSent() async {
         let (phone, phoneSync) = device()
         let (pad, padSync) = device()

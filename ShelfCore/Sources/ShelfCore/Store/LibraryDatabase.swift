@@ -54,40 +54,18 @@ public final class LibraryDatabase: Sendable {
 
     // MARK: - Schema
 
+    /// Creates the tables. There is one schema and no steps between
+    /// versions: nothing released has a store to bring forward.
     private static func migrate(_ db: SQLiteConnection) throws {
         let version = try db.scalarInt("PRAGMA user_version") ?? 0
-        guard version < schemaVersion else { return }
+        guard version != schemaVersion else { return }
         try db.transaction {
-            // One step per version, each taking the store from the one
-            // before, so a store of any age arrives at the newest.
-            if version < 1 { try db.execute(schemaV1) }
-            if version < 2 { try db.execute(schemaV2) }
+            try db.execute(schema)
             try db.execute("PRAGMA user_version = \(schemaVersion)")
         }
     }
 
-    /// Playlists join collections as "lists", each known by a key made on
-    /// the device (for a list from the server, the server's id) with the
-    /// server id beside it, empty until the server has the list.
-    private static let schemaV2 = """
-    CREATE TABLE IF NOT EXISTS lists (
-        key TEXT PRIMARY KEY, serverId TEXT, kind TEXT NOT NULL, libraryId TEXT NOT NULL,
-        name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0
-    );
-    CREATE INDEX IF NOT EXISTS lists_library ON lists(libraryId);
-    CREATE TABLE IF NOT EXISTS list_books (
-        listKey TEXT NOT NULL, bookId TEXT NOT NULL, position INTEGER NOT NULL,
-        PRIMARY KEY (listKey, bookId)
-    );
-    INSERT OR IGNORE INTO lists (key, serverId, kind, libraryId, name, description, state, createdAt)
-        SELECT id, id, 'collection', libraryId, name, description, 'saved', 0 FROM collections;
-    INSERT OR IGNORE INTO list_books (listKey, bookId, position)
-        SELECT collectionId, bookId, position FROM collection_books;
-    DROP TABLE IF EXISTS collection_books;
-    DROP TABLE IF EXISTS collections;
-    """
-
-    static let schemaV1 = """
+    static let schema = """
     CREATE TABLE IF NOT EXISTS libraries (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, mediaType TEXT NOT NULL, displayOrder INTEGER
     );
@@ -114,12 +92,17 @@ public final class LibraryDatabase: Sendable {
     CREATE TABLE IF NOT EXISTS authors (
         id TEXT PRIMARY KEY, libraryId TEXT NOT NULL, name TEXT NOT NULL, lastFirst TEXT, numBooks INTEGER
     );
-    CREATE TABLE IF NOT EXISTS collections (
-        id TEXT PRIMARY KEY, libraryId TEXT NOT NULL, name TEXT NOT NULL, description TEXT
+    -- Playlists and collections: each known by a key made on the device
+    -- (for a list from the server, the server's id) with the server id
+    -- beside it, empty until the server has the list.
+    CREATE TABLE IF NOT EXISTS lists (
+        key TEXT PRIMARY KEY, serverId TEXT, kind TEXT NOT NULL, libraryId TEXT NOT NULL,
+        name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0
     );
-    CREATE TABLE IF NOT EXISTS collection_books (
-        collectionId TEXT NOT NULL, bookId TEXT NOT NULL, position INTEGER NOT NULL,
-        PRIMARY KEY (collectionId, bookId)
+    CREATE INDEX IF NOT EXISTS lists_library ON lists(libraryId);
+    CREATE TABLE IF NOT EXISTS list_books (
+        listKey TEXT NOT NULL, bookId TEXT NOT NULL, position INTEGER NOT NULL,
+        PRIMARY KEY (listKey, bookId)
     );
     CREATE TABLE IF NOT EXISTS progress (
         itemId TEXT PRIMARY KEY, progressId TEXT, duration REAL, progress REAL, currentTime REAL,
