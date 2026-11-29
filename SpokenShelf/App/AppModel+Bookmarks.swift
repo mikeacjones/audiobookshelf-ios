@@ -1,0 +1,80 @@
+import ShelfCore
+import SwiftUI
+
+/// Bookmarks: adding one, playing from one, and transcribing the passage
+/// at one. Where a bookmark screen or shortcut asks the app to act.
+extension AppModel {
+
+    /// Bookmarks the position of the loaded book, noted with the chapter
+    /// and the time unless a note is given. The one way to add a bookmark:
+    /// the player, CarPlay and Shortcuts all call it. A second already
+    /// bookmarked keeps its note unless a new one is given: the server
+    /// holds one bookmark per second, and adding must never cost a note
+    /// someone wrote.
+    @discardableResult
+    func addBookmarkHere(note: String? = nil) -> Bool {
+        guard let item = player.loadedItem else { return false }
+        let time = player.currentTime
+        let given = note.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        if given == nil, bookmarks.bookmarks(for: item.id).contains(where: { $0.time == BookmarkStore.key(time) }) {
+            showToast("Already bookmarked here")
+            return true
+        }
+        let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
+        Task {
+            await bookmarks.add(itemID: item.id, time: time, title: given ?? automatic)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showToast("Bookmark added")
+        }
+        return true
+    }
+
+    /// A downloaded book's files as the transcriber wants them.
+    func downloadedTracks(of itemID: String) -> [PassageTranscriber.Track]? {
+        downloads.localTracks(for: itemID)?.map { PassageTranscriber.Track(url: $0.url, startOffset: $0.startOffset, duration: $0.duration) }
+    }
+
+    /// Whether a bookmark's passage can be transcribed now: only from a
+    /// book whose audio is on this device.
+    func canTranscribeNow(_ bookmark: Bookmark) -> Bool { downloads.isComplete(bookmark.libraryItemId) }
+
+    /// Puts the words spoken around a bookmark into its note. Says in
+    /// plain words when it cannot.
+    func transcribe(_ bookmark: Bookmark) {
+        guard !transcribing.contains(bookmark.id) else { return }
+        transcribing.insert(bookmark.id)
+        Task {
+            defer { transcribing.remove(bookmark.id) }
+            do {
+                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time)
+                // The note as it is now: it may have been edited meanwhile.
+                guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
+                let automatic = current.displayTitle != current.title || current.title.isEmpty
+                await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch let failure as TranscriptionFailure {
+                showToast(failure.message)
+            } catch {
+                showToast("That passage couldn't be transcribed.")
+            }
+        }
+    }
+
+    /// Plays a book from one of its bookmarks, wherever the bookmark was
+    /// listed. False, saying why, when the bookmark has since been deleted
+    /// or its book is not one this device has.
+    @discardableResult
+    func play(bookmark: Bookmark) -> Bool {
+        guard bookmarks.bookmarks(for: bookmark.libraryItemId).contains(where: { $0.time == bookmark.time }) else {
+            showToast("That bookmark was removed")
+            return false
+        }
+        guard let item = knownBook(id: bookmark.libraryItemId) else {
+            showToast("That book is no longer in your library")
+            return false
+        }
+        play(item, at: bookmark.time, cause: .bookmark)
+        return true
+    }
+
+}

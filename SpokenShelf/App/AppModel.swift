@@ -68,7 +68,7 @@ final class AppModel {
     /// The book being added to a playlist, while that sheet is up.
     var addingToList: LibraryItem?
     /// Bumped to ask the Search tab to put the cursor in its field.
-    private(set) var searchFocusRequests = 0
+    var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
     private(set) var upNextCountdown: (item: LibraryItem, deadline: Date)?
     /// Why the next book can't start (offline and not downloaded).
@@ -416,68 +416,7 @@ final class AppModel {
         }
     }
 
-    private static let canEditCollectionsKey = "account.canEditCollections"
-
-    // MARK: Lists
-
-    /// The books of a list this device has and that are not finished, in
-    /// the list's order.
-    private func unfinishedBooks(of list: BookList) -> [LibraryItem] {
-        list.bookIDs.compactMap(knownBook).filter { cache.progress(for: $0.id)?.isFinished != true }
-    }
-
-    /// Plays a list: its first unfinished book now, the rest next in Up
-    /// Next, in order. Up Next already carries on from one book to the
-    /// next, so a list needs no queue of its own.
-    func play(list: BookList) {
-        let books = unfinishedBooks(of: list)
-        guard let first = books.first else {
-            showToast("Every book in this list is finished")
-            return
-        }
-        for book in books.dropFirst().reversed() { queue.playNext(book.id) }
-        queue.remove(first.id)
-        play(first)
-    }
-
-    func addToUpNext(list: BookList) {
-        let books = unfinishedBooks(of: list).filter { $0.id != player.loadedItem?.id }
-        for book in books { queue.append(book.id) }
-        showToast(books.isEmpty ? "Nothing to add" : (books.count == 1 ? "1 book added to Up Next" : "\(books.count) books added to Up Next"))
-    }
-
-    func download(list: BookList) {
-        for book in list.bookIDs.compactMap(knownBook) where downloads.record(for: book.id) == nil { download(book) }
-    }
-
-    private func restoreLastBook() {
-        guard let id = defaults.string(forKey: Self.lastItemKey),
-              let item = cache.book(id: id) ?? downloads.cachedItem(for: id) else { return }
-        player.restore(item: item, chapters: cache.details(for: id)?.chapters ?? [])
-    }
-
-    private func rememberLoaded(_ item: LibraryItem) {
-        defaults.set(item.id, forKey: Self.lastItemKey)
-    }
-
-    func signOut() {
-        liveUpdates.stop()
-        player.teardown()
-        defaults.removeObject(forKey: Self.lastItemKey)
-        cache.eraseAll()
-        queue.removeAll()
-        history.eraseAll()
-        isPlayerPresented = false
-        isSettingsPresented = false
-        homePath = NavigationPath()
-        libraryPath = NavigationPath()
-        searchPath = NavigationPath()
-        auth.signOut()
-        systemSearch.forget()
-        bookLists.canEditCollections = false
-        defaults.removeObject(forKey: Self.canEditCollectionsKey)
-        bookLists.refresh()
-    }
+    static let canEditCollectionsKey = "account.canEditCollections"
 
     // MARK: Playback actions
 
@@ -535,47 +474,53 @@ final class AppModel {
         }
     }
 
-    func openPlayer(_ item: LibraryItem? = nil) {
-        if let item, player.loadedItem?.id != item.id { play(item) }
-        isPlayerPresented = true
+    // MARK: Bookmarks, lists and navigation: see AppModel+Bookmarks.swift,
+    // AppModel+Lists.swift and AppModel+Navigation.swift
+
+    private func restoreLastBook() {
+        guard let id = defaults.string(forKey: Self.lastItemKey),
+              let item = cache.book(id: id) ?? downloads.cachedItem(for: id) else { return }
+        player.restore(item: item, chapters: cache.details(for: id)?.chapters ?? [])
     }
 
-    func show(_ route: Route) {
-        switch selectedTab {
-        case .home: homePath.append(route)
-        case .library: libraryPath.append(route)
-        case .search: searchPath.append(route)
-        }
+    private func rememberLoaded(_ item: LibraryItem) {
+        defaults.set(item.id, forKey: Self.lastItemKey)
     }
 
-    // MARK: Bookmarks
+    func signOut() {
+        liveUpdates.stop()
+        player.teardown()
+        defaults.removeObject(forKey: Self.lastItemKey)
+        cache.eraseAll()
+        queue.removeAll()
+        history.eraseAll()
+        isPlayerPresented = false
+        isSettingsPresented = false
+        homePath = NavigationPath()
+        libraryPath = NavigationPath()
+        searchPath = NavigationPath()
+        auth.signOut()
+        systemSearch.forget()
+        bookLists.canEditCollections = false
+        defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        bookLists.refresh()
+    }
 
-    /// Bookmarks the position of the loaded book, noted with the chapter
-    /// and the time unless a note is given. The one way to add a bookmark:
-    /// the player, CarPlay and Shortcuts all call it. A second already
-    /// bookmarked keeps its note unless a new one is given: the server
-    /// holds one bookmark per second, and adding must never cost a note
-    /// someone wrote.
-    @discardableResult
-    func addBookmarkHere(note: String? = nil) -> Bool {
-        guard let item = player.loadedItem else { return false }
-        let time = player.currentTime
-        let given = note.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
-        if given == nil, bookmarks.bookmarks(for: item.id).contains(where: { $0.time == BookmarkStore.key(time) }) {
-            showToast("Already bookmarked here")
-            return true
-        }
-        let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        Task {
-            await bookmarks.add(itemID: item.id, time: time, title: given ?? automatic)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            showToast("Bookmark added")
-        }
-        return true
+    /// A book this device can show and play: in the library on screen, or
+    /// downloaded.
+    func knownBook(id: String) -> LibraryItem? {
+        cache.book(id: id) ?? downloads.cachedItem(for: id)
+    }
+
+    /// What Home shows now, by the listener's settings. Home, CarPlay,
+    /// Siri suggestions and cover preloading all ask here, so they agree.
+    func homeSections() -> HomeSections {
+        HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
+                     hidesFinished: !settings.homeShowsFinished)
     }
 
     /// Bookmarks whose passage is being transcribed now (`Bookmark.id`).
-    private(set) var transcribing: Set<String> = []
+    var transcribing: Set<String> = []
 
     /// Whether this device can turn audio into text at all.
     var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
@@ -596,104 +541,6 @@ final class AppModel {
         language: { [weak self] itemID in await self?.knownBook(id: itemID)?.media.metadata.language },
         engine: Self.usesScriptedSpeech ? ScriptedSpeechEngine() : SystemSpeechEngine()
     )
-
-    /// A downloaded book's files as the transcriber wants them.
-    private func downloadedTracks(of itemID: String) -> [PassageTranscriber.Track]? {
-        downloads.localTracks(for: itemID)?.map { PassageTranscriber.Track(url: $0.url, startOffset: $0.startOffset, duration: $0.duration) }
-    }
-
-    /// Whether a bookmark's passage can be transcribed now: only from a
-    /// book whose audio is on this device.
-    func canTranscribeNow(_ bookmark: Bookmark) -> Bool { downloads.isComplete(bookmark.libraryItemId) }
-
-    /// Puts the words spoken around a bookmark into its note. Says in
-    /// plain words when it cannot.
-    func transcribe(_ bookmark: Bookmark) {
-        guard !transcribing.contains(bookmark.id) else { return }
-        transcribing.insert(bookmark.id)
-        Task {
-            defer { transcribing.remove(bookmark.id) }
-            do {
-                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time)
-                // The note as it is now: it may have been edited meanwhile.
-                guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
-                let automatic = current.displayTitle != current.title || current.title.isEmpty
-                await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch let failure as TranscriptionFailure {
-                showToast(failure.message)
-            } catch {
-                showToast("That passage couldn't be transcribed.")
-            }
-        }
-    }
-
-    /// A book this device can show and play: in the library on screen, or
-    /// downloaded.
-    func knownBook(id: String) -> LibraryItem? {
-        cache.book(id: id) ?? downloads.cachedItem(for: id)
-    }
-
-    /// Plays a book from one of its bookmarks, wherever the bookmark was
-    /// listed. False, saying why, when the bookmark has since been deleted
-    /// or its book is not one this device has.
-    @discardableResult
-    func play(bookmark: Bookmark) -> Bool {
-        guard bookmarks.bookmarks(for: bookmark.libraryItemId).contains(where: { $0.time == bookmark.time }) else {
-            showToast("That bookmark was removed")
-            return false
-        }
-        guard let item = knownBook(id: bookmark.libraryItemId) else {
-            showToast("That book is no longer in your library")
-            return false
-        }
-        play(item, at: bookmark.time, cause: .bookmark)
-        return true
-    }
-
-    /// Opens the Search tab with the field ready to type in.
-    func showSearch() {
-        isPlayerPresented = false
-        searchPath = NavigationPath()
-        selectedTab = .search
-        searchFocusRequests += 1
-    }
-
-    /// Opens the books downloaded to this device, in the Library tab.
-    func showDownloads() {
-        isPlayerPresented = false
-        selectedTab = .library
-        libraryPath = NavigationPath([Route.downloaded])
-    }
-
-    /// Opens every account's library side by side, in the Library tab.
-    func showAllAccounts() {
-        isPlayerPresented = false
-        isSettingsPresented = false
-        selectedTab = .library
-        libraryPath = NavigationPath([Route.allAccounts])
-    }
-
-    /// Opens the list of every bookmark, in the Library tab (Home Screen
-    /// quick actions and deep links).
-    func showBookmarks() {
-        isPlayerPresented = false
-        selectedTab = .library
-        libraryPath = NavigationPath([Route.bookmarks])
-    }
-
-    /// From the player's "Go to Book": close the player and open detail.
-    func goToBook(_ id: String) {
-        isPlayerPresented = false
-        show(.book(id))
-    }
-
-    /// What Home shows now, by the listener's settings. Home, CarPlay,
-    /// Siri suggestions and cover preloading all ask here, so they agree.
-    func homeSections() -> HomeSections {
-        HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
-                     hidesFinished: !settings.homeShowsFinished)
-    }
 
     // MARK: Up Next
 

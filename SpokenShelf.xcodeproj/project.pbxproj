@@ -18,6 +18,7 @@
 		11E238C89C5B9CB3C2674389 /* demo-cover-li-the-time-machine.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3C76B23F0BBD2DC508BB4A55 /* demo-cover-li-the-time-machine.jpg */; };
 		128DD8A96C7212B141889013 /* demo-cover-li-around-the-world-in-eighty-days.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EBB1B4308D9E30EFCD67AF5B /* demo-cover-li-around-the-world-in-eighty-days.jpg */; };
 		132335432C07C52D803FC4E1 /* SOURCES.md in Resources */ = {isa = PBXBuildFile; fileRef = E25CD3F9F1A087B70B781F3F /* SOURCES.md */; };
+		167879BFBB178793F0793E7A /* AppModel+Bookmarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9792B8A6E9DA93DDE89837 /* AppModel+Bookmarks.swift */; };
 		1757C7C64448DFF7B9BB3039 /* demo-cover-li-a-princess-of-mars.jpg in Resources */ = {isa = PBXBuildFile; fileRef = F1BE9BD01BD82F72D42843F8 /* demo-cover-li-a-princess-of-mars.jpg */; };
 		17F526CF72598C63B0AC52EF /* LibraryCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC88A5555D014E5C9AFB6F3 /* LibraryCacheTests.swift */; };
 		18AAB012F207AE80A0C50BD0 /* demo-cover-li-jos-boys.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 74D69B04E02C66F41B221FE7 /* demo-cover-li-jos-boys.jpg */; };
@@ -62,6 +63,7 @@
 		3F5BFC3FD73DC43BFAE9222C /* BookListsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C03F42E6D267D9388345AC7 /* BookListsTests.swift */; };
 		400AF7D0E57B483624B51583 /* demo-cover-li-sense-and-sensibility.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 149692917DF88C5D77D7C8CA /* demo-cover-li-sense-and-sensibility.jpg */; };
 		40E34A59D6719ED44A94222B /* demo-cover-li-a-tale-of-two-cities.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0E4EB1A5814338EA24D47F04 /* demo-cover-li-a-tale-of-two-cities.jpg */; };
+		41648707A39C987E0D7438F5 /* AppModel+Lists.swift in Sources */ = {isa = PBXBuildFile; fileRef = E79D0F2E37F0C8F5B17EBDB6 /* AppModel+Lists.swift */; };
 		41EC41FEAACA810972D6C842 /* demo-cover-li-ozma-of-oz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FDABDB280C4C28B9161984E0 /* demo-cover-li-ozma-of-oz.jpg */; };
 		4314DEA500CE53C336A14BE0 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03FD05DB22A2FB88ACF21F6 /* LibraryView.swift */; };
 		4BA30C7DF2C410B86D2C6A75 /* demo-cover-li-the-invisible-man.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3F2E1B06EAAE1406B12C2D37 /* demo-cover-li-the-invisible-man.jpg */; };
@@ -183,6 +185,7 @@
 		EEAA1CD00AD4CEE0B736D8E2 /* AccessibilityAuditTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CC042FD8B67B42133B930D37 /* AccessibilityAuditTests.swift */; };
 		F02075E6450ABCDB770A193F /* JetBrainsMono-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = A9EF87E69275D72DD5D2FB49 /* JetBrainsMono-SemiBold.ttf */; };
 		F15793034F7D5748F8A03054 /* AppShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4B1A98C44C623404F1B35FCE /* AppShell.swift */; };
+		F30643A556EECACAD1A76DF6 /* AppModel+Navigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE73F3AA057276EE990F3ED /* AppModel+Navigation.swift */; };
 		F363439913D2AE551F239CBA /* AtkinsonHyperlegibleNext-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 3497D80952D22CFF42FA1824 /* AtkinsonHyperlegibleNext-Medium.ttf */; };
 		F4560D1E74B2A9B726341F11 /* DemoServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AF1B943771034AC39F30A5D /* DemoServerTests.swift */; };
 		F4FA65F949C9C14302A89718 /* demo-cover-li-the-hound-of-the-baskervilles.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 4FB07C49E89DE297C98D9648 /* demo-cover-li-the-hound-of-the-baskervilles.jpg */; };
@@ -395,6 +398,7 @@
 		A86AC6EAB27C9210E47AF1D1 /* ScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotTests.swift; sourceTree = "<group>"; };
 		A9EF87E69275D72DD5D2FB49 /* JetBrainsMono-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-SemiBold.ttf"; sourceTree = "<group>"; };
 		AA90A032684A4888CE2E6D77 /* demo-audio-scandal-in-bohemia-2.m4a */ = {isa = PBXFileReference; path = "demo-audio-scandal-in-bohemia-2.m4a"; sourceTree = "<group>"; };
+		AAE73F3AA057276EE990F3ED /* AppModel+Navigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Navigation.swift"; sourceTree = "<group>"; };
 		AF542FDE4CBCF37163D7339D /* ThemeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThemeTests.swift; sourceTree = "<group>"; };
 		AF7B5BBAFA494AB4F3A55560 /* DemoMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoMode.swift; sourceTree = "<group>"; };
 		B03FD05DB22A2FB88ACF21F6 /* LibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryView.swift; sourceTree = "<group>"; };
@@ -417,6 +421,7 @@
 		CBB59D9A2185E5D260D28CEB /* ListsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListsView.swift; sourceTree = "<group>"; };
 		CC042FD8B67B42133B930D37 /* AccessibilityAuditTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityAuditTests.swift; sourceTree = "<group>"; };
 		CC206504CFF1CB52CE347784 /* demo-cover-li-the-marvelous-land-of-oz.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-marvelous-land-of-oz.jpg"; sourceTree = "<group>"; };
+		CD9792B8A6E9DA93DDE89837 /* AppModel+Bookmarks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Bookmarks.swift"; sourceTree = "<group>"; };
 		D0986C164922775E7161D18C /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		D0B02B237D9462F03D97E7A3 /* ServerAddressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerAddressTests.swift; sourceTree = "<group>"; };
 		D0B637487375BB7439BB92A2 /* ConnectionTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionTest.swift; sourceTree = "<group>"; };
@@ -437,6 +442,7 @@
 		E4415230EBD22C5AD714738F /* LiveAccountsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAccountsUITests.swift; sourceTree = "<group>"; };
 		E467675998E88CBA85762968 /* OFL-Manrope.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Manrope.txt"; sourceTree = "<group>"; };
 		E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSyncTests.swift; sourceTree = "<group>"; };
+		E79D0F2E37F0C8F5B17EBDB6 /* AppModel+Lists.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppModel+Lists.swift"; sourceTree = "<group>"; };
 		EB1BFAC06A7F721381169163 /* demo-cover-li-treasure-island.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-treasure-island.jpg"; sourceTree = "<group>"; };
 		EB48635D0BCBE6D84D16A6D5 /* WatchRemoteUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRemoteUITests.swift; sourceTree = "<group>"; };
 		EBB1B4308D9E30EFCD67AF5B /* demo-cover-li-around-the-world-in-eighty-days.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-around-the-world-in-eighty-days.jpg"; sourceTree = "<group>"; };
@@ -854,6 +860,9 @@
 				72700C0FE52A482E8EDD5021 /* AppDelegate.swift */,
 				6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */,
 				D0986C164922775E7161D18C /* AppModel.swift */,
+				CD9792B8A6E9DA93DDE89837 /* AppModel+Bookmarks.swift */,
+				E79D0F2E37F0C8F5B17EBDB6 /* AppModel+Lists.swift */,
+				AAE73F3AA057276EE990F3ED /* AppModel+Navigation.swift */,
 				11405CFB1C3CC383CCA86ABD /* LiveUpdates.swift */,
 				6CA447FAFA12B9C77CA4DFF1 /* QuickAction.swift */,
 				D5F95FCCED441E638D2EA371 /* RootView.swift */,
@@ -1250,6 +1259,9 @@
 				EDAF4993D78106763C61BB4E /* AppFonts.swift in Sources */,
 				A658E0B47A3D21D1D79E12BF /* AppIntents+App.swift in Sources */,
 				5DCE10F1689B1A5970845505 /* AppLifecycle+iPhone.swift in Sources */,
+				167879BFBB178793F0793E7A /* AppModel+Bookmarks.swift in Sources */,
+				41648707A39C987E0D7438F5 /* AppModel+Lists.swift in Sources */,
+				F30643A556EECACAD1A76DF6 /* AppModel+Navigation.swift in Sources */,
 				8A3FFFC6C231A2774362BF9F /* AppModel.swift in Sources */,
 				F15793034F7D5748F8A03054 /* AppShell.swift in Sources */,
 				0F62ED785550A8371F6BD14E /* AppearanceView.swift in Sources */,
