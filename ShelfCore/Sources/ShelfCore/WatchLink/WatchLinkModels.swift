@@ -125,7 +125,14 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     /// What the phone's progress bar covers, so the watch's covers the
     /// same. Nil from a phone app that predates it: the chapter, as the
     /// watch always showed.
-    public var progressScope: ScrubberScope?
+    public var progressScope: ScrubberScope? {
+        get { progressScopeName.flatMap(ScrubberScope.init(rawValue:)) }
+        set { progressScopeName = newValue?.rawValue }
+    }
+    /// Sent as its name, not as the enum: a watch app older than a scope
+    /// added later then reads one it does not know as "not said" instead
+    /// of failing to read the whole state.
+    public var progressScopeName: String?
     public var undo: Undo?
 
     public init(
@@ -156,7 +163,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         self.skipForward = skipForward
         self.sleepTimer = sleepTimer
         self.sleepChaptersLeft = sleepChaptersLeft
-        self.progressScope = progressScope
+        self.progressScopeName = progressScope?.rawValue
         self.undo = undo
     }
 

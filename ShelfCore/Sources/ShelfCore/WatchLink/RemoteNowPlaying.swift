@@ -31,6 +31,19 @@ public struct RemoteNowPlaying: Equatable, Sendable {
         return (range.start, range.end)
     }
 
+    /// The scope the phone last asked for, remembered on the watch so its
+    /// own player (a book played with the phone away) covers the same.
+    public enum RememberedScope {
+        private static let key = "watch.progressScope"
+        public static func remember(_ scope: ScrubberScope?, defaults: UserDefaults = .standard) {
+            guard let scope, defaults.string(forKey: key) != scope.rawValue else { return }
+            defaults.set(scope.rawValue, forKey: key)
+        }
+        public static func current(defaults: UserDefaults = .standard) -> ScrubberScope {
+            defaults.string(forKey: key).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
+        }
+    }
+
     /// True when the bar covers a chapter and not the whole book.
     public func coversChapter(at now: Date) -> Bool {
         let span = span(at: now)

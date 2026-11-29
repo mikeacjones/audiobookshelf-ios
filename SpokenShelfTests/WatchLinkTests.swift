@@ -329,6 +329,36 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertTrue(RemoteNowPlaying(player: state, shelf: shelf)!.coversChapter(at: t0))
     }
 
+    /// The scope crosses the link as a name. A state from a phone that
+    /// predates it, and one naming a scope this build does not know, both
+    /// still decode and mean the chapter.
+    func test_progressScopeSurvivesEncodingAndUnknownOrMissingValuesDecode() throws {
+        let state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 110, duration: 300, asOf: t0, progressScope: .book)
+        let data = try JSONEncoder().encode(state)
+        XCTAssertEqual(try JSONDecoder().decode(PhonePlayerState.self, from: data).progressScope, .book)
+
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        object["progressScopeName"] = "a-scope-from-the-future"
+        let future = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(future.progressScope)
+        XCTAssertEqual(future.title, "Book 1", "the rest of the state is still read")
+
+        object.removeValue(forKey: "progressScopeName")
+        let older = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(older.progressScope)
+    }
+
+    func test_theWatchRemembersThePhonesScopeForItsOwnPlayer() {
+        let suite = "watch-scope-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .chapter, "until the phone has said")
+        RemoteNowPlaying.RememberedScope.remember(.book, defaults: defaults)
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .book)
+        RemoteNowPlaying.RememberedScope.remember(nil, defaults: defaults)
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .book, "a phone that says nothing changes nothing")
+    }
+
     /// The chapter count travels in a field of its own, so a watch app
     /// from before it still decodes the state and shows "end of chapter".
     func test_sleepAfterSeveralChaptersIsLabelledAndOlderStatesStillDecode() throws {

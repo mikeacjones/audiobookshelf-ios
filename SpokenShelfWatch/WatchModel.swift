@@ -127,7 +127,9 @@ final class WatchModel {
 
     /// The phone's loaded book joined with its chapters, or nil.
     var nowPlaying: RemoteNowPlaying? {
-        RemoteNowPlaying(player: link.player, shelf: link.shelf)
+        // Kept for the watch's own player, which has no phone to ask.
+        RemoteNowPlaying.RememberedScope.remember(link.player?.progressScope)
+        return RemoteNowPlaying(player: link.player, shelf: link.shelf)
     }
 
     /// Sends a command to the phone's player, with a tap you can feel when
