@@ -50,8 +50,11 @@ struct BookmarkList: View {
     var onAdd: (() -> Void)?
     let onSelect: (BookmarkEntry) -> Void
 
+    @Environment(AppModel.self) private var model
     @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.theme) private var theme
+    /// A bookmark whose book must be downloaded before it can be heard.
+    @State private var needsDownload: Bookmark?
     /// Owned here and handed to both the list and its Edit button, so a
     /// row can tell whether a tap means "go there" or "edit the note".
     @State private var editMode = EditMode.inactive
@@ -90,11 +93,27 @@ struct BookmarkList: View {
         .onChange(of: isEmpty) { _, empty in
             if empty { editMode = .inactive }
         }
+        .confirmationDialog("Download to Transcribe?", isPresented: Binding(get: { needsDownload != nil }, set: { if !$0 { needsDownload = nil } }),
+                            titleVisibility: .visible) {
+            Button("Download Book") {
+                if let bookmark = needsDownload, let item = model.knownBook(id: bookmark.libraryItemId) { model.download(item) }
+            }
+        } message: {
+            Text("Transcribing listens to the book's audio on this device, so the book has to be downloaded first.")
+        }
         .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("Note", text: $note)
             Button("Save") {
                 if let editing { Task { await bookmarks.rename(editing, to: note) } }
                 editing = nil
+            }
+            if model.canTranscribe, let bookmark = editing {
+                // Here as well as on the row's swipe and menu, so it can
+                // be found without either.
+                Button("Transcribe Passage") {
+                    editing = nil
+                    transcribe(bookmark)
+                }
             }
             Button("Cancel", role: .cancel) { editing = nil }
         }
@@ -109,12 +128,15 @@ struct BookmarkList: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.bookmark.displayTitle).lineLimit(3)
+                        Text(entry.bookmark.displayTitle).lineLimit(6)
                         Text(TimeFormat.clock(entry.bookmark.time))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
+                    if model.transcribing.contains(entry.bookmark.id) {
+                        ProgressView().accessibilityLabel("Transcribing")
+                    }
                 }
                 .contentShape(Rectangle())
             }
@@ -124,14 +146,25 @@ struct BookmarkList: View {
                 Button("Delete", role: .destructive) { delete(entry.bookmark) }
                 Button("Edit Note") { edit(entry.bookmark) }.tint(theme?.accent.color ?? .accentColor)
             }
+            .swipeActions(edge: .leading) {
+                if model.canTranscribe {
+                    Button("Transcribe", systemImage: "text.quote") { transcribe(entry.bookmark) }.tint(.indigo)
+                }
+            }
             .contextMenu {
                 Button("Edit Note", systemImage: "pencil") { edit(entry.bookmark) }
+                if model.canTranscribe {
+                    Button("Transcribe", systemImage: "text.quote") { transcribe(entry.bookmark) }
+                }
                 ShareLink(item: shareText(entry)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
             .accessibilityLabel("\(entry.bookmark.displayTitle), \(TimeFormat.spoken(entry.bookmark.time)) in")
             .accessibilityHint(editMode.isEditing ? "Edits the note" : "Plays from this bookmark")
             .accessibilityAction(named: "Edit note") { edit(entry.bookmark) }
+            .accessibilityActions {
+                if model.canTranscribe { Button("Transcribe") { transcribe(entry.bookmark) } }
+            }
             .accessibilityAction(named: "Delete") { delete(entry.bookmark) }
             .accessibilityIdentifier("bookmark.row")
         }
@@ -143,6 +176,11 @@ struct BookmarkList: View {
     private func edit(_ bookmark: Bookmark) {
         note = bookmark.title
         editing = bookmark
+    }
+
+    /// Hears the passage into the note, or offers the download it needs.
+    private func transcribe(_ bookmark: Bookmark) {
+        if model.canTranscribeNow(bookmark) { model.transcribe(bookmark) } else { needsDownload = bookmark }
     }
 
     private func delete(_ bookmark: Bookmark) {

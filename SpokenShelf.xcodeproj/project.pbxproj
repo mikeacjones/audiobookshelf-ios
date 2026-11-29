@@ -133,6 +133,7 @@
 		B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */; };
 		B38477C3D0D326A197699576 /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7FDFC04EA20A3E4D120EDAAB /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg */; };
 		B44415984782B9C853742A35 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7951697B4ED4355E002F49D9 /* JetBrainsMono-Regular.ttf */; };
+		B5A46D7472F9E09A9E579757 /* PassageTranscriberTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E30ABD96DA2264DEB994259B /* PassageTranscriberTests.swift */; };
 		B69951832952AD6239C9E6DA /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9667F42EE2E788A1D60A44BF /* Theme.swift */; };
 		B8A28527E9B5F8EF1D27D56B /* Manrope-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 042D2B1AEB669FCE154562BF /* Manrope-SemiBold.ttf */; };
 		BA544506788F11CA7180882D /* OFL-Literata.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3FF2C83FB4C95C2224253A89 /* OFL-Literata.txt */; };
@@ -167,6 +168,7 @@
 		D958AF1AE1FD57B03F0C7CD5 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AB5C1D78139BA8501B1494E /* SettingsView.swift */; };
 		D9B5DBC35B023A22D94D23FD /* SettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CE28D2372B0649045A20047 /* SettingsSync.swift */; };
 		DBAF9BD209A81F45BD70F66D /* DemoServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860B51019C8D78831DAEE184 /* DemoServer.swift */; };
+		E0FED9653FD9359CC59EBB98 /* PassageTranscriber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F4C4081687957518CE25BB5 /* PassageTranscriber.swift */; };
 		E1B43BCA136C11BE16F8C1DD /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BCC9C9E4BB4FD3CA399C381 /* WatchModel.swift */; };
 		E9B3D59C8F1B28C5189876D8 /* ThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF542FDE4CBCF37163D7339D /* ThemeTests.swift */; };
 		EA009DF6509AA1CA6E238053 /* DemoURLProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A545A71D7CDD1D038AFB78FD /* DemoURLProtocol.swift */; };
@@ -301,6 +303,7 @@
 		3D9CB6D44316EE3A2FC2DDA5 /* DemoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoUITests.swift; sourceTree = "<group>"; };
 		3E32248E9D231758686EF4F9 /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg"; sourceTree = "<group>"; };
 		3F2E1B06EAAE1406B12C2D37 /* demo-cover-li-the-invisible-man.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-invisible-man.jpg"; sourceTree = "<group>"; };
+		3F4C4081687957518CE25BB5 /* PassageTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageTranscriber.swift; sourceTree = "<group>"; };
 		3FF2C83FB4C95C2224253A89 /* OFL-Literata.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Literata.txt"; sourceTree = "<group>"; };
 		4089A79426D49299AEB1286F /* PlayerScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScrubber.swift; sourceTree = "<group>"; };
 		4414957EC8107A3F67F1FBCD /* sleep-chime.m4a */ = {isa = PBXFileReference; path = "sleep-chime.m4a"; sourceTree = "<group>"; };
@@ -419,6 +422,7 @@
 		DFD839F769A6A182F258047C /* WatchLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLinkTests.swift; sourceTree = "<group>"; };
 		E03C7B83E586C0DD74BC3EDB /* AtkinsonHyperlegibleNext-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Regular.ttf"; sourceTree = "<group>"; };
 		E25CD3F9F1A087B70B781F3F /* SOURCES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = SOURCES.md; sourceTree = "<group>"; };
+		E30ABD96DA2264DEB994259B /* PassageTranscriberTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageTranscriberTests.swift; sourceTree = "<group>"; };
 		E467675998E88CBA85762968 /* OFL-Manrope.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Manrope.txt"; sourceTree = "<group>"; };
 		E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSyncTests.swift; sourceTree = "<group>"; };
 		EB1BFAC06A7F721381169163 /* demo-cover-li-treasure-island.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-treasure-island.jpg"; sourceTree = "<group>"; };
@@ -481,6 +485,7 @@
 				0541484938E9FAA22495B5A6 /* ModelDecodingTests.swift */,
 				458AA813E2BE55B220561733 /* OfflineModeTests.swift */,
 				528628497F693858EED1DBC7 /* OutboxTests.swift */,
+				E30ABD96DA2264DEB994259B /* PassageTranscriberTests.swift */,
 				83DE4A402CC9294B546486D6 /* PlaybackTests.swift */,
 				D0B02B237D9462F03D97E7A3 /* ServerAddressTests.swift */,
 				80C321FBDD8F22E97E4D4909 /* ServerEventsTests.swift */,
@@ -722,6 +727,7 @@
 				342F8148D1B7EFE2599B08B2 /* HTMLText.swift */,
 				9E86CBEE4FB0338CA06726A8 /* MetricKitReporter.swift */,
 				6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */,
+				3F4C4081687957518CE25BB5 /* PassageTranscriber.swift */,
 				82478FE7E5F716DF46B002F2 /* SettingsStore.swift */,
 				6CE28D2372B0649045A20047 /* SettingsSync.swift */,
 				8B9470BA7708B4976B981A30 /* SystemSearch.swift */,
@@ -1252,6 +1258,7 @@
 				BDCB975D20DD8407A4DF2291 /* NowPlayingController.swift in Sources */,
 				CDE46E18446DDEFC051A6838 /* NowPlayingFrameworkPublisher.swift in Sources */,
 				D9331665BE328B89594E45A3 /* OpenIDSignIn.swift in Sources */,
+				E0FED9653FD9359CC59EBB98 /* PassageTranscriber.swift in Sources */,
 				A1252B8D48783F59049FB3A5 /* PlaybackIntents.swift in Sources */,
 				6E5AD4FC91008629E48E68FA /* PlayerScrubber.swift in Sources */,
 				6C572DCFBAB538F50621AD93 /* PlayerSheets.swift in Sources */,
@@ -1295,6 +1302,7 @@
 				CE8B0D103979FBFD59430EE4 /* ModelDecodingTests.swift in Sources */,
 				BE2EDBCE4B0579238F185ACA /* OfflineModeTests.swift in Sources */,
 				92FF518E7B03171B45AAE439 /* OutboxTests.swift in Sources */,
+				B5A46D7472F9E09A9E579757 /* PassageTranscriberTests.swift in Sources */,
 				83061DF904602D1765BDC7F7 /* PlaybackTests.swift in Sources */,
 				C6DD2ACD46382204669EF5B9 /* ServerAddressTests.swift in Sources */,
 				BED1483DCF1388BE1A9F2198 /* ServerEventsTests.swift in Sources */,

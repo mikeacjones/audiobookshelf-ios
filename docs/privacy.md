@@ -4,7 +4,7 @@ title: SpokenShelf Privacy Policy
 
 # SpokenShelf Privacy Policy
 
-_Last updated: 28 November 2026_
+_Last updated: 29 November 2026_
 
 SpokenShelf is an audiobook player for an Audiobookshelf server that you run
 or have an account on. This policy says what the app keeps, where, and who it
@@ -17,7 +17,8 @@ SpokenShelf connects only to the server address you enter (and, if you add
 one, that same server's local network address). It sends that server what it
 needs to work: your sign-in, requests for your library and covers, audio
 streams and downloads, your listening progress and listening sessions,
-bookmarks and their notes, and any custom request headers you configure. What
+bookmarks and their notes, playlists and collections you make or change, and
+any custom request headers you configure. What
 your server does with that is governed by whoever runs the server, not by this
 app.
 
@@ -57,6 +58,20 @@ In the app's own storage on the device:
 
 A small summary of the book you are listening to is shared with the app's own
 widgets and controls on the same device.
+
+## What the app does with features of your iPhone
+
+- **Transcribing a bookmark.** When you ask the app to transcribe a bookmark,
+  it listens to about forty seconds of the downloaded book with the speech
+  recognition built into iOS. That happens on your device; no audio or text
+  is sent anywhere by the app. iOS may download a speech model for the book's
+  language from Apple the first time. The text goes into the bookmark's note,
+  which is saved to your server like any note.
+- **Spotlight.** Your books are not in Spotlight unless you turn on "Show
+  Books in Spotlight". When it is on, the app gives iOS each book's title,
+  author, narrator and series so they can be found from the Home Screen.
+  That index stays on your device, and turning the setting off or signing
+  out removes it. The app adds no Siri phrases of its own.
 
 ## Diagnostics
 

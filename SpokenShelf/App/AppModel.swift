@@ -545,6 +545,60 @@ final class AppModel {
         return true
     }
 
+    /// Bookmarks whose passage is being transcribed now (`Bookmark.id`).
+    private(set) var transcribing: Set<String> = []
+
+    /// Whether this device can turn audio into text at all.
+    var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
+
+    /// UI tests run where there is no speech model (the simulator has
+    /// none): `-scriptedSpeech` swaps in a recogniser that always hears
+    /// the same sentence. Debug builds only.
+    private static var usesScriptedSpeech: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-scriptedSpeech")
+        #else
+        false
+        #endif
+    }
+
+    @ObservationIgnored private(set) lazy var transcriber = PassageTranscriber(
+        tracks: { [weak self] itemID in await self?.downloadedTracks(of: itemID) },
+        language: { [weak self] itemID in await self?.knownBook(id: itemID)?.media.metadata.language },
+        engine: Self.usesScriptedSpeech ? ScriptedSpeechEngine() : SystemSpeechEngine()
+    )
+
+    /// A downloaded book's files as the transcriber wants them.
+    private func downloadedTracks(of itemID: String) -> [PassageTranscriber.Track]? {
+        downloads.localTracks(for: itemID)?.map { PassageTranscriber.Track(url: $0.url, startOffset: $0.startOffset, duration: $0.duration) }
+    }
+
+    /// Whether a bookmark's passage can be transcribed now: only from a
+    /// book whose audio is on this device.
+    func canTranscribeNow(_ bookmark: Bookmark) -> Bool { downloads.isComplete(bookmark.libraryItemId) }
+
+    /// Puts the words spoken around a bookmark into its note. Says in
+    /// plain words when it cannot.
+    func transcribe(_ bookmark: Bookmark) {
+        guard !transcribing.contains(bookmark.id) else { return }
+        transcribing.insert(bookmark.id)
+        Task {
+            defer { transcribing.remove(bookmark.id) }
+            do {
+                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time)
+                // The note as it is now: it may have been edited meanwhile.
+                guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
+                let automatic = current.displayTitle != current.title || current.title.isEmpty
+                await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch let failure as TranscriptionFailure {
+                showToast(failure.message)
+            } catch {
+                showToast("That passage couldn't be transcribed.")
+            }
+        }
+    }
+
     /// A book this device can show and play: in the library on screen, or
     /// downloaded.
     func knownBook(id: String) -> LibraryItem? {

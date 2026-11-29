@@ -339,6 +339,43 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("addToList.new").waitForExistence(timeout: 2), "the sheet closes when the playlist is made")
     }
 
+    /// Transcribe puts the passage into a bookmark's note. The simulator
+    /// has no speech model, so the recogniser is a scripted one; what is
+    /// tested is the path around it. A book that is not downloaded offers
+    /// the download first.
+    func testTranscribingABookmarkFillsItsNoteAndNeedsTheDownload() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        let button = app.element("player.bookmark")
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5))
+        app.element("bookmarks.add").tap()
+        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+
+        // Playing a book downloads it (the demo copies it from the app),
+        // so by now it can be heard.
+        row.press(forDuration: 1.2)
+        let transcribe = app.buttons["Transcribe"].firstMatch
+        XCTAssertTrue(transcribe.waitForExistence(timeout: 5), "the row's menu offers Transcribe")
+        transcribe.tap()
+        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) {
+            // Not downloaded yet after all: take the offer, and ask again.
+            app.buttons["Download Book"].tap()
+            sleep(4)
+            row.press(forDuration: 1.2)
+            app.buttons["Transcribe"].firstMatch.tap()
+        }
+        let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")).firstMatch
+        XCTAssertTrue(noted.waitForExistence(timeout: 10), "the passage is in the note")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()
