@@ -46,6 +46,34 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(report.books[0].isComplete)
     }
 
+    /// Two downloads started together each checked the limit before
+    /// either had a record, and both were let through.
+    func test_twoDownloadsStartedTogetherDoNotBothPassTheLimit() async throws {
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 5, page: 0)
+        try XCTSkipIf(page.results.count < 2, "needs two books")
+        var sized: [(id: String, size: Int64)] = []
+        for book in page.results.prefix(2) {
+            let item = try await service.item(id: book.id, expanded: true)
+            sized.append((book.id, item.size ?? item.media.size ?? 0))
+        }
+        try XCTSkipIf(sized.contains { $0.size <= 0 }, "needs books with a size")
+        // Room for the larger one and a little more, not for both.
+        listening.storagePolicy.limitBytes = sized.map(\.size).max()! + 10
+        let listening = self.listening!
+        let (one, two) = (sized[0].id, sized[1].id)
+        let first = Task { @MainActor in await listening.download(bookID: one) }
+        let second = Task { @MainActor in await listening.download(bookID: two) }
+        await first.value
+        await second.value
+        await eventually("one of them downloads") { sized.contains { listening.state(of: $0.id) == .downloaded } }
+        let started = sized.filter { listening.state(of: $0.id) != .notDownloaded }
+        XCTAssertEqual(started.count, 1, "only one was let through")
+        XCTAssertLessThanOrEqual(listening.storageReport.usedBytes, listening.storagePolicy.limitBytes ?? .max)
+    }
+
     func test_finishedBooksLeaveTheWatchWhenThePolicySaysSo() async throws {
         let id = try await firstBookID()
         await listening.download(bookID: id)

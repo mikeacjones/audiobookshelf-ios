@@ -77,6 +77,7 @@ final class WatchModel {
             } else {
                 notice = auth.lastError ?? "Test sign-in failed"
             }
+            startStorage()
             return
         }
         #endif
@@ -92,7 +93,7 @@ final class WatchModel {
     /// change.
     private func startStorage() {
         guard listening != nil else { return }
-        link.onStorageRequest = { [weak self] in self?.reportStorage() }
+        link.onStorageRequest = { [weak self] in self?.reportStorage(evenIfUnchanged: true) }
         link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
         keepStorage()
     }
@@ -114,9 +115,21 @@ final class WatchModel {
         reportStorage()
     }
 
-    private func reportStorage() {
+    /// The last report sent, so that a download's progress, which
+    /// changes its record many times a second, does not send one each
+    /// time: the report itself changes only when a book is added,
+    /// finished or removed, or the policy does.
+    @ObservationIgnored private var lastStorageReport: WatchStorageReport?
+
+    private func reportStorage(evenIfUnchanged: Bool = false) {
         guard let listening else { return }
-        link.send(storage: listening.storageReport)
+        // Out of reach: whatever the phone last heard may be stale by the
+        // time it is back, so the next report goes whatever it says.
+        guard link.isPhoneReachable else { lastStorageReport = nil; return }
+        let report = listening.storageReport
+        guard evenIfUnchanged || report != lastStorageReport else { return }
+        lastStorageReport = report
+        link.send(storage: report)
     }
 
     // MARK: Listening on the watch

@@ -31,6 +31,9 @@ public final class WatchListening {
         }
     }
     @ObservationIgnored private let defaults: UserDefaults
+    /// Room set aside for downloads that have been allowed and have no
+    /// record yet, by book.
+    @ObservationIgnored private var reserved: [String: Int64] = [:]
 
     @ObservationIgnored public let auth: AuthStore
     @ObservationIgnored private let journal: ProgressJournal?
@@ -158,11 +161,17 @@ public final class WatchListening {
                 log.record("Download refused, low storage: \(item.title) needs \(Self.megabytes(size))")
                 return
             }
-            if storagePolicy.refuses(adding: size, used: storageReport.usedBytes) {
+            // Room is set aside here, with no wait between the check and
+            // the note of it, so two downloads started together cannot
+            // each see room that only one of them can have.
+            let aside = reserved.filter { downloads.record(for: $0.key) == nil }.values.reduce(0, +)
+            if storagePolicy.refuses(adding: size, used: storageReport.usedBytes + aside) {
                 lastError = "Over this watch's limit of \(WatchStorageReport.limitName(storagePolicy.limitBytes)). Remove a book or raise the limit in Storage."
                 log.record("Download refused, over the limit: \(item.title) needs \(Self.megabytes(size)), \(storageReport.summary) used")
                 return
             }
+            reserved[bookID] = size
+            defer { reserved[bookID] = nil }
             log.record("Download started: \(item.title), \(size > 0 ? Self.megabytes(size) : "size unknown")")
             transfers[bookID] = (Date(), 0)
             try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: allowsCellular)
