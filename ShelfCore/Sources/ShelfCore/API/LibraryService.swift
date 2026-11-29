@@ -112,6 +112,30 @@ public struct LibraryService: Sendable {
         }
     }
 
+    /// Makes a list on the server hold exactly these books in this order.
+    /// The server's update request renames and reorders but leaves in
+    /// place any book it is not told about, so books are taken out and put
+    /// in with their own requests first, by comparing with what the server
+    /// has now. Safe to repeat.
+    public func setBooks(of kind: BookList.Kind, id: String, libraryID: String, to bookIDs: [String]) async throws {
+        let current = try await lists(kind, libraryID: libraryID).first { $0.id == id }?.bookIDs ?? []
+        let wanted = Set(bookIDs), have = Set(current)
+        let gone = current.filter { !wanted.contains($0) }
+        let new = bookIDs.filter { !have.contains($0) }
+        switch kind {
+        case .collection:
+            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/collections/\(id)/batch/remove", body: CollectionBody(libraryId: nil, name: nil, books: gone)) }
+            if !new.isEmpty { let _: EmptyResponse = try await client.post("/api/collections/\(id)/batch/add", body: CollectionBody(libraryId: nil, name: nil, books: new)) }
+        case .playlist:
+            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/playlists/\(id)/batch/remove", body: PlaylistBody(libraryId: nil, name: nil, items: gone.map(PlaylistBody.Item.init))) }
+            if !new.isEmpty { let _: EmptyResponse = try await client.post("/api/playlists/\(id)/batch/add", body: PlaylistBody(libraryId: nil, name: nil, items: new.map(PlaylistBody.Item.init))) }
+        }
+        // And the order, when it is not already right.
+        if current.filter(wanted.contains) + new != bookIDs {
+            try await updateList(kind, id: id, name: nil, bookIDs: bookIDs)
+        }
+    }
+
     public func deleteList(_ kind: BookList.Kind, id: String) async throws {
         try await client.delete(kind == .collection ? "/api/collections/\(id)" : "/api/playlists/\(id)")
     }

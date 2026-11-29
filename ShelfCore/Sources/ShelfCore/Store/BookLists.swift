@@ -215,7 +215,7 @@ extension LibraryServiceTransport {
             try await service.updateList(list.kind, id: serverID, name: name, bookIDs: nil)
         case .listSetBooks(let key, let bookIDs):
             guard let list = try database.list(key: key), let serverID = list.serverID else { return }
-            try await service.updateList(list.kind, id: serverID, name: nil, bookIDs: bookIDs)
+            try await service.setBooks(of: list.kind, id: serverID, libraryID: list.libraryID, to: bookIDs)
         case .listDelete(_, let serverID, let kind):
             do {
                 try await service.deleteList(kind, id: serverID)
@@ -246,7 +246,8 @@ extension LibraryServiceTransport {
             try database.markListSaved(key: key, serverID: serverID)
             // Edited while the request was away: send it as it is now.
             if let now = try database.list(key: key), now.name != list.name || now.bookIDs != list.bookIDs {
-                try await service.updateList(list.kind, id: serverID, name: now.name, bookIDs: now.bookIDs)
+                if now.name != list.name { try await service.updateList(list.kind, id: serverID, name: now.name, bookIDs: nil) }
+                if now.bookIDs != list.bookIDs { try await service.setBooks(of: list.kind, id: serverID, libraryID: list.libraryID, to: now.bookIDs) }
             }
         } catch let error as APIError {
             if case .http(let status, _) = error, (400..<500).contains(status), ![401, 408, 429].contains(status) {

@@ -173,6 +173,60 @@ final class LiveRedesignTests: XCTestCase {
         await removeProgress(of: book.id, auth)
     }
 
+    /// Playlists and collections against the real server: made offline and
+    /// saved later as one request, edited, synced back, and deleted.
+    func test_listsMadeOfflineReachTheServerAndEditsRoundTrip() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await service.itemsPage(libraryId: library.id, limit: 3, page: 0).results.map(\.id)
+        try XCTSkipIf(books.count < 2, "needs two books")
+        let database = try LibraryDatabase.temporary()
+        var online = false
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { online ? LibraryServiceTransport(service: service, database: database) : nil })
+        let lists = BookLists(database: database, outbox: outbox)
+        lists.canEditCollections = true
+        let stamp = Int.random(in: 1000...9999)
+
+        for kind in BookList.Kind.allCases {
+            online = false
+            let name = "SpokenShelf live \(kind.rawValue) \(stamp)"
+            let made = try XCTUnwrap(lists.create(kind: kind, name: name, libraryID: library.id, bookIDs: [books[0]]))
+            lists.add(bookIDs: [books[1]], to: made)
+            lists.move(in: made, from: IndexSet(integer: 1), to: 0)
+            var onServer = try await service.lists(kind, libraryID: library.id)
+            XCTAssertFalse(onServer.contains { $0.name == name }, "nothing sent while offline")
+
+            online = true
+            await outbox.flush()
+            onServer = try await service.lists(kind, libraryID: library.id)
+            let saved = try XCTUnwrap(onServer.first { $0.name == name }, "\(kind.rawValue) saved")
+            XCTAssertEqual(saved.bookIDs, [books[1], books[0]], "with the edits made while offline, in order")
+            XCTAssertEqual(lists.list(id: made.id)?.serverID, saved.id)
+            XCTAssertEqual(onServer.filter { $0.name == name }.count, 1)
+
+            // Edits to a saved list, and a sync that reads them back.
+            let current = try XCTUnwrap(lists.list(id: made.id))
+            lists.rename(current, to: name + " renamed")
+            lists.remove(bookID: books[1], from: current)
+            await outbox.flush()
+            try await Task.sleep(for: .milliseconds(300))
+            onServer = try await service.lists(kind, libraryID: library.id)
+            let edited = try XCTUnwrap(onServer.first { $0.id == saved.id })
+            XCTAssertEqual(edited.name, name + " renamed")
+            XCTAssertEqual(edited.bookIDs, [books[0]])
+            try database.replaceServerLists(libraryID: library.id, kind: kind, onServer)
+            XCTAssertEqual(lists.list(id: made.id)?.name, name + " renamed", "a sync keeps the list under the same key")
+
+            lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+            await outbox.flush()
+            try await Task.sleep(for: .milliseconds(300))
+            onServer = try await service.lists(kind, libraryID: library.id)
+            XCTAssertFalse(onServer.contains { $0.id == saved.id }, "\(kind.rawValue) deleted on the server")
+        }
+    }
+
     func test_bookmarkCreateEditDeleteRoundTrip() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

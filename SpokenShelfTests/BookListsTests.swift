@@ -77,13 +77,28 @@ final class FakeListServer: @unchecked Sendable {
             }
             return (200, data(json(list)))
         }
-        guard parts.count == 3, let index = stored.firstIndex(where: { $0.id == parts[2] && $0.kind == kind }) else {
+        guard parts.count >= 3, let index = stored.firstIndex(where: { $0.id == parts[2] && $0.kind == kind }) else {
             return (404, Data("Not found".utf8))
         }
+        // POST /api/<kind>/:id/batch/(add|remove)
+        if method == "POST", parts.count == 5, parts[3] == "batch" {
+            let named = books(in: body, kind: kind) ?? []
+            if parts[4] == "remove" { stored[index].books.removeAll { named.contains($0) } }
+            if parts[4] == "add" { stored[index].books += named.filter { !stored[index].books.contains($0) } }
+            // The real server deletes a playlist with its last book.
+            if kind == "playlists", stored[index].books.isEmpty { stored.remove(at: index); return (200, Data("{}".utf8)) }
+            return (200, data(json(stored[index])))
+        }
+        guard parts.count == 3 else { return (404, Data("Not found".utf8)) }
         switch method {
         case "PATCH":
             if let name = body["name"] as? String { stored[index].name = name }
-            if let books = books(in: body, kind: kind) { stored[index].books = books }
+            // As the real server does: the books named are put in this
+            // order, and a book left out is NOT removed.
+            if let named = books(in: body, kind: kind) {
+                let left = stored[index].books.filter { !named.contains($0) }
+                stored[index].books = named.filter { stored[index].books.contains($0) } + left
+            }
             return (200, data(json(stored[index])))
         case "DELETE":
             stored.remove(at: index)
@@ -218,7 +233,8 @@ final class BookListsTests: XCTestCase {
         await goOnline()
         XCTAssertEqual(server.lists.first?.name, "Late Evening")
         XCTAssertEqual(server.lists.first?.books, ["a", "c", "d"])
-        XCTAssertEqual(server.requests.filter { $0.hasPrefix("PATCH") }.count, 3)
+        XCTAssertEqual(server.requests.filter { $0.contains("/batch/remove") }.count, 1, "the book taken out is removed by its own request")
+        XCTAssertEqual(server.requests.filter { $0.contains("/batch/add") }.count, 1)
     }
 
     func test_removingTheLastBookDeletesTheListHereAndOnTheServer() async throws {
