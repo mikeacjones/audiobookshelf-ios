@@ -124,6 +124,70 @@ final class DemoUITests: XCTestCase {
         add(attachment)
     }
 
+    /// Bookmarks can be found: added from the player's sheet, listed in
+    /// Library, found from Search, and each of those plays from there.
+    func testBookmarksAreAddedListedSearchedAndPlayed() {
+        let app = launchHome()
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.player").tap()
+        let button = app.element("player.bookmark")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "player didn't open")
+
+        // Tap shows the sheet, whose primary action adds one.
+        button.tap()
+        let add = app.element("bookmarks.add")
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the bookmarks sheet has Add Bookmark")
+        let rows = app.descendants(matching: .any).matching(identifier: "bookmark.row")
+        let before = rows.count
+        add.tap()
+        let grew = NSPredicate { _, _ in rows.count == before + 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grew, object: nil)], timeout: 5), .completed,
+                       "the new bookmark is listed")
+        let row = rows.firstMatch
+
+        // Give it a note through Edit, with no swipe or long press.
+        app.buttons["Edit"].firstMatch.tap()
+        row.tap()
+        let field = app.textFields["Note"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "tapping a row in edit mode edits its note")
+        field.tap()
+        let existing = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count) + "Zanzibar passage")
+        app.buttons["Save"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        // A row is one element whose label starts with its note.
+        let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zanzibar passage'")).firstMatch
+        XCTAssertTrue(noted.waitForExistence(timeout: 5), "the note was saved")
+        app.element("bookmarks.close").tap()
+
+        // A long press adds one at once and does not open the sheet.
+        button.press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("bookmarks.add").exists, "the long press is not also a tap")
+        // Paused, so that playing from a bookmark later is visible.
+        app.element("player.playPause").tap()
+        XCTAssertTrue(app.element("player.playPause").waitForLabel("Play", timeout: 10))
+        app.buttons["Close player"].firstMatch.tap()
+
+        // Library lists them.
+        app.tab("Library").tap()
+        app.buttons["Bookmarks"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
+        XCTAssertTrue(noted.waitForExistence(timeout: 5), "Library lists the bookmark")
+
+        // Search finds the note, and tapping the result plays from there.
+        app.tab("Search").tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zanz")
+        let found = app.element("search.bookmark")
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "Search has a Bookmarks section")
+        found.tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 20), "the bookmark plays")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()
@@ -261,9 +325,9 @@ final class DemoUITests: XCTestCase {
         let app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
-        for scope in ["Series", "Authors", "Collections"] {
+        for (scope, identifier) in [("Series", "series"), ("Authors", "authors"), ("Lists", "collections"), ("Bookmarks", "bookmarks")] {
             app.buttons[scope].firstMatch.tap()
-            XCTAssertTrue(app.element("library.\(scope.lowercased())").waitForExistence(timeout: 5), "\(scope) scope")
+            XCTAssertTrue(app.element("library.\(identifier)").waitForExistence(timeout: 5), "\(scope) scope")
         }
         app.buttons["Books"].firstMatch.tap()
 

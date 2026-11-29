@@ -34,6 +34,8 @@ struct SearchView: View {
     @State private var query = ""
     @State private var results = SearchIndex.Results()
     @State private var serverBooks: [LibraryItem] = []
+    @State private var bookmarkResults: [BookmarkEntry] = []
+    @Environment(BookmarkStore.self) private var bookmarks
     @State private var recents: [String] = []
     private var recentStore: RecentSearches { RecentSearches(defaults: model.defaults) }
 
@@ -64,7 +66,7 @@ struct SearchView: View {
                     }
                     .themedGroupedRows()
                 }
-            } else if results.isEmpty && serverBooks.isEmpty {
+            } else if results.isEmpty && serverBooks.isEmpty && bookmarkResults.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowSeparator(.hidden)
                     .themedGroupedRows()
@@ -75,13 +77,14 @@ struct SearchView: View {
         .listStyle(.insetGrouped)
         .themedScreen()
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Titles, authors, narrators, series")
+        .searchable(text: $query, prompt: "Titles, authors, narrators, series, bookmarks")
         .onSubmit(of: .search) { recentStore.add(query); recents = recentStore.items }
         .onAppear { recents = recentStore.items }
         .onChange(of: query) { _, new in
             // Same run loop turn as the keystroke: no timer to feel.
             let signpost = PerfSignpost.begin("Search query")
             results = cache.searchIndex.search(new)
+            bookmarkResults = BookmarkEntry.matching(new, in: bookmarks.all())
             PerfSignpost.end("Search query", signpost)
             serverBooks = serverBooks.filter { book in !results.bookIDs.contains(book.id) && matchesStill(book, new) }
         }
@@ -123,6 +126,36 @@ struct SearchView: View {
                     NavigationLink(value: Route.narrator(name)) {
                         Label(name, systemImage: "mic")
                     }
+                }
+            }
+        }
+        bookmarkSection
+    }
+
+    /// Bookmarks whose note or book matches: the one place to search them.
+    @ViewBuilder private var bookmarkSection: some View {
+        if !bookmarkResults.isEmpty {
+            Section("Bookmarks") {
+                ForEach(bookmarkResults) { entry in
+                    Button {
+                        remember()
+                        model.play(bookmark: entry.bookmark)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.bookmark.title).lineLimit(2)
+                                Text([entry.bookTitle, TimeFormat.clock(entry.bookmark.time)].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        } icon: {
+                            Image(systemName: "bookmark")
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityHint("Plays from this bookmark")
+                    .accessibilityIdentifier("search.bookmark")
                 }
             }
         }

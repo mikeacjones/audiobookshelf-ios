@@ -174,10 +174,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func addBookmark() {
-        guard let model, let item = model.player.loadedItem else { return }
-        let time = model.player.currentTime
-        let title = [model.player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        Task { await model.bookmarks.add(itemID: item.id, time: time, title: title) }
+        model?.addBookmarkHere()
     }
 
     nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {

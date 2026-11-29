@@ -141,56 +141,52 @@ struct ChaptersSheet: View {
     }
 }
 
-/// Tap to jump (recorded in history), swipe to delete, edit the note.
+/// The loaded book's bookmarks, and the one place in the player to add
+/// one: Add Bookmark is the sheet's primary action. Tap a bookmark to jump
+/// there (recorded in history); swipe, the context menu or Edit to change
+/// its note or delete it.
 struct BookmarksSheet: View {
+    @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
     @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
-    @State private var editing: Bookmark?
-    @State private var note = ""
 
     var body: some View {
         NavigationStack {
-            let list = player.loadedItem.map { bookmarks.bookmarks(for: $0.id) } ?? []
-            ThemedList {
-                ForEach(list) { bookmark in
-                    Button {
-                        player.seek(to: bookmark.time, cause: .bookmark)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(bookmark.title).lineLimit(3)
-                                Text(TimeFormat.clock(bookmark.time)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                        }
-                    }
-                    .foregroundStyle(.primary)
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { Task { await bookmarks.delete(bookmark) } }
-                        Button("Edit") { note = bookmark.title; editing = bookmark }.tint(theme?.accent.color ?? .accentColor)
-                    }
-                    .accessibilityAction(named: "Edit note") { note = bookmark.title; editing = bookmark }
-                    .accessibilityAction(named: "Delete") { Task { await bookmarks.delete(bookmark) } }
+            let entries = player.loadedItem.map { item in
+                bookmarks.bookmarks(for: item.id).map {
+                    BookmarkEntry(bookmark: $0, bookTitle: item.title, bookAuthor: item.authorName, libraryID: item.libraryId)
                 }
+            } ?? []
+            BookmarkList(groups: [BookmarkGroup(id: "book", title: nil, entries: entries)]) { entry in
+                player.seek(to: entry.bookmark.time, cause: .bookmark)
+                dismiss()
             }
             .overlay {
-                if list.isEmpty {
-                    ContentUnavailableView("No Bookmarks", systemImage: "bookmark", description: Text("Tap Bookmark in the player to add one."))
+                if entries.isEmpty {
+                    ContentUnavailableView {
+                        Label("No Bookmarks", systemImage: "bookmark")
+                    } description: {
+                        Text("Add one to come back to this moment.")
+                    } actions: {
+                        Button("Add Bookmark") { model.addBookmarkHere() }
+                            .accessibilityIdentifier("bookmarks.addFirst")
+                    }
                 }
             }
             .navigationTitle("Bookmarks")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                TextField("Note", text: $note)
-                Button("Save") {
-                    if let editing { Task { await bookmarks.rename(editing, to: note) } }
-                    editing = nil
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityIdentifier("bookmarks.close")
                 }
-                Button("Cancel", role: .cancel) { editing = nil }
+                // The sheet's one primary action, at the trailing edge.
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
+                        .buttonStyle(.glassProminent)
+                        .accessibilityIdentifier("bookmarks.add")
+                }
             }
         }
     }

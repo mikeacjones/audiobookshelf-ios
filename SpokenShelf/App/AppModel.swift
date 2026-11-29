@@ -58,6 +58,9 @@ final class AppModel {
     }
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
+    /// A scope the Library tab should switch to when it next appears; it
+    /// clears this once it has.
+    var requestedLibraryScope: LibraryOptions.Scope?
     /// The book Up Next will start when the countdown ends.
     private(set) var upNextCountdown: (item: LibraryItem, deadline: Date)?
     /// Why the next book can't start (offline and not downloaded).
@@ -404,6 +407,46 @@ final class AppModel {
         case .library: libraryPath.append(route)
         case .search: searchPath.append(route)
         }
+    }
+
+    // MARK: Bookmarks
+
+    /// Bookmarks the position of the loaded book, noted with the chapter
+    /// and the time unless a note is given. The one way to add a bookmark:
+    /// the player, CarPlay and Shortcuts all call it.
+    @discardableResult
+    func addBookmarkHere(note: String? = nil) -> Bool {
+        guard let item = player.loadedItem else { return false }
+        let time = player.currentTime
+        let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
+        let title = note.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? automatic
+        Task {
+            await bookmarks.add(itemID: item.id, time: time, title: title)
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            showToast("Bookmark added")
+        }
+        return true
+    }
+
+    /// Plays a book from one of its bookmarks, wherever the bookmark was
+    /// listed. False when the book is no longer known on this device.
+    @discardableResult
+    func play(bookmark: Bookmark) -> Bool {
+        guard let item = cache.book(id: bookmark.libraryItemId) ?? downloads.cachedItem(for: bookmark.libraryItemId) else {
+            showToast("That book is no longer in your library")
+            return false
+        }
+        play(item, at: bookmark.time, cause: .bookmark)
+        return true
+    }
+
+    /// Opens the Library tab on one of its scopes (Home Screen quick
+    /// actions and deep links).
+    func showLibrary(scope: LibraryOptions.Scope) {
+        isPlayerPresented = false
+        libraryPath = NavigationPath()
+        requestedLibraryScope = scope
+        selectedTab = .library
     }
 
     /// From the player's "Go to Book": close the player and open detail.

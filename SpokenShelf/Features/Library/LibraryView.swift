@@ -4,9 +4,11 @@ import SwiftUI
 /// Library options, persisted per library.
 struct LibraryOptions: Codable, Equatable {
     enum Scope: String, Codable, CaseIterable, Identifiable {
-        case books, series, authors, collections
+        case books, series, authors, collections, bookmarks
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        /// Five segments is the most an iPhone's segmented control takes, and
+        /// only with short names: "Lists" holds collections (and playlists).
+        var label: String { self == .collections ? "Lists" : rawValue.capitalized }
     }
 
     enum Sort: String, Codable, CaseIterable, Identifiable {
@@ -37,10 +39,30 @@ struct LibraryOptions: Codable, Equatable {
         }
     }
 
+    enum BookmarkSort: String, Codable, CaseIterable, Identifiable {
+        case newest, book
+        var id: String { rawValue }
+        var label: String { self == .newest ? "Newest" : "Book" }
+    }
+
     var scope: Scope = .books
     var sort: Sort = .title
     var filter: Filter = .all
     var grid = true
+    var bookmarkSort: BookmarkSort = .newest
+
+    init() {}
+
+    /// Options saved before a field existed still load: a missing field
+    /// takes its default instead of discarding the rest.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        scope = (try? c.decodeIfPresent(Scope.self, forKey: .scope)) ?? .books
+        sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .title
+        filter = (try? c.decodeIfPresent(Filter.self, forKey: .filter)) ?? .all
+        grid = (try? c.decodeIfPresent(Bool.self, forKey: .grid)) ?? true
+        bookmarkSort = (try? c.decodeIfPresent(BookmarkSort.self, forKey: .bookmarkSort)) ?? .newest
+    }
 
     static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
         guard let libraryID, let data = defaults.data(forKey: "library.options.\(libraryID)"),
@@ -150,7 +172,11 @@ struct LibraryView: View {
             .padding(.bottom, Spacing.s)
             .accessibilityIdentifier("library.scope")
         }
-        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
+        .onAppear {
+            options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults)
+            takeRequestedScope()
+        }
+        .onChange(of: model.requestedLibraryScope) { _, _ in takeRequestedScope() }
         .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.defaults) }
         .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
     }
@@ -167,7 +193,14 @@ struct LibraryView: View {
         case .series: SeriesList()
         case .authors: AuthorList()
         case .collections: CollectionList()
+        case .bookmarks: LibraryBookmarks(sort: options.bookmarkSort)
         }
+    }
+
+    private func takeRequestedScope() {
+        guard let scope = model.requestedLibraryScope else { return }
+        options.scope = scope
+        model.requestedLibraryScope = nil
     }
 
     private var optionsMenu: some View {
@@ -185,6 +218,10 @@ struct LibraryView: View {
                         Label("List", systemImage: "list.bullet").tag(false)
                     }
                 }
+            } else if options.scope == .bookmarks {
+                Picker("Sort", selection: $options.bookmarkSort) {
+                    ForEach(LibraryOptions.BookmarkSort.allCases) { Text($0.label).tag($0) }
+                }
             } else {
                 Text("Sorted by name")
             }
@@ -194,6 +231,46 @@ struct LibraryView: View {
         .accessibilityLabel("Sort and filter")
         .accessibilityValue("\(options.sort.label), \(options.filter.label)")
         .accessibilityIdentifier("library.options")
+    }
+}
+
+/// Every bookmark in this library's books, grouped by book. Tap one to
+/// play from there.
+struct LibraryBookmarks: View {
+    let sort: LibraryOptions.BookmarkSort
+
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+    @Environment(BookmarkStore.self) private var bookmarks
+
+    var body: some View {
+        let entries = Self.entries(bookmarks.all(), libraryID: cache.selectedLibraryID, sort: sort)
+        if entries.isEmpty {
+            ContentUnavailableView("No Bookmarks", systemImage: "bookmark",
+                                   description: Text("Bookmarks you add in the player are listed here."))
+                .accessibilityIdentifier("library.bookmarks")
+        } else {
+            BookmarkList(groups: BookmarkGroup.byBook(entries)) { model.play(bookmark: $0.bookmark) }
+                .accessibilityIdentifier("library.bookmarks")
+        }
+    }
+
+    /// This library's bookmarks: newest first with each book's kept
+    /// together, or by book title and then by time.
+    static func entries(_ all: [BookmarkEntry], libraryID: String?, sort: LibraryOptions.BookmarkSort) -> [BookmarkEntry] {
+        let mine = all.filter { $0.libraryID == nil || libraryID == nil || $0.libraryID == libraryID }
+        switch sort {
+        case .newest:
+            return mine
+        case .book:
+            return mine.sorted { a, b in
+                let ta = SortKey.ignoringArticle(a.bookTitle ?? ""), tb = SortKey.ignoringArticle(b.bookTitle ?? "")
+                let order = ta.localizedCaseInsensitiveCompare(tb)
+                if order != .orderedSame { return order == .orderedAscending }
+                if a.bookmark.libraryItemId != b.bookmark.libraryItemId { return a.bookmark.libraryItemId < b.bookmark.libraryItemId }
+                return a.bookmark.time < b.bookmark.time
+            }
+        }
     }
 }
 

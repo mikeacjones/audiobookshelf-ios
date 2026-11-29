@@ -4,6 +4,40 @@ import Observation
 /// Bookmarks stored locally first. Every create, edit and delete applies
 /// to the local store at once and is handed to the `Outbox`, which sends
 /// it or keeps it until it can.
+/// A bookmark with what a list across books needs to show beside it.
+public struct BookmarkEntry: Identifiable, Hashable, Sendable {
+    public let bookmark: Bookmark
+    public let bookTitle: String?
+    public let bookAuthor: String?
+    public let libraryID: String?
+
+    public init(bookmark: Bookmark, bookTitle: String?, bookAuthor: String?, libraryID: String?) {
+        self.bookmark = bookmark
+        self.bookTitle = bookTitle
+        self.bookAuthor = bookAuthor
+        self.libraryID = libraryID
+    }
+
+    public var id: String { bookmark.id }
+
+    /// The entries whose note or book title has a word starting with each
+    /// word of the query, folded the way `SearchIndex` folds book titles.
+    /// A scan: there are a few hundred bookmarks at most.
+    public static func matching(_ query: String, in entries: [BookmarkEntry], limit: Int = 50) -> [BookmarkEntry] {
+        let q = SearchIndex.tokens(query)
+        guard !q.isEmpty else { return [] }
+        var found: [BookmarkEntry] = []
+        for entry in entries {
+            let field = SearchIndex.tokens(entry.bookmark.title) + SearchIndex.tokens(entry.bookTitle ?? "")
+            if q.allSatisfy({ word in field.contains { $0.hasPrefix(word) } }) {
+                found.append(entry)
+                if found.count == limit { break }
+            }
+        }
+        return found
+    }
+}
+
 @Observable
 @MainActor
 public final class BookmarkStore {
@@ -22,6 +56,25 @@ public final class BookmarkStore {
             "SELECT itemId, title, time, createdAt FROM bookmarks WHERE itemId = ? ORDER BY time",
             [.text(itemID)]
         ) { Bookmark(libraryItemId: $0.text(0), title: $0.text(1), time: $0.double(2), createdAt: $0.int(3)) }) ?? []
+    }
+
+    /// Every bookmark, newest first, with the title and author of its book
+    /// so a list can be drawn without a lookup per row. A bookmark whose
+    /// book has left the cache is still returned, without them.
+    public func all() -> [BookmarkEntry] {
+        _ = revision
+        return (try? database.reader.query(
+            """
+            SELECT b.itemId, b.title, b.time, b.createdAt, k.title, k.author, k.libraryId
+            FROM bookmarks b LEFT JOIN books k ON k.id = b.itemId
+            ORDER BY b.createdAt DESC, b.itemId, b.time
+            """
+        ) { row in
+            BookmarkEntry(
+                bookmark: Bookmark(libraryItemId: row.text(0), title: row.text(1), time: row.double(2), createdAt: row.int(3)),
+                bookTitle: row.optionalText(4), bookAuthor: row.optionalText(5), libraryID: row.optionalText(6)
+            )
+        }) ?? []
     }
 
     /// The server keys bookmarks on whole seconds, so times are floored.

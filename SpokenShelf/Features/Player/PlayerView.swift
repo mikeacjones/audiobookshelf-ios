@@ -54,7 +54,10 @@ struct PlayerView: View {
                 case .speed: SpeedSheet().presentationDetents([.medium, .large])
                 case .sleep: SleepTimerSheet().presentationDetents([.medium, .large])
                 case .chapters: ChaptersSheet()
-                case .bookmarks: BookmarksSheet()
+                case .bookmarks:
+                    BookmarksSheet()
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
                 case .history: PositionHistorySheet()
                 }
             }
@@ -102,7 +105,6 @@ private struct PlayerTopBar: View {
                 .accessibilityLabel("Audio output")
             Menu {
                 Button("Position History", systemImage: "clock.arrow.circlepath") { sheet = .history }
-                Button("Bookmarks", systemImage: "bookmark") { sheet = .bookmarks }
                 if let item = player.loadedItem {
                     let finished = cache.progress(for: item.id)?.isFinished == true
                     Button(finished ? "Mark as Unfinished" : "Mark as Finished", systemImage: "checkmark.circle") {
@@ -306,7 +308,6 @@ private struct ActionRow: View {
     @Binding var sheet: PlayerSheet?
     @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
-    @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -323,20 +324,33 @@ private struct ActionRow: View {
             ActionButton(title: "Chapters", systemImage: "list.bullet", identifier: "player.chapters") { sheet = .chapters }
                 .disabled(player.chapters.isEmpty)
 
-            ActionButton(title: "Bookmark", systemImage: "bookmark", identifier: "player.bookmark") { addBookmark() }
+            BookmarksButton { sheet = .bookmarks }
         }
         .disabled(model.isPlayerLocked)
     }
+}
 
-    private func addBookmark() {
-        guard let item = player.loadedItem else { return }
-        let time = player.currentTime
-        let title = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        Task {
-            await bookmarks.add(itemID: item.id, time: time, title: title)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            model.showToast("Bookmark added")
+/// Tap shows the bookmarks, where Add Bookmark is; a long press adds one
+/// at once, as a shortcut for something the sheet always offers.
+private struct BookmarksButton: View {
+    let show: () -> Void
+    @Environment(AppModel.self) private var model
+    /// Set by the long press, so the touch that ends it does not also
+    /// count as a tap.
+    @State private var addedByLongPress = false
+
+    var body: some View {
+        ActionButton(title: "Bookmarks", systemImage: "bookmark", identifier: "player.bookmark") {
+            if addedByLongPress { addedByLongPress = false } else { show() }
         }
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+            addedByLongPress = model.addBookmarkHere()
+            // If the system delivers no tap for that touch, forget it, so
+            // the next real tap is not swallowed.
+            Task { try? await Task.sleep(for: .milliseconds(700)); addedByLongPress = false }
+        })
+        .accessibilityHint("Shows this book's bookmarks. Touch and hold to add one now.")
+        .accessibilityAction(named: "Add bookmark now") { model.addBookmarkHere() }
     }
 }
 
