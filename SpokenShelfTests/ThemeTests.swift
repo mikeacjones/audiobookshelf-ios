@@ -23,14 +23,14 @@ final class ThemeTests: XCTestCase {
 
     // MARK: Catalogue
 
-    func test_tenLightAndTenDarkThemesWithUniqueIDs() {
-        XCTAssertEqual(Theme.light.count, 10)
-        XCTAssertEqual(Theme.dark.count, 10)
+    func test_fifteenLightAndFifteenDarkThemesWithUniqueIDs() {
+        XCTAssertEqual(Theme.light.count, 15)
+        XCTAssertEqual(Theme.dark.count, 15)
         XCTAssertTrue(Theme.light.allSatisfy { !$0.isDark })
         XCTAssertTrue(Theme.dark.allSatisfy(\.isDark))
         let all = Theme.light + Theme.dark
-        XCTAssertEqual(Set(all.map(\.id)).count, 20)
-        XCTAssertEqual(Set(all.map(\.name)).count, 20)
+        XCTAssertEqual(Set(all.map(\.id)).count, 30)
+        XCTAssertEqual(Set(all.map(\.name)).count, 30)
         XCTAssertFalse(all.contains { $0.id == Theme.systemID })
     }
 
@@ -111,8 +111,9 @@ final class ThemeTests: XCTestCase {
                 XCTAssertNotNil(UIFont(name: name, size: 12), "\(name) is not registered; check UIAppFonts and the bundle")
             }
         }
-        XCTAssertEqual(FontChoice.jetBrainsMono.faceNames.count, 4)
-        XCTAssertEqual(FontChoice.iosevkaTerm.faceNames.count, 4)
+        let bundled = FontChoice.allCases.filter { $0.family != nil }
+        XCTAssertEqual(bundled, [.literata, .atkinson, .manrope, .jetBrainsMono, .iosevkaTerm])
+        for choice in bundled { XCTAssertEqual(choice.faceNames.count, 4, choice.label) }
     }
 
     /// The app asks for a family and a weight; each weight must find its
@@ -132,12 +133,15 @@ final class ThemeTests: XCTestCase {
         }
     }
 
+    /// Accented Latin, punctuation and the euro in every family; Greek and
+    /// Cyrillic in every family that claims them.
     func test_bundledFontsCoverAccentedGreekAndCyrillicText() throws {
         for choice in FontChoice.allCases {
             guard let name = choice.faceNames.first else { continue }
             let font = try XCTUnwrap(CTFontCreateWithName(name as CFString, 15, nil) as CTFont?)
             let covered = CTFontCopyCharacterSet(font) as CharacterSet
-            for scalar in "Émile Zola, Fyodor Достоевский, Όμηρος – “quoted” … €".unicodeScalars where scalar != " " {
+            let sample = choice.coversGreekAndCyrillic ? "Émile Zola, Fyodor Достоевский, Όμηρος – “quoted” … €" : "Émile Zola, Fyodor – “quoted” … €"
+            for scalar in sample.unicodeScalars where scalar != " " {
                 XCTAssertTrue(covered.contains(scalar), "\(name) has no glyph for \(scalar)")
             }
         }
@@ -160,7 +164,7 @@ final class ThemeTests: XCTestCase {
             let base = try XCTUnwrap(UIFont(name: regular, size: 15))
             XCTAssertEqual(base.fontName, regular)
             XCTAssertEqual(base.familyName, choice.family)
-            XCTAssertTrue(base.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), "\(regular) should be monospaced")
+            XCTAssertEqual(base.fontDescriptor.symbolicTraits.contains(.traitMonoSpace), choice.isMonospaced, "\(regular) fixed width")
         }
     }
 
@@ -211,7 +215,7 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(layout("[]"), .standard)
         XCTAssertEqual(layout(#"{"order":7}"#), .standard)
         XCTAssertEqual(layout(""), .standard)
-        // Everything hidden is allowed: Home is then just the Now card.
+        // Everything hidden is allowed: Home is then empty above the mini player.
         let none = layout(#"{"order":[],"hidden":["upNext","continueListening","continueSeries","recentlyAdded","downloaded"]}"#)
         XCTAssertEqual(none.shown(offline: false), [])
         XCTAssertEqual(none.shown(offline: true), [.downloaded])
@@ -229,15 +233,14 @@ final class ThemeTests: XCTestCase {
         LibraryService.coverBase = URL(string: "https://example.test")
         let shelf = (1...10).map { book("s\($0)") }
         let library = (1...40).map { book("l\($0)") }
-        let requests = CoverPreloader.requests(now: book("now"), shelves: [shelf], library: library,
+        let requests = CoverPreloader.requests(shelves: [shelf], library: library,
                                                libraryIsGrid: true, gridWidth: 190, scale: 3)
 
-        // The Now card first, then the first few of the shelf, then the top of the library.
-        XCTAssertEqual(requests.count, 1 + CoverPreloader.perShelf + CoverPreloader.libraryCount)
-        XCTAssertEqual(requests[0].url, CoverURL.url(base: LibraryService.coverURL(for: book("now")), width: CoverPreloader.heroWidth, scale: 3))
-        XCTAssertEqual(requests[1].url, CoverURL.url(base: LibraryService.coverURL(for: shelf[0]), width: CoverSize.shelf, scale: 3))
-        XCTAssertEqual(requests[1].maxPixel, CoverSize.shelf * 3)
-        let firstGrid = try XCTUnwrap(requests.dropFirst(1 + CoverPreloader.perShelf).first)
+        // The first few of the shelf, then the top of the library.
+        XCTAssertEqual(requests.count, CoverPreloader.perShelf + CoverPreloader.libraryCount)
+        XCTAssertEqual(requests[0].url, CoverURL.url(base: LibraryService.coverURL(for: shelf[0]), width: CoverSize.shelf, scale: 3))
+        XCTAssertEqual(requests[0].maxPixel, CoverSize.shelf * 3)
+        let firstGrid = try XCTUnwrap(requests.dropFirst(CoverPreloader.perShelf).first)
         XCTAssertEqual(firstGrid.url, CoverURL.url(base: LibraryService.coverURL(for: library[0]), width: 190, scale: 3))
         XCTAssertTrue(firstGrid.url.absoluteString.contains("width=600"))
     }
@@ -245,16 +248,16 @@ final class ThemeTests: XCTestCase {
     func test_preloadSkipsTheLibraryGridUntilItsCellWidthIsKnownAndUsesRowSizeForLists() {
         LibraryService.coverBase = URL(string: "https://example.test")
         let library = (1...40).map { book("l\($0)") }
-        XCTAssertTrue(CoverPreloader.requests(now: nil, shelves: [], library: library, libraryIsGrid: true, gridWidth: nil, scale: 3).isEmpty)
+        XCTAssertTrue(CoverPreloader.requests(shelves: [], library: library, libraryIsGrid: true, gridWidth: nil, scale: 3).isEmpty)
 
-        let rows = CoverPreloader.requests(now: nil, shelves: [], library: library, libraryIsGrid: false, gridWidth: nil, scale: 3)
+        let rows = CoverPreloader.requests(shelves: [], library: library, libraryIsGrid: false, gridWidth: nil, scale: 3)
         XCTAssertEqual(rows.count, CoverPreloader.libraryCount)
         XCTAssertTrue(rows.allSatisfy { $0.url.absoluteString.contains("width=240") })
     }
 
     func test_noRequestsWithoutAServer() {
         LibraryService.coverBase = nil
-        XCTAssertTrue(CoverPreloader.requests(now: book("1"), shelves: [[book("2")]], library: [book("3")],
+        XCTAssertTrue(CoverPreloader.requests(shelves: [[book("2")]], library: [book("3")],
                                               libraryIsGrid: false, gridWidth: nil, scale: 3).isEmpty)
     }
 

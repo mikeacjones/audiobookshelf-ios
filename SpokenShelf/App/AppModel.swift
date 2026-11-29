@@ -613,7 +613,7 @@ final class AppModel {
             : []
         let home = homeSections()
         CoverImageCache.shared.preload(CoverPreloader.requests(
-            now: home.now, shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],
+            shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],
             library: library, libraryIsGrid: options.grid,
             gridWidth: CoverPreloader.gridCellWidth(), scale: CoverPreloader.screenScale))
     }

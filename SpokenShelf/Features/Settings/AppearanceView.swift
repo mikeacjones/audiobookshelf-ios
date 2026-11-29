@@ -218,7 +218,7 @@ struct HomeLayoutView: View {
                 }
                 .onMove { settings.homeLayout.move(fromOffsets: $0, toOffset: $1) }
             } footer: {
-                Text("Drag to reorder. The book you're listening to is always first, a section with nothing in it is left out, and Downloaded always shows when you're offline.")
+                Text("Drag to reorder. A section with nothing in it is left out, and Downloaded always shows when you're offline.")
             }
             Section {
                 Toggle("Show Finished Books", isOn: $settings.homeShowsFinished)

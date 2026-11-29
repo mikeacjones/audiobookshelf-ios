@@ -11,7 +11,7 @@ final class PerformanceTests: XCTestCase {
     private func launchLarge() -> XCUIApplication {
         let app = XCUIApplication.demo(["-demo-large"])
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 60))
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 60))
         return app
     }
 
@@ -79,8 +79,14 @@ final class PerformanceTests: XCTestCase {
         let options = XCTMeasureOptions()
         options.invocationOptions = [.manuallyStop]
         options.iterationCount = 3
+        // Load the book once; each measured resume is then the mini
+        // player's button, which is how a listener resumes.
+        app.playFromHome()
+        _ = app.element("mini.playPause").waitForLabel("Pause", timeout: 10)
+        app.element("mini.playPause").tap()
+        _ = app.element("mini.playPause").waitForLabel("Play", timeout: 5)
         measure(metrics: [metric], options: options) {
-            app.element("home.resume").tap()
+            app.element("mini.playPause").tap()
             _ = app.element("mini.playPause").waitForLabel("Pause", timeout: 10)
             stopMeasuring()
             app.element("mini.playPause").tap()

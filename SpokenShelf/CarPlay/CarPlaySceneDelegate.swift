@@ -58,7 +58,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private func continueItems() -> [CPListItem] {
         guard let model else { return [] }
         let sections = model.homeSections()
-        let books = ([sections.now].compactMap { $0 } + sections.continueListening).prefix(CPListTemplate.maximumItemCount)
+        let books = sections.continueListening.prefix(CPListTemplate.maximumItemCount)
         return books.map(item(for:))
     }
 

@@ -267,9 +267,9 @@ private struct LicencesView: View {
                 Text("""
                 SpokenShelf uses no third-party code.
 
-                The colour themes use the palettes of these open-source projects, each under its own licence: Solarized (Ethan Schoonover), GitHub Primer, One Dark and One Light (Atom), Gruvbox (Pavel Pertsev), Catppuccin, Tokyo Night (enkia), Rosé Pine, Everforest (sainnhe), Night Owl and Light Owl (Sarah Drasner), Nord (Sven Greb), Dracula (Zeno Rocha) and Monokai (Wimer Hazenberg).
+                The colour themes use the palettes of these open-source projects, each under its own licence: Solarized (Ethan Schoonover), GitHub Primer, One Dark and One Light (Atom), Gruvbox (Pavel Pertsev), Catppuccin, Tokyo Night (enkia), Rosé Pine, Everforest (sainnhe), Night Owl and Light Owl (Sarah Drasner), Nord (Sven Greb), Dracula (Zeno Rocha), Monokai (Wimer Hazenberg), Flexoki (Steph Ango, stephango.com/flexoki), Kanagawa (Tommaso Laurenzi), Selenized (Jan Warchoł), Melange (Sergio Vargas) and Dayfox (EdenEast, from Nightfox).
 
-                The fonts JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors) and Iosevka Term (Copyright 2015-2026 Renzhi Li) are included under the SIL Open Font License 1.1, as subsets of the original files.
+                The fonts Literata (Copyright 2017 The Literata Project Authors), Atkinson Hyperlegible Next (Copyright 2020-2024 The Atkinson Hyperlegible Next Project Authors), Manrope (Copyright 2018 The Manrope Project Authors), JetBrains Mono (Copyright 2020 The JetBrains Mono Project Authors) and Iosevka Term (Copyright 2015-2026 Renzhi Li) are included under the SIL Open Font License 1.1, as subsets of the original files.
                 """)
                 ForEach(FontLicence.allCases) { licence in
                     NavigationLink(licence.title) { FontLicenceView(licence: licence) }
@@ -293,11 +293,17 @@ private struct LicencesView: View {
 /// The licence texts shipped with the bundled fonts, as the Open Font
 /// License requires.
 enum FontLicence: String, CaseIterable, Identifiable {
+    case literata = "OFL-Literata"
+    case atkinson = "OFL-AtkinsonHyperlegibleNext"
+    case manrope = "OFL-Manrope"
     case jetBrainsMono = "OFL-JetBrainsMono"
     case iosevkaTerm = "OFL-IosevkaTerm"
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .literata: "Literata Licence"
+        case .atkinson: "Atkinson Hyperlegible Next Licence"
+        case .manrope: "Manrope Licence"
         case .jetBrainsMono: "JetBrains Mono Licence"
         case .iosevkaTerm: "Iosevka Term Licence"
         }

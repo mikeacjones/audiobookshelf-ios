@@ -55,8 +55,20 @@ targets:
           - arm64
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
-        # Subsets of two open-source families; see SpokenShelf/Resources/Fonts.
+        # Subsets of five open-source families; see SpokenShelf/Resources/Fonts.
         UIAppFonts:
+          - Literata-Regular.ttf
+          - Literata-Medium.ttf
+          - Literata-SemiBold.ttf
+          - Literata-Bold.ttf
+          - AtkinsonHyperlegibleNext-Regular.ttf
+          - AtkinsonHyperlegibleNext-Medium.ttf
+          - AtkinsonHyperlegibleNext-SemiBold.ttf
+          - AtkinsonHyperlegibleNext-Bold.ttf
+          - Manrope-Regular.ttf
+          - Manrope-Medium.ttf
+          - Manrope-SemiBold.ttf
+          - Manrope-Bold.ttf
           - JetBrainsMono-Regular.ttf
           - JetBrainsMono-Medium.ttf
           - JetBrainsMono-SemiBold.ttf

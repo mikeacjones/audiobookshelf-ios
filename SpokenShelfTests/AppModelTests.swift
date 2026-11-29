@@ -49,13 +49,32 @@ final class AppModelTests: XCTestCase {
 
     func test_homeSectionsFromTheDemoLibrary() throws {
         let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
-        XCTAssertNotNil(sections.now)
-        XCTAssertTrue(sections.nowInProgress, "the demo has books in progress")
-        XCTAssertFalse(sections.continueListening.contains { $0.id == sections.now?.id })
+        XCTAssertFalse(sections.continueListening.isEmpty, "the demo has books in progress")
         XCTAssertFalse(sections.continueSeries.isEmpty, "a series with a finished book suggests its next")
         XCTAssertTrue(sections.downloaded.isEmpty)
-        let shown = [sections.now!.id] + sections.continueListening.map(\.id) + sections.continueSeries.map(\.id)
+        let shown = sections.continueListening.map(\.id) + sections.continueSeries.map(\.id)
         XCTAssertTrue(Set(sections.recentlyAdded.map(\.id)).isDisjoint(with: shown), "no book twice")
+    }
+
+    func test_theLoadedBookIsAnOrdinaryContinueItemInOrderOfLastPlayed() throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let lastPlayed = idle.continueListening.map { model.cache.progress(for: $0.id)?.lastUpdate ?? 0 }
+        XCTAssertEqual(lastPlayed, lastPlayed.sorted(by: >), "most recently played first")
+        // A book with no progress, and one already in Continue but not first.
+        let unstarted = try XCTUnwrap(idle.recentlyAdded.first)
+        let later = try XCTUnwrap(idle.continueListening.last)
+
+        let fresh = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: unstarted.id)
+        XCTAssertEqual(fresh.continueListening.first?.id, unstarted.id, "loaded with no progress yet: listed, and first")
+        XCTAssertEqual(fresh.continueListening.count, idle.continueListening.count + 1)
+        XCTAssertFalse(fresh.recentlyAdded.contains { $0.id == unstarted.id }, "no book twice")
+
+        let moved = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: later.id)
+        XCTAssertEqual(moved.continueListening.map(\.id), idle.continueListening.map(\.id), "loading a book does not reorder Continue")
+
+        model.removeFromContinue(later)
+        let removed = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: later.id)
+        XCTAssertFalse(removed.continueListening.contains { $0.id == later.id }, "Remove from Continue wins over being loaded")
     }
 
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
@@ -79,11 +98,10 @@ final class AppModelTests: XCTestCase {
 
     func test_removeFromContinueHidesTheBookAtOnce() throws {
         let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
-        let target = try XCTUnwrap(sections.continueListening.first ?? sections.now)
+        let target = try XCTUnwrap(sections.continueListening.first)
         model.removeFromContinue(target)
         let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         XCTAssertFalse(after.continueListening.contains { $0.id == target.id })
-        XCTAssertNotEqual(after.now?.id, target.id)
     }
 
     func test_removeFromContinueSeriesHidesTheSeriesTellsTheServerAndSurvivesASync() async throws {

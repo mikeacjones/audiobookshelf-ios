@@ -21,6 +21,17 @@ extension XCUIApplication {
     func element(_ identifier: String) -> XCUIElement {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
+
+    /// Starts the first Continue book from its long-press menu, staying
+    /// on Home: Home has no play button of its own. The mini player
+    /// appears once the book is loaded.
+    func playFromHome(file: StaticString = #filePath, line: UInt = #line) {
+        element("shelf.continue").buttons.firstMatch.press(forDuration: 1.2)
+        // Not the mini or full player's button, which is also labelled Play.
+        let play = buttons.matching(NSPredicate(format: "label == 'Play' AND NOT (identifier ENDSWITH '.playPause')")).firstMatch
+        XCTAssertTrue(play.waitForExistence(timeout: 5), "the book menu didn't offer Play", file: file, line: line)
+        play.tap()
+    }
 }
 
 @MainActor
@@ -32,13 +43,13 @@ final class DemoUITests: XCTestCase {
     private func launchHome(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication.demo(extra)
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20), "Home didn't show the Now card")
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't show the Continue shelf")
         return app
     }
 
     func testResumeFromHomeShowsTheMiniPlayer() {
         let app = launchHome()
-        app.element("home.resume").tap()
+        app.playFromHome()
         let mini = app.element("mini.playPause")
         XCTAssertTrue(mini.waitForExistence(timeout: 10), "mini player didn't appear")
         XCTAssertTrue(mini.waitForLabel("Pause", timeout: 10), "playback didn't start")
@@ -52,7 +63,7 @@ final class DemoUITests: XCTestCase {
 
     func testPlayerScrubChapterSpeedAndDismiss() {
         let app = launchHome()
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
         app.element("mini.player").tap()
         let scrubber = app.element("player.scrubber")
@@ -89,32 +100,28 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 5))
     }
 
-    /// The Now panel is a small player for the loaded book: it gains skip
-    /// buttons, and its button pauses and resumes without opening the player.
-    func testNowPanelControlsTheLoadedBook() {
+    /// Home has no player of its own: the loaded book is the first
+    /// Continue item and the mini player is the only transport.
+    func testHomeHasNoPlayerOfItsOwn() {
         let app = launchHome()
-        XCTAssertTrue(app.element("home.now").exists)
-        XCTAssertFalse(app.element("home.skipBack").exists, "nothing is loaded yet")
+        XCTAssertFalse(app.element("home.resume").exists)
+        XCTAssertFalse(app.element("home.now").exists)
 
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10), "playback didn't start")
-        XCTAssertTrue(app.element("home.skipBack").waitForExistence(timeout: 5))
-        XCTAssertTrue(app.element("home.skipForward").exists)
-        app.element("home.skipForward").tap()
-        app.element("home.skipBack").tap()
-        XCTAssertFalse(app.element("player.scrubber").exists, "the panel does not open the player")
-
-        app.element("home.resume").tap()
-        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Play", timeout: 5), "the panel's button pauses")
+        XCTAssertTrue(app.element("shelf.continue").exists)
+        XCTAssertFalse(app.element("home.resume").exists)
+        XCTAssertFalse(app.element("player.scrubber").exists, "playing from the menu does not open the player")
+        app.element("mini.playPause").tap()
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "H1-Now-Panel-Loaded"
+        attachment.name = "H1-Home-Loaded"
         attachment.lifetime = .keepAlways
         add(attachment)
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
         app.element("mini.player").tap()
         let lock = app.element("player.lock")
@@ -375,7 +382,7 @@ final class DemoUITests: XCTestCase {
     func testOfflineShowsDownloadsAndAQuietLine() {
         // First launch syncs the demo library and downloads a book.
         var app = launchHome()
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10))
         app.element("mini.playPause").tap()
         // And one more by hand, from the long-press menu.

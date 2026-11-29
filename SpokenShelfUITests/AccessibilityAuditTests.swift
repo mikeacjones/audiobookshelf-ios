@@ -48,7 +48,7 @@ final class AccessibilityAuditTests: XCTestCase {
     private func auditAllScreens(appearance: String) throws {
         let app = XCUIApplication.demo(appearance: appearance)
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         try audit(app, "Home")
 
         app.tab("Library").tap()
@@ -89,7 +89,7 @@ final class AccessibilityAuditTests: XCTestCase {
 
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         app.tab("Library").tap()
         app.buttons["Series"].firstMatch.tap()
         XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 5))
@@ -103,9 +103,9 @@ final class AccessibilityAuditTests: XCTestCase {
     func testLargestTextSizeScreens() {
         let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         app.launch()
-        XCTAssertTrue(app.element("home.resume").waitForExistence(timeout: 20))
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         attach(app, "XXXL-Home")
-        app.element("home.resume").tap()
+        app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
         app.element("mini.playPause").tap()
         app.element("mini.player").tap()
