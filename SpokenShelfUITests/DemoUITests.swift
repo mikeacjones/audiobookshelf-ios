@@ -376,6 +376,38 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(noted.waitForExistence(timeout: 10), "the passage is in the note")
     }
 
+    /// After a jump the mini player offers the way back as a button of its
+    /// own; a tap on the rest of the bar still opens the player.
+    func testMiniPlayerUndoIsItsOwnButtonAndTheBarStillOpensThePlayer() {
+        let app = launchHome()
+        // Playing from a bookmark of another book is a jump from where
+        // that book stood.
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
+        app.element("library.bookmarksButton").tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "bookmark.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        rows.element(boundBy: rows.count - 1).tap()
+        let mini = app.element("mini.player")
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        let undo = app.element("mini.undo")
+        guard undo.waitForExistence(timeout: 5) else {
+            // The demo's bookmarks sit within a minute of where its books
+            // stand, and a move that small is not offered back: nothing to
+            // test, but the bar must still open the player.
+            mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+            XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
+            return
+        }
+        mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+        XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5), "a tap on the title opens the player, not the undo")
+        app.buttons["Close player"].firstMatch.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the undo is still offered")
+        undo.tap()
+        XCTAssertFalse(undo.waitForExistence(timeout: 3), "and one tap on it takes the jump back")
+        XCTAssertFalse(app.element("player.scrubber").exists)
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

@@ -4,7 +4,7 @@ import SwiftUI
 /// The system bottom accessory while a book is loaded: cover, title, a
 /// thin progress line and play/pause; in the inline placement (tab bar
 /// minimised) just cover, title and play/pause. After a jump it briefly
-/// offers the undo instead of the title.
+/// offers the undo, as a button beside the title.
 struct MiniPlayer: View {
     let transition: Namespace.ID
 
@@ -19,27 +19,35 @@ struct MiniPlayer: View {
                 .frame(width: placement == .inline ? 28 : 36, height: placement == .inline ? 28 : 36)
                 .matchedTransitionSource(id: "player-cover", in: transition)
 
+            VStack(alignment: .leading, spacing: 2) {
+                Text(player.loadedItem?.title ?? "")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                if placement != .inline {
+                    MiniStatusLine()
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // After a jump, the way back is a button of its own beside the
+            // title, drawn as one: the rest of the bar still opens the
+            // player, so a tap never does one thing or the other by luck.
             if let offer = history.undoOffer, offer.itemID == player.loadedItem?.id, !model.isPlayerPresented {
                 Button {
                     player.undo(offer)
                 } label: {
-                    Label("Back to \(TimeFormat.clock(offer.from))", systemImage: "arrow.uturn.backward")
-                        .font(.subheadline.weight(.semibold))
+                    Label(TimeFormat.clock(offer.from), systemImage: "arrow.uturn.backward")
+                        .font(.footnote.weight(.semibold).monospacedDigit())
                         .lineLimit(1)
+                        .padding(.horizontal, Spacing.s)
+                        .frame(minHeight: 32)
+                        .background(Capsule().fill(Color.secondary.opacity(0.18)))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Back to \(TimeFormat.clock(offer.from))")
                 .accessibilityIdentifier("mini.undo")
-                Spacer(minLength: 0)
-            } else {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.loadedItem?.title ?? "")
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    if placement != .inline {
-                        MiniStatusLine()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             PlayPauseButton(size: .mini)
