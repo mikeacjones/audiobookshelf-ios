@@ -4,11 +4,9 @@ import SwiftUI
 /// Library options, persisted per library.
 struct LibraryOptions: Codable, Equatable {
     enum Scope: String, Codable, CaseIterable, Identifiable {
-        case books, series, authors, collections, bookmarks
+        case books, series, authors, collections
         var id: String { rawValue }
-        /// Five segments is the most an iPhone's segmented control takes, and
-        /// only with short names: "Lists" holds collections (and playlists).
-        var label: String { self == .collections ? "Lists" : rawValue.capitalized }
+        var label: String { rawValue.capitalized }
     }
 
     enum Sort: String, Codable, CaseIterable, Identifiable {
@@ -39,17 +37,10 @@ struct LibraryOptions: Codable, Equatable {
         }
     }
 
-    enum BookmarkSort: String, Codable, CaseIterable, Identifiable {
-        case newest, book
-        var id: String { rawValue }
-        var label: String { self == .newest ? "Newest" : "Book" }
-    }
-
     var scope: Scope = .books
     var sort: Sort = .title
     var filter: Filter = .all
     var grid = true
-    var bookmarkSort: BookmarkSort = .newest
 
     init() {}
 
@@ -61,7 +52,6 @@ struct LibraryOptions: Codable, Equatable {
         sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .title
         filter = (try? c.decodeIfPresent(Filter.self, forKey: .filter)) ?? .all
         grid = (try? c.decodeIfPresent(Bool.self, forKey: .grid)) ?? true
-        bookmarkSort = (try? c.decodeIfPresent(BookmarkSort.self, forKey: .bookmarkSort)) ?? .newest
     }
 
     static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
@@ -157,6 +147,14 @@ struct LibraryView: View {
             }
         }
         .toolbar {
+            // Bookmarks are not another way to browse the books, and a fifth
+            // segment below does not fit an iPhone: they have their own
+            // screen, one tap from here.
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: Route.bookmarks) { Image(systemName: "bookmark") }
+                    .accessibilityLabel("Bookmarks")
+                    .accessibilityIdentifier("library.bookmarksButton")
+            }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu }
         }
         .themedScreen()
@@ -172,11 +170,7 @@ struct LibraryView: View {
             .padding(.bottom, Spacing.s)
             .accessibilityIdentifier("library.scope")
         }
-        .onAppear {
-            options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults)
-            takeRequestedScope()
-        }
-        .onChange(of: model.requestedLibraryScope) { _, _ in takeRequestedScope() }
+        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
         .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.defaults) }
         .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
     }
@@ -193,14 +187,7 @@ struct LibraryView: View {
         case .series: SeriesList()
         case .authors: AuthorList()
         case .collections: CollectionList()
-        case .bookmarks: LibraryBookmarks(sort: options.bookmarkSort)
         }
-    }
-
-    private func takeRequestedScope() {
-        guard let scope = model.requestedLibraryScope else { return }
-        options.scope = scope
-        model.requestedLibraryScope = nil
     }
 
     private var optionsMenu: some View {
@@ -218,10 +205,6 @@ struct LibraryView: View {
                         Label("List", systemImage: "list.bullet").tag(false)
                     }
                 }
-            } else if options.scope == .bookmarks {
-                Picker("Sort", selection: $options.bookmarkSort) {
-                    ForEach(LibraryOptions.BookmarkSort.allCases) { Text($0.label).tag($0) }
-                }
             } else {
                 Text("Sorted by name")
             }
@@ -234,30 +217,56 @@ struct LibraryView: View {
     }
 }
 
-/// Every bookmark in this library's books, grouped by book. Tap one to
-/// play from there.
-struct LibraryBookmarks: View {
-    let sort: LibraryOptions.BookmarkSort
+/// How the Bookmarks screen is ordered.
+enum BookmarkSort: String, CaseIterable, Identifiable {
+    case newest, book
+    var id: String { rawValue }
+    var label: String { self == .newest ? "Newest" : "Book" }
+}
 
+/// Every bookmark in this library's books, grouped by book. Tap one to
+/// play from there. Reached from Library's top bar, the Home Screen quick
+/// action and deep links.
+struct BookmarksView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(BookmarkStore.self) private var bookmarks
+    @AppStorage("bookmarks.sort") private var sort = BookmarkSort.newest
 
     var body: some View {
         let entries = Self.entries(bookmarks.all(), libraryID: cache.selectedLibraryID, sort: sort)
-        if entries.isEmpty {
-            ContentUnavailableView("No Bookmarks", systemImage: "bookmark",
-                                   description: Text("Bookmarks you add in the player are listed here."))
-                .accessibilityIdentifier("library.bookmarks")
-        } else {
-            BookmarkList(groups: BookmarkGroup.byBook(entries)) { model.play(bookmark: $0.bookmark) }
-                .accessibilityIdentifier("library.bookmarks")
+        Group {
+            if entries.isEmpty {
+                ContentUnavailableView("No Bookmarks", systemImage: "bookmark",
+                                       description: Text("Bookmarks you add in the player are listed here."))
+                    .themedScreen()
+            } else {
+                BookmarkList(groups: BookmarkGroup.byBook(entries)) { model.play(bookmark: $0.bookmark) }
+            }
+        }
+        .accessibilityIdentifier("library.bookmarks")
+        .navigationTitle("Bookmarks")
+        .toolbar {
+            if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(BookmarkSort.allCases) { Text($0.label).tag($0) }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort")
+                    .accessibilityValue(sort.label)
+                    .accessibilityIdentifier("bookmarks.sort")
+                }
+            }
         }
     }
 
     /// This library's bookmarks: newest first with each book's kept
     /// together, or by book title and then by time.
-    static func entries(_ all: [BookmarkEntry], libraryID: String?, sort: LibraryOptions.BookmarkSort) -> [BookmarkEntry] {
+    static func entries(_ all: [BookmarkEntry], libraryID: String?, sort: BookmarkSort) -> [BookmarkEntry] {
         let mine = all.filter { $0.libraryID == nil || libraryID == nil || $0.libraryID == libraryID }
         switch sort {
         case .newest:

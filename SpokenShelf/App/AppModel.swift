@@ -13,6 +13,8 @@ enum Route: Hashable {
     case author(String)
     case narrator(String)
     case collection(String)
+    /// Every bookmark in the library.
+    case bookmarks
 }
 
 enum AppTab: Hashable {
@@ -58,9 +60,6 @@ final class AppModel {
     }
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
-    /// A scope the Library tab should switch to when it next appears; it
-    /// clears this once it has.
-    var requestedLibraryScope: LibraryOptions.Scope?
     /// The book Up Next will start when the countdown ends.
     private(set) var upNextCountdown: (item: LibraryItem, deadline: Date)?
     /// Why the next book can't start (offline and not downloaded).
@@ -443,13 +442,12 @@ final class AppModel {
         return true
     }
 
-    /// Opens the Library tab on one of its scopes (Home Screen quick
-    /// actions and deep links).
-    func showLibrary(scope: LibraryOptions.Scope) {
+    /// Opens the list of every bookmark, in the Library tab (Home Screen
+    /// quick actions and deep links).
+    func showBookmarks() {
         isPlayerPresented = false
-        libraryPath = NavigationPath()
-        requestedLibraryScope = scope
         selectedTab = .library
+        libraryPath = NavigationPath([Route.bookmarks])
     }
 
     /// From the player's "Go to Book": close the player and open detail.

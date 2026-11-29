@@ -75,6 +75,12 @@ final class DemoUITests: XCTestCase {
         let start = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0)).withOffset(CGVector(dx: 0, dy: 16))
         start.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0)).withOffset(CGVector(dx: 0, dy: 16)))
 
+        // A sideways drag that starts on the times, just under the bar,
+        // does not close the player.
+        let onTimes = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0)).withOffset(CGVector(dx: 0, dy: 52))
+        onTimes.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0)).withOffset(CGVector(dx: 0, dy: 52)))
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 2) && scrubber.isHittable, "the player is still open")
+
         // Switch the bar to the whole book and back: the label follows.
         XCTAssertEqual(scrubber.label, "Chapter position")
         // A two-segment control: each segment names a scope and the selected
@@ -172,7 +178,8 @@ final class DemoUITests: XCTestCase {
 
         // Library lists them.
         app.tab("Library").tap()
-        app.buttons["Bookmarks"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 5), "Library's top bar has Bookmarks")
+        app.element("library.bookmarksButton").tap()
         XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
         XCTAssertTrue(noted.waitForExistence(timeout: 5), "Library lists the bookmark")
 
@@ -325,9 +332,9 @@ final class DemoUITests: XCTestCase {
         let app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
-        for (scope, identifier) in [("Series", "series"), ("Authors", "authors"), ("Lists", "collections"), ("Bookmarks", "bookmarks")] {
+        for scope in ["Series", "Authors", "Collections"] {
             app.buttons[scope].firstMatch.tap()
-            XCTAssertTrue(app.element("library.\(identifier)").waitForExistence(timeout: 5), "\(scope) scope")
+            XCTAssertTrue(app.element("library.\(scope.lowercased())").waitForExistence(timeout: 5), "\(scope) scope")
         }
         app.buttons["Books"].firstMatch.tap()
 

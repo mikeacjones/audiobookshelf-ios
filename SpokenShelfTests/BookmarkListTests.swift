@@ -74,22 +74,21 @@ final class BookmarkListTests: XCTestCase {
             entry("elsewhere", id: "o", book: "Other", library: "other", time: 1),
             entry("orphan", id: "gone", book: nil, library: nil, time: 1),
         ]
-        let newest = LibraryBookmarks.entries(all, libraryID: "lib", sort: .newest)
+        let newest = BookmarksView.entries(all, libraryID: "lib", sort: .newest)
         XCTAssertEqual(newest.map(\.bookmark.title), ["z2", "a1", "z1", "orphan"], "another library's bookmarks are left out; order kept")
-        let byBook = LibraryBookmarks.entries(all, libraryID: "lib", sort: .book)
+        let byBook = BookmarksView.entries(all, libraryID: "lib", sort: .book)
         XCTAssertEqual(byBook.map(\.bookmark.title), ["orphan", "a1", "z1", "z2"], "by title ignoring the article, then by time")
         XCTAssertEqual(BookmarkGroup.byBook(newest).map(\.title), ["The Zebra", "An Apple", "Unknown Book"], "one group per book")
         XCTAssertEqual(BookmarkGroup.byBook(newest).first?.entries.count, 2)
     }
 
-    func test_libraryOptionsSavedBeforeBookmarksStillLoad() throws {
-        let old = #"{"scope":"series","sort":"author","filter":"finished","grid":false}"#
+    func test_libraryOptionsMissingAFieldStillLoad() throws {
+        let old = #"{"scope":"series","sort":"author","filter":"finished"}"#
         let options = try JSONDecoder().decode(LibraryOptions.self, from: Data(old.utf8))
         XCTAssertEqual(options.scope, .series)
         XCTAssertEqual(options.sort, .author)
         XCTAssertEqual(options.filter, .finished)
-        XCTAssertFalse(options.grid)
-        XCTAssertEqual(options.bookmarkSort, .newest)
+        XCTAssertTrue(options.grid, "a field that was not saved takes its default")
         let round = try JSONDecoder().decode(LibraryOptions.self, from: JSONEncoder().encode(LibraryOptions()))
         XCTAssertEqual(round, LibraryOptions())
     }
