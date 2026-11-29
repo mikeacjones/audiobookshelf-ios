@@ -69,6 +69,12 @@ public final class Outbox {
     /// The newest pass over the queue. Each waits for the one before, so
     /// there is only ever one sender.
     private var sending: Task<Void, Never>?
+    /// When sending last stopped at a change that could not be delivered.
+    /// For a little while after, a new change only joins the queue: with
+    /// the server down, twenty changes are not twenty attempts. `flush`
+    /// always tries.
+    private var stoppedAt: Date?
+    public var pauseAfterFailure: TimeInterval = 5
 
     public init(queue: PendingOperations, transport: @escaping @MainActor () -> OutboxTransport? = { nil },
          believesOffline: @escaping @MainActor () -> Bool = { false }) {
@@ -90,6 +96,7 @@ public final class Outbox {
     public func submit(_ op: PendingOperation) -> Task<Void, Never>? {
         queue.enqueue(op)
         guard !believesOffline(), transport() != nil else { return nil }
+        if let stoppedAt, Date().timeIntervalSince(stoppedAt) < pauseAfterFailure { return nil }
         return send()
     }
 
@@ -115,10 +122,12 @@ public final class Outbox {
             do {
                 try await transport.perform(op)
                 queue.remove(id)
+                stoppedAt = nil
             } catch let error where Self.isRejection(error) {
                 DiagnosticsLog.shared.record("Dropped \(op.kind): \(Self.describe(error))")
                 queue.remove(id)
             } catch {
+                stoppedAt = Date()
                 return
             }
         }

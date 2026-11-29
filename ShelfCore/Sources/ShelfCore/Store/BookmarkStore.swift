@@ -84,12 +84,23 @@ public final class BookmarkStore {
     /// server would refuse a second one there).
     @discardableResult
     public func add(itemID: String, time: Double, title: String) async -> Bookmark {
+        let (bookmark, sending) = addNow(itemID: itemID, time: time, title: title)
+        await sending?.value
+        return bookmark
+    }
+
+    /// Adds the bookmark on this device and hands it to the outbox,
+    /// without waiting for the server: the bookmark exists from this
+    /// moment, whatever the network is doing. The task finishes when the
+    /// queue has been sent as far as it would go.
+    @discardableResult
+    public func addNow(itemID: String, time: Double, title: String) -> (bookmark: Bookmark, sending: Task<Void, Never>?) {
         let t = Self.key(time)
         let exists = bookmarks(for: itemID).contains { $0.time == t }
         let bookmark = Bookmark(libraryItemId: itemID, title: title, time: t, createdAt: PlaybackProgressStore.nowMillis())
         write(bookmark)
-        await outbox.submit(exists ? .updateBookmark(itemID: itemID, time: t, title: title) : .createBookmark(itemID: itemID, time: t, title: title))?.value
-        return bookmark
+        let sending = outbox.submit(exists ? .updateBookmark(itemID: itemID, time: t, title: title) : .createBookmark(itemID: itemID, time: t, title: title))
+        return (bookmark, sending)
     }
 
     public func rename(_ bookmark: Bookmark, to title: String) async {

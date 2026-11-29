@@ -21,11 +21,12 @@ extension AppModel {
             return true
         }
         let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        Task {
-            await bookmarks.add(itemID: item.id, time: time, title: given ?? automatic)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            showToast("Bookmark added")
-        }
+        // Said at once: the bookmark is made on this device now, and is
+        // sent when the server can take it. Waiting for the send held the
+        // confirmation for as long as a slow server took.
+        bookmarks.addNow(itemID: item.id, time: time, title: given ?? automatic)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        showToast("Bookmark added")
         return true
     }
 

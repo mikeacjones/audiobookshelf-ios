@@ -112,8 +112,25 @@ final class OutboxTests: XCTestCase {
         XCTAssertEqual(outbox.waitingCount, 0)
     }
 
+    /// With the server down, each new change used to try the head of the
+    /// queue again: twenty changes, twenty attempts.
+    func test_afterAFailureNewChangesWaitAWhileButAFlushStillTries() async {
+        let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 60
+        transport.fail(with: APIError.http(status: 503, message: nil))
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertNil(outbox.submit(bookmark(2)), "queued, not tried: the server has just failed")
+        XCTAssertNil(outbox.submit(bookmark(3)))
+        XCTAssertEqual(outbox.waitingCount, 3)
+        XCTAssertTrue(transport.sent.isEmpty)
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2), bookmark(3)], "a flush always tries, and in order")
+        XCTAssertNotNil(outbox.submit(bookmark(4)), "and once something has gone through, changes are sent as they are made")
+    }
+
     func test_refusalsThatCanSucceedLaterAreKept() async {
         let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 0
         // Not signed in, timed out, rate limited, and a server error.
         for (index, status) in [401, 408, 429, 500].enumerated() {
             reachable = true
