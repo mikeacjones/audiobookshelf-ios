@@ -152,6 +152,26 @@ extension AppModel: PlaybackIntentHandling {
         sleepTimer.start(minutes: minutes ?? settings.sleepTimerMinutes)
     }
 
+    func intentChapter(next: Bool) async {
+        await launchIfNeeded()
+        guard !isPlayerLocked, !settings.limitLockScreenControls else { return }
+        next ? player.nextChapter() : player.previousChapter()
+    }
+
+    func intentAddBookmark(note: String?) async throws {
+        await launchIfNeeded()
+        guard addBookmarkHere(note: note) else { throw PlaybackIntentError.nothingLoaded }
+    }
+
+    func intentNowPlaying() async -> String? {
+        await launchIfNeeded()
+        guard let item = player.loadedItem else { return nil }
+        let left = listeningTime.duration(player.bookTimeLeft, itemID: item.id)
+        let chapter = player.currentChapter.map { "\($0.title) of " } ?? ""
+        let state = player.isPlaying ? "" : " Paused."
+        return "\(chapter)\(item.title) by \(item.authorName), \(TimeFormat.spoken(left)) left.\(state)"
+    }
+
     /// Keeps the widget's snapshot current: on load, play/pause and each
     /// position save. Timelines reload at most every 15 seconds, and on
     /// every play-state change.

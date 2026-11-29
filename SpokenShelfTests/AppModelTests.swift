@@ -371,3 +371,21 @@ final class ResumeOnConnectTests: XCTestCase {
         XCTAssertFalse(model.player.isPlaying)
     }
 }
+
+@MainActor
+final class ShortcutActionTests: XCTestCase {
+    func test_actionsOnNothingLoadedSayNothingIsLoaded() async {
+        let model = AppModel(isDemo: true)
+        let summary = await model.intentNowPlaying()
+        XCTAssertNil(summary)
+        do {
+            try await model.intentAddBookmark(note: nil)
+            XCTFail("adding a bookmark with no book loaded should fail")
+        } catch {
+            XCTAssertEqual(error as? PlaybackIntentError, .nothingLoaded)
+        }
+        // Chapter moves with nothing loaded are harmless.
+        await model.intentChapter(next: true)
+        await model.intentChapter(next: false)
+    }
+}
