@@ -36,6 +36,13 @@ final class SettingsSync {
     private let cloud: CloudKeyValueStore
     private let keys: Set<String>
     private let prefixes: [String]
+    /// Keys whose value is many entries, one per book (each book's speed,
+    /// as a dictionary; the books with voice boost on, as a list). They
+    /// are synced entry by entry: see `reconcileEntries`.
+    private let perEntry: Set<String>
+    /// Those of them that the app keeps as a list of the entries that
+    /// are on, not as a dictionary.
+    private let perEntryLists: Set<String>
     private let now: () -> Date
     nonisolated(unsafe) private var observer: NSObjectProtocol?
     private var isApplying = false
@@ -43,7 +50,10 @@ final class SettingsSync {
     /// Told which keys were replaced by another device's values.
     var onPulled: (([String]) -> Void)?
 
-    init(defaults: UserDefaults, cloud: CloudKeyValueStore, keys: [String], prefixes: [String] = [], now: @escaping () -> Date = Date.init) {
+    init(defaults: UserDefaults, cloud: CloudKeyValueStore, keys: [String], prefixes: [String] = [], perEntry: [String] = [],
+         perEntryLists: [String] = [], now: @escaping () -> Date = Date.init) {
+        self.perEntry = Set(perEntry).union(perEntryLists)
+        self.perEntryLists = Set(perEntryLists)
         self.defaults = defaults
         self.cloud = cloud
         self.keys = Set(keys)
@@ -143,36 +153,18 @@ final class SettingsSync {
         var pulled: [String] = []
         var pushedAny = false
         for key in Set(cloudKeys).union(localKeys).sorted() {
+            if perEntry.contains(key) {
+                let did = reconcileEntries(of: key)
+                if did.pulled { pulled.append(key) }
+                if did.pushed { pushedAny = true }
+                continue
+            }
             let local = defaults.object(forKey: key)
             let remote = cloud.object(forKey: key)
             let seen = defaults.double(forKey: localStampKey(key))
             let written = cloud.object(forKey: Self.stampKey(key)) as? Double ?? 0
             if Self.same(local, remote) {
                 if written > seen { remember(written, for: key) }
-                continue
-            }
-            // Two devices each added to a dictionary (one book's speed
-            // here, another's there): keep both. Where both set the same
-            // entry at once, one of the two values is kept; which is not
-            // promised, since only the dictionary as a whole has a time.
-            if let mine = local as? [String: Any], let theirs = remote as? [String: Any] {
-                let cloudIsNewer = written > seen && !changedWhileOff.contains(key)
-                let merged = cloudIsNewer ? mine.merging(theirs) { _, cloud in cloud } : theirs.merging(mine) { device, _ in device }
-                let stamp = max(now().timeIntervalSince1970, written + 0.001)
-                if !Self.same(merged, mine) {
-                    isApplying = true
-                    defaults.set(merged, forKey: key)
-                    isApplying = false
-                    pulled.append(key)
-                }
-                if !Self.same(merged, theirs), Self.size(of: merged) <= Self.largestValue {
-                    cloud.set(merged, forKey: key)
-                    cloud.set(stamp, forKey: Self.stampKey(key))
-                    remember(stamp, for: key)
-                    pushedAny = true
-                } else {
-                    remember(max(written, seen), for: key)
-                }
                 continue
             }
             if written > seen, !changedWhileOff.contains(key) {
@@ -197,6 +189,69 @@ final class SettingsSync {
             cloud.synchronize()
         }
         if !pulled.isEmpty { onPulled?(pulled) }
+    }
+
+    // MARK: Values of many entries
+
+    /// One entry of a per-entry value as it travels: when it was last
+    /// changed ("t") and its value ("v"); no value means it was removed.
+    private typealias Entries = [String: [String: Any]]
+    private func entriesKey(_ key: String) -> String { "icloud.entries." + key }
+    /// A removed entry is remembered this long, so that a device that
+    /// has been away does not bring it back.
+    static let removedEntryLife: TimeInterval = 180 * 86_400
+
+    /// Syncs a value of many entries entry by entry, so that two devices
+    /// each changing a different book while apart both keep both, and a
+    /// book turned off on one stays off. Every entry carries the time it
+    /// was last changed; for each entry the later change wins, on every
+    /// device alike. The cloud holds the entries with their times; the
+    /// app's own value on the device is rebuilt from them.
+    private func reconcileEntries(of key: String) -> (pulled: Bool, pushed: Bool) {
+        let local = defaults.object(forKey: key)
+        let isList = perEntryLists.contains(key)
+        let current: [String: Any] = (local as? [String: Any]) ?? Dictionary(uniqueKeysWithValues: ((local as? [String]) ?? []).map { ($0, true as Any) })
+        let known = defaults.dictionary(forKey: entriesKey(key)) as? Entries
+        // What this device has not synced before is older than anything
+        // with a time: on a first sync the two sides are combined, and
+        // where they differ the cloud's entry stands.
+        let stamp = known == nil ? 0 : now().timeIntervalSince1970
+        var mine = known ?? [:]
+        for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp, "v": value] }
+        for (entry, record) in mine where record["v"] != nil && current[entry] == nil { mine[entry] = ["t": stamp] }
+
+        let theirs = cloudEntries(key)
+        var merged = mine
+        for (entry, record) in theirs where merged[entry].map({ Self.isLater(record, than: $0) }) ?? true { merged[entry] = record }
+        let cutoff = now().timeIntervalSince1970 - Self.removedEntryLife
+        merged = merged.filter { $0.value["v"] != nil || ($0.value["t"] as? Double ?? 0) > cutoff }
+
+        let kept = merged.compactMapValues { $0["v"] }
+        var result = (pulled: false, pushed: false)
+        isApplying = true
+        if !Self.same(kept as NSDictionary, current as NSDictionary) {
+            if kept.isEmpty { defaults.removeObject(forKey: key) } else { defaults.set(isList ? kept.keys.sorted() as Any : kept as Any, forKey: key) }
+            result.pulled = true
+        }
+        if !Self.same(merged as NSDictionary, (known ?? [:]) as NSDictionary) || known == nil { defaults.set(merged, forKey: entriesKey(key)) }
+        isApplying = false
+        if !Self.same(merged as NSDictionary, theirs as NSDictionary), Self.size(of: merged) <= Self.largestValue {
+            cloud.set(merged, forKey: key)
+            result.pushed = true
+        }
+        return result
+    }
+
+    private func cloudEntries(_ key: String) -> Entries {
+        cloud.object(forKey: key) as? Entries ?? [:]
+    }
+
+    /// Later by time; at the same time, by a fixed order of the values,
+    /// so that every device picks the same one.
+    private static func isLater(_ a: [String: Any], than b: [String: Any]) -> Bool {
+        let (at, bt) = (a["t"] as? Double ?? 0, b["t"] as? Double ?? 0)
+        if at != bt { return at > bt }
+        return String(describing: a["v"] ?? "") > String(describing: b["v"] ?? "")
     }
 
     private func remember(_ stamp: Double, for key: String) {

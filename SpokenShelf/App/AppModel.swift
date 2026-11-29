@@ -174,7 +174,7 @@ final class AppModel {
         let sync = SettingsSync(
             defaults: environment.settingsDefaults, cloud: UbiquitousCloudStore(),
             keys: SettingsStore.syncedKeys + [SpeedStore.speedKey, SpeedStore.boostKey, "bookmarks.sort"],
-            prefixes: ["library.options."]
+            prefixes: ["library.options."], perEntry: [SpeedStore.speedKey], perEntryLists: [SpeedStore.boostKey]
         )
         sync.onPulled = { [weak self] _ in
             self?.settings.reload()

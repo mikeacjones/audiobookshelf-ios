@@ -24,7 +24,7 @@ final class SettingsSyncTests: XCTestCase {
         let suite = "settings-sync-test-\(UUID().uuidString)"
         suites.append(suite)
         let defaults = UserDefaults(suiteName: suite)!
-        let sync = SettingsSync(defaults: defaults, cloud: account.device(), keys: keys, prefixes: prefixes, now: { [unowned self] in
+        let sync = SettingsSync(defaults: defaults, cloud: account.device(), keys: keys, prefixes: prefixes, perEntry: [SpeedStore.speedKey], perEntryLists: [SpeedStore.boostKey], now: { [unowned self] in
             self.clock = self.clock.addingTimeInterval(1)
             return self.clock
         })
@@ -168,9 +168,50 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(onPhone["book1"], 1.5, "neither device's book is lost")
         XCTAssertEqual(onPhone["book2"], 2.0)
         XCTAssertEqual(onPhone, onPad, "and the two devices end up the same")
-        // The one book both set at once keeps one of the two speeds; which
-        // is not promised, since only the dictionary as a whole is timed.
-        XCTAssertTrue([1.0, 1.25].contains(onPhone["shared"] ?? 0))
+        XCTAssertEqual(onPhone["shared"], 1.25, "only the pad changed that book, so its speed is the pad's")
+    }
+
+    /// Voice boost is a list of books under one key. Each device turning
+    /// it on for a different book while apart used to leave only one.
+    func test_twoDevicesEachBoostingADifferentBookBothKeepBoth() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phone.set(["shared", "old"], forKey: SpeedStore.boostKey)
+        phoneSync.start()
+        padSync.start()
+        await settle()
+        XCTAssertEqual(Set(pad.stringArray(forKey: SpeedStore.boostKey) ?? []), ["shared", "old"])
+
+        account.isReachable = false
+        phone.set(["old", "shared", "book1"], forKey: SpeedStore.boostKey)     // added one, in another order
+        await settle()
+        pad.set(["shared", "book2"], forKey: SpeedStore.boostKey)              // added one and turned "old" off
+        await settle()
+        account.deliver()
+        await settle()
+        let onPhone = Set(phone.stringArray(forKey: SpeedStore.boostKey) ?? [])
+        let onPad = Set(pad.stringArray(forKey: SpeedStore.boostKey) ?? [])
+        XCTAssertEqual(onPhone, ["shared", "book1", "book2"], "both additions, and the one turned off stays off")
+        XCTAssertEqual(onPad, onPhone)
+    }
+
+    func test_aSpeedRemovedOnOneDeviceStaysRemovedWhenTheOtherAddsAnother() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phone.set(["a": 1.5, "b": 2.0], forKey: SpeedStore.speedKey)
+        phoneSync.start()
+        padSync.start()
+        await settle()
+        account.isReachable = false
+        phone.set(["b": 2.0], forKey: SpeedStore.speedKey)                      // "a" back to the default
+        await settle()
+        pad.set(["a": 1.5, "b": 2.0, "c": 1.25], forKey: SpeedStore.speedKey)
+        await settle()
+        account.deliver()
+        await settle()
+        let onPhone = phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        XCTAssertEqual(onPhone, ["b": 2.0, "c": 1.25])
+        XCTAssertEqual(pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], onPhone)
     }
 
     func test_downloadSettingsNeverLeaveTheDevice() async {
