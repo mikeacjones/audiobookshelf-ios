@@ -21,7 +21,8 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 DATA="${LIVE_SERVERS_DIR:-$REPO/.live-servers}"
 AUDIO="${LIVE_SERVERS_AUDIO:-$REPO/SpokenShelf/Demo/Fixtures/Audio}"
-IMAGE="${LIVE_SERVERS_IMAGE:-ghcr.io/advplyr/audiobookshelf:latest}"
+# Pinned: the app's tests were written against what this version answers.
+IMAGE="${LIVE_SERVERS_IMAGE:-ghcr.io/advplyr/audiobookshelf:2.38.0}"
 PASSWORD="${LIVE_SERVERS_PASSWORD:-spokenshelf-test}"
 PORT_A=13401
 PORT_B=13402
@@ -37,7 +38,13 @@ book() { # server folder cover file...
   mkdir -p "$dir"
   cp -n "$COVERS/demo-cover-li-$cover.jpg" "$dir/cover.jpg" 2>/dev/null || true
   local n=1
-  for f in "$@"; do cp -n "$AUDIO/$f" "$dir/$(printf '%02d' $n) - $f" 2>/dev/null || true; n=$((n+1)); done
+  # Copied to a temporary name and renamed, so an interrupted run never
+  # leaves half a file that a later run would keep.
+  for f in "$@"; do
+    local to="$dir/$(printf '%02d' $n) - $f"
+    [ -f "$to" ] || { cp "$AUDIO/$f" "$to.part" && mv "$to.part" "$to"; }
+    n=$((n+1))
+  done
 }
 
 # Folders are Author/Title or Author/Series/"N - Title", which the server
@@ -96,10 +103,11 @@ setup() { # server library-name expected-books
   local total=0
   for _ in $(seq 1 60); do
     total=$(curl -fsS "$base/api/libraries/$lib/items?limit=1" -H "Authorization: Bearer $t" | jq -r .total)
-    [ "$total" = "$3" ] && break
+    [ "$total" -ge "$3" ] 2>/dev/null && break
     sleep 1
   done
-  if [ "$total" != "$3" ]; then echo "Server $s lists $total books, expected $3" >&2; exit 1; fi
+  # At least: a book folder added by hand for a test is not an error.
+  if ! [ "$total" -ge "$3" ] 2>/dev/null; then echo "Server $s lists $total books, expected at least $3" >&2; exit 1; fi
   if [ "$s" = a ]; then
     # A new user is inactive unless asked for otherwise, and an inactive
     # user cannot sign in.
@@ -127,8 +135,15 @@ TEST_RUNNER_SPOKENSHELF_LIVE2_PASS=$PASSWORD
 LINES
 }
 
+needs() {
+  for tool in docker jq curl; do
+    command -v "$tool" >/dev/null || { echo "Needs $tool" >&2; exit 1; }
+  done
+  docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
+}
+
 up() {
-  command -v docker >/dev/null && command -v jq >/dev/null || { echo "Needs docker and jq" >&2; exit 1; }
+  needs
   content
   start a; start b
   wait_up a; wait_up b
@@ -147,6 +162,6 @@ case "${1:-}" in
   up) up ;;
   env) env_lines ;;
   down) down ;;
-  reset) down; rm -rf "$DATA"; up ;;
+  reset) needs; down; rm -rf "$DATA"; up ;;
   *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
