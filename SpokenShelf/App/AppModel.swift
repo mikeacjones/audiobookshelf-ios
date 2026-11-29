@@ -154,6 +154,9 @@ final class AppModel {
 
     var service: LibraryService { LibraryService(client: auth.client) }
 
+    /// Changes pushed by the server while the app is open.
+    @ObservationIgnored private(set) lazy var liveUpdates = LiveUpdates(model: self)
+
     /// Durations as the listener will hear them, by the setting: the
     /// player's rate for the loaded book, the remembered speed for another.
     @ObservationIgnored private(set) lazy var listeningTime = ListeningTime(
@@ -286,6 +289,9 @@ final class AppModel {
         startNetworkMonitor()
         await resolveServerAddress()
         await syncNow()
+        // Only now, with the first sync done: never on the way to the
+        // first frame.
+        liveUpdates.start()
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
@@ -317,6 +323,13 @@ final class AppModel {
         guard isSignedIn else { return }
         removeFinishedDownloads()
         await syncNow()
+        liveUpdates.start()
+    }
+
+    /// The app left the foreground: no socket is kept open behind it.
+    func didEnterBackground() {
+        player.saveNow()
+        liveUpdates.stop()
     }
 
     func syncNow() async {
@@ -326,15 +339,19 @@ final class AppModel {
         await cache.refresh(service: svc)
         preloadCovers()
         guard !cache.isOffline else { return }
-        if let me = try? await svc.me() {
-            bookmarks.replace(with: me.bookmarks ?? [])
-            // Only with nothing queued: a removal still waiting to be sent
-            // is not in the server's list yet.
-            if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
-        }
+        if let me = try? await svc.me() { apply(user: me) }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
         removeFinishedDownloads()
+    }
+
+    /// The user as the server has them: bookmarks and the series hidden
+    /// from Continue Series. Called by a sync and by a pushed change.
+    func apply(user me: MeResponse) {
+        bookmarks.replace(with: me.bookmarks ?? [])
+        // Only with nothing queued: a removal still waiting to be sent
+        // is not in the server's list yet.
+        if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
     }
 
     private func restoreLastBook() {
@@ -349,6 +366,7 @@ final class AppModel {
     }
 
     func signOut() {
+        liveUpdates.stop()
         player.teardown()
         (isDemo ? DemoMode.defaults : UserDefaults.standard).removeObject(forKey: Self.lastItemKey)
         cache.eraseAll()
@@ -678,6 +696,8 @@ final class AppModel {
         let answers = await addressResolver.localAddressAnswers(local, token: auth.token, userID: user.id, headers: config.customHeaders)
         auth.serverStore.setUseLocal(answers)
         updateCoverBase()
+        // Follows the address if it is running; does not start it early.
+        if liveUpdates.isRunning { liveUpdates.start() }
     }
 
     /// Starts loading the covers Home and the top of the Library will

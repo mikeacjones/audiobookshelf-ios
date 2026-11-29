@@ -389,3 +389,96 @@ final class ShortcutActionTests: XCTestCase {
         await model.intentChapter(next: false)
     }
 }
+
+/// What the server pushes is applied by the same rules as a sync.
+@MainActor
+final class LiveUpdatesTests: XCTestCase {
+    private var model: AppModel!
+    private var live: LiveUpdates!
+
+    override func setUp() async throws {
+        model = AppModel(isDemo: true)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+        live = LiveUpdates(model: model, debounce: .milliseconds(40))
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        live = nil
+        model = nil
+    }
+
+    private func progress(_ itemID: String, at time: Double, updated: Int64 = PlaybackProgressStore.nowMillis() + 60_000) -> MediaProgress {
+        MediaProgress(id: "p-\(itemID)", libraryItemId: itemID, episodeId: nil, duration: 1000, progress: time / 1000,
+                      currentTime: time, isFinished: false, lastUpdate: updated)
+    }
+
+    func test_pushedProgressShowsAtOnce() throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        live.handle(.progressChanged(progress(book.id, at: 250), sessionID: "another-device"))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, 250)
+    }
+
+    func test_pushedProgressNeverReplacesUnsentLocalListening() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        model.cache.localProgress.save(itemId: book.id, duration: 1000, currentTime: 700, isFinished: false, pendingSync: true)
+        model.cache.refreshLocalProgress()
+        live.handle(.progressChanged(progress(book.id, at: 10), sessionID: "another-device"))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, 700, "what was heard here and not yet sent wins")
+    }
+
+    func test_theEchoOfThisDevicesOwnSessionIsIgnored() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        await model.player.load(item: book)
+        let session = try XCTUnwrap(model.player.session?.id, "the demo server opens a session")
+        let before = model.cache.progress(for: book.id)?.currentTime
+        live.handle(.progressChanged(progress(book.id, at: 999), sessionID: session))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, before)
+    }
+
+    func test_aPausedLoadedBookFollowsAnotherDeviceAndCanGoBack() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        await model.player.load(item: book)
+        let start = model.player.currentTime
+        let target = min(start + 90, model.player.duration - 5)
+        live.handle(.progressChanged(progress(book.id, at: target), sessionID: "another-device"))
+        XCTAssertEqual(model.player.currentTime, target, accuracy: 0.5)
+        XCTAssertEqual(model.history.undoOffer?.from ?? -1, start, accuracy: 0.5, "the move is offered back")
+    }
+
+    func test_theUserEventBringsBookmarks() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let json = #"{"id":"u","username":"demo","mediaProgress":[],"bookmarks":[{"libraryItemId":"\#(book.id)","title":"From another device","time":42,"createdAt":5}]}"#
+        let user = try JSONDecoder().decode(MeResponse.self, from: Data(json.utf8))
+        live.handle(.userChanged(user))
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["From another device"])
+    }
+
+    func test_aBurstOfLibraryEventsBecomesOneRefresh() async throws {
+        var refreshes = 0
+        live.refreshLibrary = { refreshes += 1 }
+        for _ in 0..<25 { live.handle(.libraryChanged) }
+        live.handle(.listsChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(refreshes, 1)
+    }
+
+    func test_reconnectingAfterAGapCatchesUpButTheFirstConnectionDoesNot() async throws {
+        var catchUps = 0
+        live.catchUp = { catchUps += 1 }
+        live.handle(.connected)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(catchUps, 0, "the first connection follows a sync already")
+        live.handle(.disconnected)
+        live.handle(.connected)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(catchUps, 1)
+    }
+
+    func test_theDemoAndASignedOutAppNeverConnect() {
+        model.liveUpdates.start()
+        XCTAssertFalse(model.liveUpdates.isRunning, "the demo has no server to listen to")
+    }
+}

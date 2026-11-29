@@ -1062,6 +1062,21 @@ public final class PlayerEngine {
         }
     }
 
+    /// Another device moved the loaded book: go there, when nothing is
+    /// playing here and this device has no newer or unsent position of its
+    /// own. Recorded in the position history, so it can be taken back.
+    public func adopt(serverProgress server: MediaProgress) {
+        guard let item = loadedItem, server.libraryItemId == item.id, !isPlaying, state != .loading else { return }
+        guard abs(server.currentTime - currentTime) > 1 else { return }
+        if let local = progressStore.record(for: item.id) {
+            guard !local.pendingSync, let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > local.updatedAt else { return }
+        }
+        history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
+        progressStore.save(serverProgress: server)
+        seek(to: server.currentTime, cause: .reload)
+        onPositionSaved?(item.id)
+    }
+
     // MARK: - Teardown
 
     public func teardown() {

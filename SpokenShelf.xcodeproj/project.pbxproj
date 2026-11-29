@@ -27,6 +27,7 @@
 		1FDE81C695D6C4251953A73D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F95FCCED441E638D2EA371 /* RootView.swift */; };
 		20575CEF719E39F6D28AEF0A /* ShelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = B3358B25AEDB091D4D2555DE /* ShelfCore */; };
 		20604FD887FBCA0627393FA9 /* WatchBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB2675DF3A15E1F78DB8E16 /* WatchBridgeTests.swift */; };
+		21105392F73AF80688B6D33B /* LiveUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11405CFB1C3CC383CCA86ABD /* LiveUpdates.swift */; };
 		21AE9379B211C92500F2A876 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F4BFA5F94F41C0DE88CB98A /* CarPlaySceneDelegate.swift */; };
 		23098C7B36E32E37075AF618 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10E3CE26E58BE415F9E8867 /* WidgetSnapshot.swift */; };
 		23F87C9895F45CC5F0291EF8 /* DemoState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 322BBFAD4937B1A60A510EEC /* DemoState.swift */; };
@@ -260,6 +261,7 @@
 		0E4EB1A5814338EA24D47F04 /* demo-cover-li-a-tale-of-two-cities.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-a-tale-of-two-cities.jpg"; sourceTree = "<group>"; };
 		0F4BFA5F94F41C0DE88CB98A /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		104263E98B2AF43A83E62DBD /* AtkinsonHyperlegibleNext-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-SemiBold.ttf"; sourceTree = "<group>"; };
+		11405CFB1C3CC383CCA86ABD /* LiveUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveUpdates.swift; sourceTree = "<group>"; };
 		11455C38FD8F3767C67BDB3A /* PlaybackIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackIntents.swift; sourceTree = "<group>"; };
 		11597265646B813775F5C5F5 /* OFL-AtkinsonHyperlegibleNext.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-AtkinsonHyperlegibleNext.txt"; sourceTree = "<group>"; };
 		11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdversarialTests.swift; sourceTree = "<group>"; };
@@ -816,6 +818,7 @@
 				72700C0FE52A482E8EDD5021 /* AppDelegate.swift */,
 				6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */,
 				D0986C164922775E7161D18C /* AppModel.swift */,
+				11405CFB1C3CC383CCA86ABD /* LiveUpdates.swift */,
 				6CA447FAFA12B9C77CA4DFF1 /* QuickAction.swift */,
 				D5F95FCCED441E638D2EA371 /* RootView.swift */,
 				643F76B47DA11838EAF16729 /* ShelfCoreNames.swift */,
@@ -1225,6 +1228,7 @@
 				35AD8CC1662C4A69044310D2 /* HTMLText.swift in Sources */,
 				2BF0AA8F045F02CA7E842521 /* HomeView.swift in Sources */,
 				4314DEA500CE53C336A14BE0 /* LibraryView.swift in Sources */,
+				21105392F73AF80688B6D33B /* LiveUpdates.swift in Sources */,
 				F531D84A9E33E508369B6219 /* LoginView.swift in Sources */,
 				0264DB5BBF08577D7EC04D27 /* MetricKitReporter.swift in Sources */,
 				9901AD655E83A5E19625B790 /* MiniPlayer.swift in Sources */,

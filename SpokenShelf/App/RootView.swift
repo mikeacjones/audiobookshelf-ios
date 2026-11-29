@@ -66,7 +66,7 @@ struct RootView: View {
                 model.settings.appearance.applyToWindows()
                 Task { await model.willEnterForeground() }
             }
-            if phase == .background { model.player.saveNow() }
+            if phase == .background { model.didEnterBackground() }
         }
         .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }
         .onChange(of: model.player.state) { _, _ in model.publishWidgetSnapshot() }
