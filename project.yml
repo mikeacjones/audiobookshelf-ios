@@ -113,8 +113,11 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: tv.cruzjones.spokenshelf
         ITSAppUsesNonExemptEncryption: false
-        # Books play with the screen off.
-        WKBackgroundModes:
+        # Books play with the screen off. On watchOS background audio is
+        # declared with the UIKit key; WKBackgroundModes is for workout,
+        # mindfulness and similar sessions, and App Store Connect rejects
+        # "audio" there (ITMS-90362).
+        UIBackgroundModes:
           - audio
         # As on the phone: the listener's own server, often plain HTTP on
         # the home network.
