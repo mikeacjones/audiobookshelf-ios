@@ -61,7 +61,7 @@ private struct ListStateLine: View {
 
     var body: some View {
         switch list.state.shown {
-        case .saved, .sending, .catchingUp: EmptyView()
+        case .saved, .sending, .catchingUp, .deleting: EmptyView()
         case .waiting: Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
         case .refused: Label("Not saved to the server", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
         }
@@ -121,7 +121,11 @@ struct BookListView: View {
                     BookLink(item: item) { BookRow(item: item) }
                         .bookMenu(item)
                 }
-                .onMove(perform: editable ? { lists.move(in: list, from: $0, to: $1) } : nil)
+                .onMove(perform: editable ? { source, destination in
+                    var shown = books.map(\.id)
+                    shown.move(fromOffsets: source, toOffset: destination)
+                    lists.reorder(list, shown: shown)
+                } : nil)
                 .onDelete(perform: editable ? { offsets in remove(offsets, from: list, books: books) } : nil)
             } footer: {
                 if books.count < list.bookIDs.count {

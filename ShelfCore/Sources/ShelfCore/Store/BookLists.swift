@@ -22,6 +22,10 @@ public struct BookList: Identifiable, Hashable, Sendable {
         /// The server has it, but as it was when the request went; it was
         /// edited meanwhile and those edits are still to be sent.
         case catchingUp
+        /// Deleted here while the request to make it was out and not yet
+        /// answered. It is no longer a list to show; the row stays until
+        /// it is known whether the server made it, so that copy can go.
+        case deleting
 
         /// One of the three things a screen says about a list: saved,
         /// waiting, or refused. The other two are how far sending has got.
@@ -98,7 +102,7 @@ public final class BookLists {
 
     public func list(id: String) -> BookList? {
         _ = revision
-        return try? database.list(key: id)
+        return try? database.visibleList(key: id)
     }
 
     public func canEdit(_ list: BookList) -> Bool { list.kind == .playlist || canEditCollections }
@@ -125,7 +129,7 @@ public final class BookLists {
 
     public func rename(_ list: BookList, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canEdit(list), !name.isEmpty, var current = try? database.list(key: list.id), current.name != name else { return }
+        guard canEdit(list), !name.isEmpty, var current = try? database.visibleList(key: list.id), current.name != name else { return }
         current.name = name
         try? database.save(current)
         revision += 1
@@ -136,7 +140,7 @@ public final class BookLists {
     /// server deletes a playlist with its last book, and a list of
     /// nothing is not worth keeping.
     public func setBooks(_ list: BookList, to bookIDs: [String]) {
-        guard canEdit(list), var current = try? database.list(key: list.id) else { return }
+        guard canEdit(list), var current = try? database.visibleList(key: list.id) else { return }
         let books = Self.unique(bookIDs)
         guard !books.isEmpty else { return delete(current) }
         guard current.bookIDs != books else { return }
@@ -147,17 +151,28 @@ public final class BookLists {
     }
 
     public func add(bookIDs: [String], to list: BookList) {
-        guard let current = try? database.list(key: list.id) else { return }
+        guard let current = try? database.visibleList(key: list.id) else { return }
         setBooks(current, to: current.bookIDs + bookIDs)
     }
 
     public func remove(bookID: String, from list: BookList) {
-        guard let current = try? database.list(key: list.id) else { return }
+        guard let current = try? database.visibleList(key: list.id) else { return }
         setBooks(current, to: current.bookIDs.filter { $0 != bookID })
     }
 
+    /// Puts some of a list's books in a new order, leaving the others
+    /// where they are. A screen shows only the books it knows (those in
+    /// this library and still on the server) and reorders by their rows,
+    /// which are not positions in the whole list.
+    public func reorder(_ list: BookList, shown ordered: [String]) {
+        guard let current = try? database.visibleList(key: list.id) else { return }
+        let moved = Set(ordered)
+        var next = ordered.makeIterator()
+        setBooks(current, to: current.bookIDs.map { moved.contains($0) ? (next.next() ?? $0) : $0 })
+    }
+
     public func move(in list: BookList, from source: IndexSet, to destination: Int) {
-        guard let current = try? database.list(key: list.id) else { return }
+        guard let current = try? database.visibleList(key: list.id) else { return }
         var books = current.bookIDs
         let moving = source.filter(books.indices.contains).map { books[$0] }
         let before = books.prefix(max(0, min(destination, books.count))).filter { !moving.contains($0) }.count
@@ -167,7 +182,14 @@ public final class BookLists {
     }
 
     public func delete(_ list: BookList) {
-        guard canEdit(list), let current = try? database.list(key: list.id) else { return }
+        guard canEdit(list), let current = try? database.visibleList(key: list.id) else { return }
+        if current.serverID == nil, current.state == .sending {
+            // Its create is out, or went out and was not answered: the
+            // server may have it. The queued create settles that.
+            try? database.setListState(key: current.id, .deleting)
+            revision += 1
+            return
+        }
         try? database.deleteList(key: current.id)
         revision += 1
         // A list the server never had needs no request; its queued create
@@ -177,7 +199,7 @@ public final class BookLists {
 
     /// Tries again to save a list the server refused.
     public func retry(_ list: BookList) {
-        guard var current = try? database.list(key: list.id), current.serverID == nil else { return }
+        guard var current = try? database.visibleList(key: list.id), current.serverID == nil else { return }
         current.state = .waiting
         try? database.save(current)
         revision += 1
@@ -255,39 +277,60 @@ extension LibraryServiceTransport {
                 return
             }
             var serverID: String?
-            if list.state == .sending {
+            var sent = try database.sentList(key: key)
+            if let sent {
                 // An earlier attempt went out and its answer never came.
-                // If it reached the server there is a list with this name
-                // and these books, made since this one and not yet tied
-                // to any list here: take it, do not make a twin. Only
-                // then: on a first attempt a list that merely looks the
-                // same is someone else's.
+                // If it reached the server there is a list with the name
+                // and books that attempt carried (not the list's present
+                // ones: it may have been edited since), made since this
+                // one and not tied to any other list here. That is it:
+                // take it, do not make a twin.
                 let taken = Set(try database.linkedServerListIDs())
                 serverID = try await service.lists(list.kind, libraryID: list.libraryID).first {
-                    $0.name == list.name && $0.bookIDs == list.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 60_000 && !taken.contains($0.id)
+                    $0.name == sent.name && $0.bookIDs == sent.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 60_000 && !taken.contains($0.id)
                 }?.id
             }
+            if list.state == .deleting {
+                // Deleted here after an attempt went out: its copy goes.
+                if let serverID { try await deleteOnServer(list.kind, id: serverID) }
+                try database.deleteList(key: key)
+                return
+            }
             if serverID == nil {
-                try database.setListState(key: key, .sending)
+                // What is about to be sent is written down first, so a
+                // retry knows what to look for.
+                try database.markListSending(key: key, name: list.name, bookIDs: list.bookIDs)
+                sent = (list.name, list.bookIDs)
                 serverID = try await service.createList(list.kind, libraryID: list.libraryID, name: list.name, bookIDs: list.bookIDs).id
             }
             guard let serverID else { return }
             // Deleted here while the request was away: the server's copy
             // goes too, or the next sync would bring it back.
-            guard try database.list(key: key) != nil else {
-                do { try await service.deleteList(list.kind, id: serverID) } catch APIError.http(status: 404, _) {}
+            guard let after = try database.list(key: key), after.state != .deleting else {
+                try await deleteOnServer(list.kind, id: serverID)
+                try database.deleteList(key: key)
                 return
             }
             try database.markListSaved(key: key, serverID: serverID)
-            try await catchUp(key: key, serverID: serverID, sent: list, database: database)
+            let carried = sent.map { BookList(id: key, serverID: serverID, kind: list.kind, libraryID: list.libraryID, name: $0.name, bookIDs: $0.bookIDs) }
+            try await catchUp(key: key, serverID: serverID, sent: carried, database: database)
         } catch let error as APIError {
-            if error.isRejection, (try? database.list(key: key))?.serverID == nil {
-                // Refused, and the outbox will drop it: the list stays on
-                // the device, marked, never silently lost.
-                try? database.setListState(key: key, .refused)
+            if error.isRejection, let now = try? database.list(key: key), now.serverID == nil {
+                if now.state == .deleting {
+                    // It was to be deleted anyway.
+                    try? database.deleteList(key: key)
+                } else {
+                    // Refused, and the outbox will drop it: the list stays
+                    // on the device, marked, never silently lost.
+                    try? database.setListState(key: key, .refused)
+                }
             }
             throw error
         }
+    }
+
+    private func deleteOnServer(_ kind: BookList.Kind, id: String) async throws {
+        do { try await service.deleteList(kind, id: id) } catch APIError.http(status: 404, _) {}
     }
 
     /// Sends a list as it is now, when that is not what the create request
@@ -313,6 +356,26 @@ extension LibraryServiceTransport {
 extension LibraryDatabase {
     private static let listColumns = "key, serverId, kind, libraryId, name, description, state, createdAt"
 
+    /// A list as a screen may see it: not one that is only waiting to be
+    /// cleared from the server.
+    func visibleList(key: String) throws -> BookList? {
+        guard let list = try list(key: key), list.state != .deleting else { return nil }
+        return list
+    }
+
+    /// Notes that the list's create is going out, and what it carries.
+    func markListSending(key: String, name: String, bookIDs: [String]) throws {
+        let books = String(data: try JSONEncoder().encode(bookIDs), encoding: .utf8) ?? "[]"
+        try writer.run("UPDATE lists SET state = 'sending', sentName = ?, sentBooks = ? WHERE key = ?", [.text(name), .text(books), .text(key)])
+    }
+
+    /// What the list's create carried when it last went out, if it has.
+    func sentList(key: String) throws -> (name: String, bookIDs: [String])? {
+        try writer.query("SELECT sentName, sentBooks FROM lists WHERE key = ? AND sentName IS NOT NULL", [.text(key)]) { row in
+            (row.text(0), (try? JSONDecoder().decode([String].self, from: Data(row.text(1).utf8))) ?? [])
+        }.first
+    }
+
     private func list(from row: SQLRow, books: [String]) -> BookList {
         BookList(
             id: row.text(0), serverID: row.optionalText(1), kind: BookList.Kind(rawValue: row.text(2)) ?? .collection,
@@ -331,7 +394,7 @@ extension LibraryDatabase {
             [.text(libraryID)]
         ) { row -> Void in members[row.text(0), default: []].append(row.text(1)) }
         return try reader.query(
-            "SELECT \(Self.listColumns) FROM lists WHERE libraryId = ? ORDER BY kind DESC, name COLLATE NOCASE, key",
+            "SELECT \(Self.listColumns) FROM lists WHERE libraryId = ? AND state != 'deleting' ORDER BY kind DESC, name COLLATE NOCASE, key",
             [.text(libraryID)]
         ) { row in list(from: row, books: members[row.text(0)] ?? []) }
     }
@@ -343,9 +406,16 @@ extension LibraryDatabase {
     }
 
     func save(_ list: BookList) throws {
+        noteListEdit()
         try writer.transaction {
+            // An update in place, not a replacement: what the create
+            // carried (sentName, sentBooks) stays beside the list.
             try writer.run(
-                "INSERT OR REPLACE INTO lists (\(Self.listColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                """
+                INSERT INTO lists (\(Self.listColumns)) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET serverId = excluded.serverId, kind = excluded.kind, libraryId = excluded.libraryId,
+                    name = excluded.name, description = excluded.description, state = excluded.state, createdAt = excluded.createdAt
+                """,
                 [.text(list.id), list.serverID.map(SQLValue.text) ?? .null, .text(list.kind.rawValue), .text(list.libraryID), .text(list.name),
                  list.description.map(SQLValue.text) ?? .null, .text(list.state.rawValue), .int(list.createdAt)]
             )
@@ -358,6 +428,7 @@ extension LibraryDatabase {
     }
 
     func deleteList(key: String) throws {
+        noteListEdit()
         try writer.transaction {
             try writer.run("DELETE FROM list_books WHERE listKey = ?", [.text(key)])
             try writer.run("DELETE FROM lists WHERE key = ?", [.text(key)])

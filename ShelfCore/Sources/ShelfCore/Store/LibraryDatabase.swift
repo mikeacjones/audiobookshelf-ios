@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The on-device store: the library cache, progress mirror, listening
 /// journal, position history, bookmarks, queue and offline operations.
@@ -13,7 +14,26 @@ public final class LibraryDatabase: Sendable {
     let writer: SQLiteConnection
     let url: URL
 
-    static let schemaVersion: Int64 = 2
+    static let schemaVersion: Int64 = 3
+
+    /// Counts changes made to lists on this device. A sync reads it
+    /// before asking the server for the lists and again before applying
+    /// the answer: if a list was edited in between, the answer is older
+    /// than the device's copy and is not applied.
+    private let listEdits = OSAllocatedUnfairLock(initialState: 0)
+    func noteListEdit() { listEdits.withLock { $0 += 1 } }
+
+    /// The state of list editing now, to compare later.
+    func listEditMark() throws -> (edits: Int, pending: Bool) {
+        (listEdits.withLock { $0 }, (try writer.scalarInt("SELECT COUNT(*) FROM pending_ops WHERE kind LIKE 'list%'") ?? 0) > 0)
+    }
+
+    /// True when the server's lists fetched since `mark` are safe to
+    /// apply: nothing was waiting to be sent when they were asked for,
+    /// and nothing has been edited since.
+    func listsAreUnedited(since mark: (edits: Int, pending: Bool)) -> Bool {
+        !mark.pending && listEdits.withLock { $0 } == mark.edits
+    }
 
     public init(url: URL) throws {
         self.url = url
@@ -55,11 +75,17 @@ public final class LibraryDatabase: Sendable {
     // MARK: - Schema
 
     /// Creates the tables. There is one schema and no steps between
-    /// versions: nothing released has a store to bring forward.
+    /// versions: nothing released has a store to bring forward. A store
+    /// made by another version of the schema is emptied and made again;
+    /// the next sync refills it.
     private static func migrate(_ db: SQLiteConnection) throws {
         let version = try db.scalarInt("PRAGMA user_version") ?? 0
         guard version != schemaVersion else { return }
         try db.transaction {
+            if version != 0 {
+                let tables = try db.query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'") { $0.text(0) }
+                for table in tables { try db.execute("DROP TABLE IF EXISTS \"\(table)\"") }
+            }
             try db.execute(schema)
             try db.execute("PRAGMA user_version = \(schemaVersion)")
         }
@@ -97,7 +123,8 @@ public final class LibraryDatabase: Sendable {
     -- beside it, empty until the server has the list.
     CREATE TABLE IF NOT EXISTS lists (
         key TEXT PRIMARY KEY, serverId TEXT, kind TEXT NOT NULL, libraryId TEXT NOT NULL,
-        name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0
+        name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0,
+        sentName TEXT, sentBooks TEXT
     );
     CREATE INDEX IF NOT EXISTS lists_library ON lists(libraryId);
     CREATE TABLE IF NOT EXISTS list_books (

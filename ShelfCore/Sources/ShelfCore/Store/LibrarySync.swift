@@ -114,6 +114,7 @@ public actor LibrarySync {
     // MARK: - Series, authors, collections
 
     private func syncGroups(libraryID: String, service: LibraryService) async throws {
+        let listMark = try database.listEditMark()
         async let filterCall = service.filterData(libraryId: libraryID)
         async let collectionsCall = service.lists(.collection, libraryID: libraryID)
         async let playlistsCall = service.lists(.playlist, libraryID: libraryID)
@@ -125,8 +126,12 @@ public actor LibrarySync {
         let books = try database.books(libraryID: libraryID)
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
-        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections) }
-        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists) }
+        // Lists edited here since they were asked for are newer than the
+        // answer; the next sync, with the edits delivered, takes them.
+        if database.listsAreUnedited(since: listMark) {
+            if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections) }
+            if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists) }
+        }
     }
 
     /// Builds series from their names and the books that name them, in

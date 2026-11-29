@@ -291,6 +291,64 @@ final class BookListsTests: XCTestCase {
         XCTAssertEqual(outbox.waitingCount, 0)
     }
 
+    /// The answer to the create is lost; the list is then edited before
+    /// the retry. The retry must look for what was sent, not for the list
+    /// as it is now, or it makes a second one.
+    func test_aLostAnswerThenAnEditStillMakesOneList() async throws {
+        for edit in ["add", "rename", "both"] {
+            online = false
+            let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Lost \(edit)", libraryID: "lib", bookIDs: ["a"]))
+            server.loseTheNextCreateAnswer()
+            await goOnline()
+            XCTAssertNil(lists.list(id: made.id)?.serverID)
+            let current = try XCTUnwrap(lists.list(id: made.id))
+            if edit != "rename" { lists.add(bookIDs: ["b"], to: current) }
+            if edit != "add" { lists.rename(current, to: "Lost \(edit) renamed") }
+
+            await outbox.flush()
+            lists.refresh()
+            let mine = server.lists.filter { $0.name.hasPrefix("Lost \(edit)") }
+            XCTAssertEqual(mine.count, 1, "\(edit): one list on the server")
+            XCTAssertEqual(mine.first?.books, edit == "rename" ? ["a"] : ["a", "b"], "\(edit): with the edit")
+            XCTAssertEqual(mine.first?.name, edit == "add" ? "Lost add" : "Lost \(edit) renamed")
+            XCTAssertEqual(lists.list(id: made.id)?.serverID, mine.first?.id)
+            XCTAssertEqual(lists.list(id: made.id)?.state, .saved)
+            XCTAssertEqual(outbox.waitingCount, 0)
+        }
+    }
+
+    func test_aLostAnswerThenADeleteRemovesTheServersCopy() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Gone", libraryID: "lib", bookIDs: ["a"]))
+        server.loseTheNextCreateAnswer()
+        await goOnline()
+        XCTAssertEqual(server.lists.count, 1, "the server made it; this device never heard")
+        lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+        XCTAssertNil(lists.list(id: made.id), "gone from every screen at once")
+        XCTAssertTrue(lists.lists(libraryID: "lib").isEmpty)
+
+        // A sync before the retry must not bring it back as a new row.
+        let copy = try XCTUnwrap(server.lists.first)
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: copy.id, name: copy.name, bookIDs: copy.books, createdAt: copy.createdAt)])
+        await outbox.flush()
+        XCTAssertTrue(server.lists.isEmpty, "the retry found the copy and deleted it")
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [])
+        lists.refresh()
+        XCTAssertTrue(lists.lists(libraryID: "lib").isEmpty)
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_aListDeletedWhileSendingWhoseCreateNeverArrivedLeavesNothing() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Never", libraryID: "lib", bookIDs: ["a"]))
+        server.failNext("POST /api/playlists")     // refused on the way in: 502, nothing made
+        await goOnline()
+        XCTAssertTrue(server.lists.isEmpty)
+        lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+        await outbox.flush()
+        XCTAssertTrue(server.lists.isEmpty, "no list is made for one already deleted")
+        XCTAssertNil(try database.list(key: made.id), "and its row is cleared")
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
     func test_aSyncThatImportedTheTwinFirstIsMergedNotDuplicated() async throws {
         let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Once Only", libraryID: "lib", bookIDs: ["a"]))
         server.loseTheNextCreateAnswer()
@@ -382,6 +440,41 @@ final class BookListsTests: XCTestCase {
         XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["d", "a", "b", "c"])
         lists.move(in: list, from: IndexSet(integer: 1), to: 1)
         XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["d", "a", "b", "c"], "a move to where it is changes nothing")
+    }
+
+    /// A screen shows only the books it knows and reorders by their rows.
+    func test_reorderingTheShownBooksLeavesTheOthersWhereTheyAre() async throws {
+        let id = server.add(kind: "playlists", name: "Mixed", books: ["a", "gone", "b", "c"])
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: id, name: "Mixed", bookIDs: ["a", "gone", "b", "c"])])
+        let list = try XCTUnwrap(lists.list(id: id))
+        // The screen shows a, b, c ("gone" is no longer on the server) and
+        // c is dragged to the top.
+        lists.reorder(list, shown: ["c", "a", "b"])
+        XCTAssertEqual(lists.list(id: id)?.bookIDs, ["c", "gone", "a", "b"])
+    }
+
+    /// The server's lists are asked for, a list is edited and sent while
+    /// the answer is on its way, and the answer (now older than the
+    /// device's copy) must not be applied.
+    func test_aSyncsAnswerOlderThanAnEditIsNotApplied() async throws {
+        let id = server.add(kind: "playlists", name: "Order", books: ["a", "b"])
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: id, name: "Order", bookIDs: ["a", "b"])])
+        let mark = try database.listEditMark()
+        XCTAssertTrue(database.listsAreUnedited(since: mark))
+        online = true
+        lists.move(in: try XCTUnwrap(lists.list(id: id)), from: IndexSet(integer: 1), to: 0)
+        await outbox.flush()
+        XCTAssertEqual(outbox.waitingCount, 0, "delivered: nothing is waiting any more")
+        XCTAssertFalse(database.listsAreUnedited(since: mark), "but the answer asked for before the edit is stale")
+        let later = try database.listEditMark()
+        XCTAssertTrue(database.listsAreUnedited(since: later), "one asked for now is not")
+    }
+
+    func test_anAnswerAskedForWhileAChangeWaitedIsNotApplied() throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Waiting", libraryID: "lib", bookIDs: ["a"]))
+        XCTAssertNotNil(made)
+        let mark = try database.listEditMark()
+        XCTAssertFalse(database.listsAreUnedited(since: mark))
     }
 
     func test_listOperationsSurviveTheQueue() throws {
