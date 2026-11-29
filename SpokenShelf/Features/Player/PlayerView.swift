@@ -335,21 +335,22 @@ private struct ActionRow: View {
 }
 
 /// Tap shows the bookmarks, where Add Bookmark is; touch and hold adds one
-/// at once, as a shortcut for something the sheet always offers. Not a
-/// `Button`, which also fires when a long press is let go, and not the
-/// system's tap and long-press gestures side by side either: with those a
-/// hold of 0.6 to 0.7 seconds still opened the sheet. One touch is timed
-/// here instead: held for `holdDuration` it adds a bookmark, at that
-/// moment; let go sooner, inside the control, it shows the sheet.
+/// at once, as a shortcut for something the sheet always offers.
+///
+/// The touch is read by UIKit's own tap and long-press recognisers
+/// (`TapOrHold`). Three ways of doing it in SwiftUI each failed in use: a
+/// `Button` also fires when a long press is let go; the tap and long-press
+/// gestures side by side make the long press wait for the tap to give up,
+/// so a hold of 0.6 to 0.7 seconds opened the sheet; and a drag gesture
+/// timing the touch kept a drag that began here from scrolling the player
+/// or swiping it away. The recognisers do what the system's own controls
+/// do: the hold fires while the finger is still down, a tap is a tap, and
+/// a finger that moves hands the touch to the scroll view.
 private struct BookmarksButton: View {
     let show: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.isEnabled) private var isEnabled
-    /// One touch, from finger down to finger up.
-    private enum Touch { case none, pressed, held, calledOff }
-    @State private var touch = Touch.none
-    @State private var hold: Task<Void, Never>?
-    static let holdDuration: Duration = .milliseconds(500)
+    @State private var isPressed = false
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
@@ -357,28 +358,16 @@ private struct BookmarksButton: View {
             Text("Bookmarks").font(.caption.monospacedDigit()).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, minHeight: 56)
-        .contentShape(Rectangle())
         // Dimmed while pressed, as the plain buttons beside it are.
-        .opacity(touch == .pressed ? 0.5 : (isEnabled ? 1 : 0.4))
-        .gesture(
-            DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    guard isEnabled else { return }
-                    if touch == .none { begin() }
-                    // Sliding away calls it off, as it does for a button.
-                    if touch == .pressed, abs(value.translation.width) > 24 || abs(value.translation.height) > 24 {
-                        cancel()
-                        touch = .calledOff
-                    }
-                }
-                .onEnded { _ in
-                    let wasTap = touch == .pressed
-                    cancel()
-                    touch = .none
-                    if wasTap, isEnabled { show() }
-                }
-        )
-        .onDisappear { cancel(); touch = .none }
+        .opacity(isPressed ? 0.5 : (isEnabled ? 1 : 0.4))
+        .overlay {
+            TapOrHold(
+                isEnabled: isEnabled,
+                onTap: show,
+                onHold: { model.addBookmarkHere() },
+                onPressing: { isPressed = $0 }
+            )
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Bookmarks")
         .accessibilityAddTraits(.isButton)
@@ -387,20 +376,57 @@ private struct BookmarksButton: View {
         .accessibilityAction(named: "Add bookmark now") { if isEnabled { model.addBookmarkHere() } }
         .accessibilityIdentifier("player.bookmark")
     }
+}
 
-    private func begin() {
-        touch = .pressed
-        hold = Task {
-            try? await Task.sleep(for: Self.holdDuration)
-            guard !Task.isCancelled, touch == .pressed else { return }
-            touch = .held
-            model.addBookmarkHere()
-        }
+/// A clear view that tells a tap from a hold with UIKit's recognisers.
+/// The hold fires once, half a second in, while the finger is down.
+private struct TapOrHold: UIViewRepresentable {
+    let isEnabled: Bool
+    let onTap: () -> Void
+    let onHold: () -> Void
+    let onPressing: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Catcher {
+        let view = Catcher()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        let tap = UITapGestureRecognizer(target: view, action: #selector(Catcher.tapped))
+        let hold = UILongPressGestureRecognizer(target: view, action: #selector(Catcher.held(_:)))
+        hold.minimumPressDuration = 0.5
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(hold)
+        return view
     }
 
-    private func cancel() {
-        hold?.cancel()
-        hold = nil
+    func updateUIView(_ view: Catcher, context: Context) {
+        view.isUserInteractionEnabled = isEnabled
+        view.onTap = onTap
+        view.onHold = onHold
+        view.onPressing = onPressing
+    }
+
+    final class Catcher: UIView {
+        var onTap: () -> Void = {}
+        var onHold: () -> Void = {}
+        var onPressing: (Bool) -> Void = { _ in }
+
+        @objc func tapped() { onTap() }
+        @objc func held(_ recogniser: UILongPressGestureRecognizer) {
+            if recogniser.state == .began { onHold() }
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesBegan(touches, with: event)
+            onPressing(true)
+        }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesEnded(touches, with: event)
+            onPressing(false)
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesCancelled(touches, with: event)
+            onPressing(false)
+        }
     }
 }
 

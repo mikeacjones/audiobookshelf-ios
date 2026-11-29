@@ -167,9 +167,11 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(noted.waitForExistence(timeout: 5), "the note was saved")
         app.element("bookmarks.close").tap()
 
-        // A long press adds one at once and does not open the sheet,
-        // however long it is held.
-        button.press(forDuration: 2.5)
+        // A long press adds one at once, while the finger is still down,
+        // and does not open the sheet. (Held for a second: the message is
+        // shown from the half-second mark and would be gone again after a
+        // much longer hold.)
+        button.press(forDuration: 1.0)
         XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.element("bookmarks.add").exists, "the long press is not also a tap")
         // Just over half a second is a hold too: 0.6 to 0.7 s used to
@@ -178,6 +180,10 @@ final class DemoUITests: XCTestCase {
         button.press(forDuration: 0.65)
         XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5), "0.65 s is a hold")
         XCTAssertFalse(app.element("bookmarks.add").exists, "a short hold is not a tap")
+        // And a quarter of a second is a tap.
+        button.press(forDuration: 0.25)
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "0.25 s is a tap")
+        app.element("bookmarks.close").tap()
         // And the next tap is a tap.
         button.tap()
         XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "a tap after a long press opens the sheet")
@@ -444,6 +450,26 @@ final class DemoUITests: XCTestCase {
         undo.tap()
         let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !undo.exists || undo.label != before }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed, "a tap on it takes the jump back")
+    }
+
+    /// The Bookmarks control times its own touch. It must not keep a drag
+    /// that starts on it from scrolling the player (which scrolls at the
+    /// largest text sizes) or from swiping the player away.
+    func testADragStartingOnTheBookmarksControlStillScrollsAndDismisses() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 15))
+        app.element("mini.player").tap()
+        let control = app.element("player.bookmark")
+        for _ in 0..<4 where !control.waitForExistence(timeout: 2) || !control.isHittable { app.swipeUp() }
+        XCTAssertTrue(control.isHittable)
+        let before = control.frame.midY
+        let start = control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)))
+        XCTAssertFalse(app.element("bookmarks.add").exists, "a drag is not a tap")
+        XCTAssertFalse(app.staticTexts["Bookmark added"].exists, "nor a hold")
+        XCTAssertTrue(!control.exists || abs(control.frame.midY - before) > 40, "the drag moved the player (it scrolled, or began to leave)")
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
