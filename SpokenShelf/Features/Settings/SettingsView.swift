@@ -39,6 +39,7 @@ struct SettingsView: View {
                     }
                     Toggle("Show Time at Playback Speed", isOn: $settings.speedAdjustedTime)
                     Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
+                    Toggle("Resume When CarPlay Connects", isOn: $settings.resumeOnCarPlay)
                 }
 
                 Section {

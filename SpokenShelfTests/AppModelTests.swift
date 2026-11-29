@@ -336,3 +336,38 @@ final class QuickActionTests: XCTestCase {
         XCTAssertNil(QuickAction(type: "com.example.other"))
     }
 }
+
+final class ResumeOnConnectTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 2_000_000)
+
+    private func shouldPlay(enabled: Bool = true, book: Bool = true, playable: Bool = true, playing: Bool = false,
+                            otherAudio: Bool = false, paused: TimeInterval? = nil) -> Bool {
+        ResumeOnConnect.shouldPlay(enabled: enabled, hasUnfinishedBook: book, playableNow: playable, alreadyPlaying: playing,
+                                   otherAudioPlaying: otherAudio, pausedByListenerAt: paused.map { now.addingTimeInterval(-$0) }, now: now)
+    }
+
+    func test_playsOnlyWhenAskedForAndNothingArguesAgainstIt() {
+        XCTAssertTrue(shouldPlay())
+        XCTAssertFalse(shouldPlay(enabled: false), "off by default: audio that starts by itself must be asked for")
+        XCTAssertFalse(shouldPlay(book: false), "nothing to resume, or the book is finished")
+        XCTAssertFalse(shouldPlay(playable: false), "not downloaded and the server is out of reach")
+        XCTAssertFalse(shouldPlay(playing: true))
+        XCTAssertFalse(shouldPlay(otherAudio: true), "never over music, a call or directions")
+    }
+
+    func test_aPauseTheListenerJustMadeIsRespected() {
+        XCTAssertFalse(shouldPlay(paused: 30), "a connection that drops and returns does not restart it")
+        XCTAssertFalse(shouldPlay(paused: 299))
+        XCTAssertTrue(shouldPlay(paused: 301))
+        XCTAssertTrue(shouldPlay(paused: 12 * 3600), "last night's pause does not stop this morning's drive")
+    }
+
+    @MainActor
+    func test_theAppDoesNothingUntilTheSettingIsOn() async {
+        let model = AppModel(isDemo: true)
+        XCTAssertFalse(model.settings.resumeOnCarPlay)
+        let played = await model.resumeForCarPlay(otherAudioPlaying: false)
+        XCTAssertFalse(played)
+        XCTAssertFalse(model.player.isPlaying)
+    }
+}

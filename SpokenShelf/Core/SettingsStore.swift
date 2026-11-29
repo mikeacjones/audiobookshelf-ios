@@ -30,6 +30,7 @@ final class SettingsStore {
         static let scrubberScope = "settings.v2.scrubberScope"
         static let speedAdjustedTime = "settings.v2.speedAdjustedTime"
         static let continueSeries = "settings.v2.continueSeries"
+        static let resumeOnCarPlay = "settings.v2.resumeOnCarPlay"
         static let lockScreenScrubbing = "settings.v2.lockScreenScrubbing"
         static let lockScreenButtons = "settings.v2.lockScreenButtons"
         static let headphonePresses = "settings.v2.headphonePresses"
@@ -112,6 +113,8 @@ final class SettingsStore {
     /// Show time left and lengths as they will take at the playback speed.
     var speedAdjustedTime: Bool { didSet { store(speedAdjustedTime, Key.speedAdjustedTime) } }
     var continueToNextInSeries: Bool { didSet { store(continueToNextInSeries, Key.continueSeries) } }
+    /// Resume the last book when CarPlay connects.
+    var resumeOnCarPlay: Bool { didSet { store(resumeOnCarPlay, Key.resumeOnCarPlay) } }
 
     // Lock screen and remotes
     var lockScreenScrubbing: Bool { didSet { store(lockScreenScrubbing, Key.lockScreenScrubbing) } }
@@ -166,6 +169,7 @@ final class SettingsStore {
         scrubberScope = string(Key.scrubberScope).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
         speedAdjustedTime = bool(Key.speedAdjustedTime, false)
         continueToNextInSeries = bool(Key.continueSeries, true)
+        resumeOnCarPlay = bool(Key.resumeOnCarPlay, false)
         lockScreenScrubbing = bool(Key.lockScreenScrubbing, false)
         lockScreenButtons = string(Key.lockScreenButtons).flatMap(LockScreenButtons.init(rawValue:)) ?? .skip
         headphonePresses = string(Key.headphonePresses).flatMap(HeadphonePresses.init(rawValue:)) ?? .skip

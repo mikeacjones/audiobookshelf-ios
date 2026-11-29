@@ -23,6 +23,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             interfaceController.setRootTemplate(makeRoot(), animated: false, completion: nil)
             configureNowPlaying()
             observeChanges()
+            Task { [weak self] in
+                if await self?.model?.resumeForCarPlay() == true { self?.showNowPlaying() }
+            }
         }
     }
 

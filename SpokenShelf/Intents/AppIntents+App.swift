@@ -1,4 +1,5 @@
 import AppIntents
+import AVFoundation
 import Foundation
 import ShelfCore
 import UIKit
@@ -99,6 +100,29 @@ struct SpokenShelfShortcuts: AppShortcutsProvider {
             shortTitle: "Pause",
             systemImageName: "pause.fill"
         )
+    }
+}
+
+extension AppModel {
+    /// CarPlay connected: resumes the last book when the listener has
+    /// asked for that and nothing argues against it. True when it did.
+    @discardableResult
+    func resumeForCarPlay(otherAudioPlaying: Bool = AVAudioSession.sharedInstance().isOtherAudioPlaying, now: Date = Date()) async -> Bool {
+        await launchIfNeeded()
+        let item = player.loadedItem
+        let play = ResumeOnConnect.shouldPlay(
+            enabled: settings.resumeOnCarPlay,
+            hasUnfinishedBook: item.map { cache.progress(for: $0.id)?.isFinished != true } ?? false,
+            playableNow: item.map(isPlayable) ?? false,
+            alreadyPlaying: player.isPlaying,
+            otherAudioPlaying: otherAudioPlaying,
+            pausedByListenerAt: player.pausedByListenerAt,
+            now: now
+        )
+        guard play else { return false }
+        // The one way to resume, shared with Shortcuts, the widget and the
+        // Home Screen quick action.
+        return (try? await intentResume()) != nil
     }
 }
 

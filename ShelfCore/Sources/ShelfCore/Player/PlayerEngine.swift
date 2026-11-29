@@ -79,6 +79,10 @@ public final class PlayerEngine {
     /// predates chapter caching.
     @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
+    /// When the listener (or the sleep timer they set) last paused. Nil
+    /// after a pause the system made: an interruption, or headphones or a
+    /// car going away.
+    public private(set) var pausedByListenerAt: Date?
     /// The sound `playSleepChime` plays; the app supplies it from its
     /// bundle. Nil (as on the watch) means no chime.
     @ObservationIgnored public var sleepChimeURL: URL?
@@ -241,6 +245,8 @@ public final class PlayerEngine {
             return
         }
         pause()
+        // The device going away paused it, not the listener.
+        pausedByListenerAt = nil
     }
 
     /// The media server restarted: every AVPlayer is dead. Rebuild at the
@@ -690,7 +696,10 @@ public final class PlayerEngine {
 
     public func pause() {
         player?.pause()
-        if state == .playing { state = .paused }
+        if state == .playing {
+            state = .paused
+            pausedByListenerAt = Date()
+        }
         markPaused()
         stopSaveLoop()
         requestSync()
