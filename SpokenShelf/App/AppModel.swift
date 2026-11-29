@@ -380,6 +380,27 @@ final class AppModel {
         removeFinishedDownloads()
     }
 
+    /// "user · server" for the signed-in account, as the list of accounts
+    /// shows it; nil while signed out.
+    var accountLabel: String? {
+        guard case .signedIn(let user) = auth.state, user.id != "offline" else { return nil }
+        // With the port when there is one: two servers on one host are
+        // two different accounts.
+        let url = auth.serverStore.config.primaryURL
+        let host = url?.host().map { name in url?.port.map { "\(name):\($0)" } ?? name } ?? auth.serverStore.config.url
+        return host.isEmpty ? user.username : "\(user.username) · \(host)"
+    }
+
+    /// Another account is about to take this one's place on screen: save
+    /// where playback is and let go of what only one model may hold.
+    func prepareToBeReplaced() {
+        liveUpdates.stop()
+        player.saveNow()
+        player.teardown()
+        pathMonitor?.cancel()
+        pathMonitor = nil
+    }
+
     /// The user as the server has them: bookmarks and the series hidden
     /// from Continue Series. Called by a sync and by a pushed change.
     func apply(user me: MeResponse) {

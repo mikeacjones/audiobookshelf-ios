@@ -196,6 +196,8 @@ private struct ServerSection: View {
                     }
                 NavigationLink("Local Address") { LocalAddressView() }
                 NavigationLink("Custom Headers") { HeadersView() }
+                NavigationLink("Accounts") { AccountsView() }
+                    .accessibilityIdentifier("settings.accounts")
             }
             if case .signedIn(let user) = auth.state {
                 LabeledContent("Signed In As", value: user.username)
@@ -214,6 +216,70 @@ private struct ServerSection: View {
             Text("Server")
         } footer: {
             if model.isDemo { Text("The demo library is built in and works without a server.") }
+        }
+    }
+}
+
+/// The accounts saved on this device: switch to one, add one, remove one.
+private struct AccountsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
+    @Environment(\.accountActions) private var actions
+    @State private var removing: Accounts.Saved?
+
+    var body: some View {
+        ThemedList {
+            Section {
+                ForEach(accounts.saved) { account in
+                    let isActive = account.id == accounts.activeID
+                    Button {
+                        if !isActive { actions.switchTo(account.id) }
+                    } label: {
+                        HStack {
+                            Text(account.label.isEmpty ? "Not signed in" : account.label)
+                            Spacer()
+                            if isActive { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityValue(isActive ? "In use" : "")
+                    .accessibilityHint(isActive ? "" : "Switches to this account")
+                    .accessibilityIdentifier("accounts.row")
+                    .swipeActions {
+                        if accounts.saved.count > 1 {
+                            Button("Remove", role: .destructive) { removing = account }
+                        }
+                    }
+                    .contextMenu {
+                        if accounts.saved.count > 1 {
+                            Button("Remove Account", systemImage: "trash", role: .destructive) { removing = account }
+                        }
+                    }
+                }
+                // Edit shows a delete control on each row, so removing an
+                // account needs neither a swipe nor a long press.
+                .onDelete { offsets in
+                    if let index = offsets.first, accounts.saved.indices.contains(index) { removing = accounts.saved[index] }
+                }
+                .deleteDisabled(accounts.saved.count < 2)
+            } footer: {
+                Text("Each account has its own library, downloads, bookmarks and place in every book. Settings are shared.")
+            }
+            Section {
+                Button("Add Account", systemImage: "plus") { actions.add() }
+                    .accessibilityIdentifier("accounts.add")
+            }
+        }
+        .navigationTitle("Accounts")
+        .toolbar {
+            if accounts.saved.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+        }
+        .confirmationDialog("Remove this account?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { account in
+            Button("Remove Account and Its Downloads", role: .destructive) { actions.remove(account.id) }
+        } message: { account in
+            Text("\(account.label.isEmpty ? "This account" : account.label) is signed out on this device, and its downloads, library cache and unsent listening are deleted. Nothing changes on the server.")
         }
     }
 }

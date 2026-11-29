@@ -107,3 +107,68 @@ final class AccountEnvironmentTests: XCTestCase {
         XCTAssertNotNil(demo.localMedia)
     }
 }
+
+@MainActor
+final class AccountsTests: XCTestCase {
+    private var suite = ""
+    private var defaults: UserDefaults!
+
+    override func setUp() async throws {
+        suite = "accounts-test-\(UUID().uuidString)"
+        defaults = UserDefaults(suiteName: suite)!
+    }
+
+    override func tearDown() async throws {
+        UserDefaults().removePersistentDomain(forName: suite)
+    }
+
+    func test_aFreshInstallHasThePrimaryAccountAndItIsActive() {
+        let accounts = Accounts(defaults: defaults)
+        XCTAssertEqual(accounts.saved.map(\.id), [AccountEnvironment.primaryID])
+        XCTAssertEqual(accounts.activeID, AccountEnvironment.primaryID)
+        XCTAssertEqual(accounts.activeEnvironment.databaseURL, LibraryDatabase.defaultURL(), "an existing install's data is the primary account's")
+        XCTAssertTrue(accounts.others.isEmpty)
+    }
+
+    func test_addedAccountsAndTheActiveOneSurviveARelaunch() {
+        let accounts = Accounts(defaults: defaults)
+        let second = accounts.add()
+        accounts.setLabel("reader · books.example.com", for: second.id)
+        accounts.activate(second.id)
+
+        let relaunched = Accounts(defaults: defaults)
+        XCTAssertEqual(relaunched.saved.map(\.id), [AccountEnvironment.primaryID, second.id])
+        XCTAssertEqual(relaunched.activeID, second.id)
+        XCTAssertEqual(relaunched.saved.last?.label, "reader · books.example.com")
+        XCTAssertEqual(relaunched.others.map(\.id), [AccountEnvironment.primaryID])
+        XCTAssertNotEqual(relaunched.activeEnvironment.databaseURL, LibraryDatabase.defaultURL())
+        relaunched.remove(second.id)
+    }
+
+    func test_removingAnAccountErasesItAndMovesToAnother() throws {
+        let accounts = Accounts(defaults: defaults)
+        let second = accounts.add()
+        let environment = AccountEnvironment.live(id: second.id)
+        try environment.keychain.set("secret", for: Keychain.Key.password)
+        _ = try LibraryDatabase(url: environment.databaseURL)
+        accounts.activate(second.id)
+
+        accounts.remove(second.id)
+        XCTAssertEqual(accounts.saved.map(\.id), [AccountEnvironment.primaryID])
+        XCTAssertEqual(accounts.activeID, AccountEnvironment.primaryID, "the one on screen was removed: another takes its place")
+        XCTAssertNil(environment.keychain.get(Keychain.Key.password))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: environment.databaseURL.path))
+        accounts.activate("no-such-account")
+        XCTAssertEqual(accounts.activeID, AccountEnvironment.primaryID, "an unknown account cannot be activated")
+    }
+
+    func test_anAccountsNameFollowsItsSignIn() async throws {
+        let model = AppModel(isDemo: true)
+        XCTAssertNil(model.accountLabel, "signed out: nothing to call it")
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        XCTAssertEqual(model.accountLabel, "demo · \(DemoMode.host)")
+        model.prepareToBeReplaced()
+        XCTAssertFalse(model.liveUpdates.isRunning)
+    }
+}

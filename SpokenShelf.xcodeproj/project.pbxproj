@@ -41,6 +41,7 @@
 		2F2CD19416FBBD7DA90A9027 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11455C38FD8F3767C67BDB3A /* PlaybackIntents.swift */; };
 		307524409ADAE771742587E6 /* AdversarialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */; };
 		316A414343131A6B714EFF6D /* ShelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 54F468A1EACDE72C61390A33 /* ShelfCore */; };
+		317D161137BD6F2B0CC21EB7 /* Accounts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 032AD0E6F2101EA09303D0A4 /* Accounts.swift */; };
 		31DF5FA191A6B6312C39BE48 /* demo-cover-li-pride-and-prejudice.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B5897F8FC99E41CF33608890 /* demo-cover-li-pride-and-prejudice.jpg */; };
 		3299A4E64DBBB8B7A2EBFF7B /* SettingsSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */; };
 		33F27805B674F3B1599FFB90 /* AutomaticDownloadsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEF77D3D98ACABC05748C6E9 /* AutomaticDownloadsTests.swift */; };
@@ -109,6 +110,7 @@
 		91400DDCE9D39F139758A15E /* DemoMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7B5BBAFA494AB4F3A55560 /* DemoMode.swift */; };
 		925A67EC63946E0564591F35 /* BookDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35B77EE40EBB40A76CA2C420 /* BookDetailView.swift */; };
 		92FF518E7B03171B45AAE439 /* OutboxTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 528628497F693858EED1DBC7 /* OutboxTests.swift */; };
+		930917743741E4BD59F6C449 /* LiveAccountsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4415230EBD22C5AD714738F /* LiveAccountsUITests.swift */; };
 		9439486577D473DC27E1615E /* LoginUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4DFE46FF47F5FD8C07F72305 /* LoginUITests.swift */; };
 		94D2B3C5C358F359721159B0 /* demo-audio-scandal-in-bohemia-2.m4a in Resources */ = {isa = PBXBuildFile; fileRef = AA90A032684A4888CE2E6D77 /* demo-audio-scandal-in-bohemia-2.m4a */; };
 		94FBE5DAF6762B274ABBB635 /* WatchLinkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFD839F769A6A182F258047C /* WatchLinkTests.swift */; };
@@ -257,6 +259,7 @@
 
 /* Begin PBXFileReference section */
 		00779D0D6407FB786959756E /* demo-cover-li-persuasion.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-persuasion.jpg"; sourceTree = "<group>"; };
+		032AD0E6F2101EA09303D0A4 /* Accounts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Accounts.swift; sourceTree = "<group>"; };
 		042D2B1AEB669FCE154562BF /* Manrope-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-SemiBold.ttf"; sourceTree = "<group>"; };
 		0541484938E9FAA22495B5A6 /* ModelDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDecodingTests.swift; sourceTree = "<group>"; };
 		056998F54B49C33E4FDD7BB6 /* AppFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFonts.swift; sourceTree = "<group>"; };
@@ -427,6 +430,7 @@
 		E03C7B83E586C0DD74BC3EDB /* AtkinsonHyperlegibleNext-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Regular.ttf"; sourceTree = "<group>"; };
 		E25CD3F9F1A087B70B781F3F /* SOURCES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = SOURCES.md; sourceTree = "<group>"; };
 		E30ABD96DA2264DEB994259B /* PassageTranscriberTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageTranscriberTests.swift; sourceTree = "<group>"; };
+		E4415230EBD22C5AD714738F /* LiveAccountsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveAccountsUITests.swift; sourceTree = "<group>"; };
 		E467675998E88CBA85762968 /* OFL-Manrope.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Manrope.txt"; sourceTree = "<group>"; };
 		E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSyncTests.swift; sourceTree = "<group>"; };
 		EB1BFAC06A7F721381169163 /* demo-cover-li-treasure-island.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-treasure-island.jpg"; sourceTree = "<group>"; };
@@ -684,6 +688,7 @@
 				CC042FD8B67B42133B930D37 /* AccessibilityAuditTests.swift */,
 				BB7559ACD97EF227995F4295 /* AppearanceUITests.swift */,
 				3D9CB6D44316EE3A2FC2DDA5 /* DemoUITests.swift */,
+				E4415230EBD22C5AD714738F /* LiveAccountsUITests.swift */,
 				64D72CE4D850E01B9D5AB193 /* LiveSignInUITests.swift */,
 				4DFE46FF47F5FD8C07F72305 /* LoginUITests.swift */,
 				6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */,
@@ -841,6 +846,7 @@
 			isa = PBXGroup;
 			children = (
 				6BCB8FD2B3DD46654B6A039E /* AccountEnvironment.swift */,
+				032AD0E6F2101EA09303D0A4 /* Accounts.swift */,
 				72700C0FE52A482E8EDD5021 /* AppDelegate.swift */,
 				6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */,
 				D0986C164922775E7161D18C /* AppModel.swift */,
@@ -1218,6 +1224,7 @@
 				EEAA1CD00AD4CEE0B736D8E2 /* AccessibilityAuditTests.swift in Sources */,
 				5A39E1116E4B1AC0D1B16DBE /* AppearanceUITests.swift in Sources */,
 				FD43506E46F20B973FAC3FCC /* DemoUITests.swift in Sources */,
+				930917743741E4BD59F6C449 /* LiveAccountsUITests.swift in Sources */,
 				98F5CBC6FEFA32A8C9699A3F /* LiveSignInUITests.swift in Sources */,
 				9439486577D473DC27E1615E /* LoginUITests.swift in Sources */,
 				3E700DF22EBBFBC67155B4A7 /* PerformanceTests.swift in Sources */,
@@ -1231,6 +1238,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0FC3BF5C7083D5D4701CD970 /* AccountEnvironment.swift in Sources */,
+				317D161137BD6F2B0CC21EB7 /* Accounts.swift in Sources */,
 				C888681517E1E01228D9C2F2 /* AppDelegate.swift in Sources */,
 				EDAF4993D78106763C61BB4E /* AppFonts.swift in Sources */,
 				A658E0B47A3D21D1D79E12BF /* AppIntents+App.swift in Sources */,
