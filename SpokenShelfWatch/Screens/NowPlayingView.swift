@@ -43,7 +43,7 @@ struct NowPlayingView: View {
             NowPlayingLayout(
                 title: playing.state.title,
                 chapterTitle: playing.chapter(at: now)?.title,
-                hasChapters: !playing.chapters.isEmpty,
+                hasChapters: playing.coversChapter(at: now),
                 progress: playing.progress(at: now),
                 elapsed: playing.elapsed(at: now),
                 remaining: playing.remaining(at: now),

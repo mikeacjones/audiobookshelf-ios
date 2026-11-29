@@ -2,7 +2,7 @@ import Foundation
 
 /// What a progress bar for the loaded book covers: the current chapter or
 /// the whole book. One setting, read by every surface that draws one.
-public enum ScrubberScope: String, CaseIterable, Identifiable, Sendable {
+public enum ScrubberScope: String, CaseIterable, Identifiable, Codable, Sendable {
     case chapter, book
     public var id: String { rawValue }
     public var label: String { self == .chapter ? "Chapter" : "Whole Book" }

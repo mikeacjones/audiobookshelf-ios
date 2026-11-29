@@ -23,11 +23,18 @@ public struct RemoteNowPlaying: Equatable, Sendable {
         chapters.chapter(at: position(at: now))
     }
 
-    /// The stretch the progress bar covers: the current chapter, or the
-    /// whole book when there are no chapters.
+    /// The stretch the progress bar covers, by the same rule and setting
+    /// as the phone's: the current chapter, or the whole book when that is
+    /// the setting or there are no chapters.
     public func span(at now: Date) -> (start: Double, end: Double) {
-        if let chapter = chapter(at: now), chapter.end > chapter.start { return (chapter.start, chapter.end) }
-        return (0, state.duration)
+        let range = ScrubberRange.make(scope: state.progressScope ?? .chapter, chapter: chapter(at: now), duration: state.duration)
+        return (range.start, range.end)
+    }
+
+    /// True when the bar covers a chapter and not the whole book.
+    public func coversChapter(at now: Date) -> Bool {
+        let span = span(at: now)
+        return ScrubberRange(start: span.start, end: span.end).isPartOfBook(duration: state.duration)
     }
 
     /// 0 to 1 through `span`.

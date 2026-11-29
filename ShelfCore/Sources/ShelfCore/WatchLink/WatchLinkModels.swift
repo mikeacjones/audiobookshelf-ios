@@ -122,6 +122,10 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     /// when more than one. A field of its own, not a new case, so a watch
     /// app from before it still reads the state (as "end of chapter").
     public var sleepChaptersLeft: Int?
+    /// What the phone's progress bar covers, so the watch's covers the
+    /// same. Nil from a phone app that predates it: the chapter, as the
+    /// watch always showed.
+    public var progressScope: ScrubberScope?
     public var undo: Undo?
 
     public init(
@@ -137,6 +141,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         skipForward: Double = 30,
         sleepTimer: SleepTimer = .off,
         sleepChaptersLeft: Int? = nil,
+        progressScope: ScrubberScope? = nil,
         undo: Undo? = nil
     ) {
         self.bookID = bookID
@@ -151,6 +156,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         self.skipForward = skipForward
         self.sleepTimer = sleepTimer
         self.sleepChaptersLeft = sleepChaptersLeft
+        self.progressScope = progressScope
         self.undo = undo
     }
 

@@ -312,6 +312,23 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertTrue(timed.isSleepTimerOn)
     }
 
+    func test_progressCoversTheWholeBookWhenThatIsThePhonesSetting() {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 110, duration: 300, asOf: t0)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        let byDefault = RemoteNowPlaying(player: state, shelf: shelf)!
+        XCTAssertTrue(byDefault.coversChapter(at: t0), "a phone that says nothing means the chapter, as before")
+        XCTAssertEqual(byDefault.elapsed(at: t0), 10)
+
+        state.progressScope = .book
+        let wholeBook = RemoteNowPlaying(player: state, shelf: shelf)!
+        XCTAssertFalse(wholeBook.coversChapter(at: t0))
+        XCTAssertEqual(wholeBook.elapsed(at: t0), 110)
+        XCTAssertEqual(wholeBook.progress(at: t0), 110.0 / 300, accuracy: 0.001)
+
+        state.progressScope = .chapter
+        XCTAssertTrue(RemoteNowPlaying(player: state, shelf: shelf)!.coversChapter(at: t0))
+    }
+
     /// The chapter count travels in a field of its own, so a watch app
     /// from before it still decodes the state and shows "end of chapter".
     func test_sleepAfterSeveralChaptersIsLabelledAndOlderStatesStillDecode() throws {

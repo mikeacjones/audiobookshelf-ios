@@ -82,7 +82,8 @@ final class WatchBridge {
     private func publishPlayer() {
         guard let model else { return }
         let state = withObservationTracking {
-            PhonePlayerState.make(player: model.player, sleepTimer: model.sleepTimer, history: model.history, now: .now)
+            PhonePlayerState.make(player: model.player, sleepTimer: model.sleepTimer, history: model.history,
+                                  scope: model.settings.scrubberScope, now: .now)
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishPlayer() }
         }
@@ -180,7 +181,8 @@ extension WatchShelf {
 extension PhonePlayerState {
     /// The player as the watch should see it at `now`.
     @MainActor
-    static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory, now: Date) -> PhonePlayerState {
+    static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory,
+                     scope: ScrubberScope = .chapter, now: Date) -> PhonePlayerState {
         guard let item = player.loadedItem else { return PhonePlayerState(asOf: now) }
         let timer: PhonePlayerState.SleepTimer = switch sleepTimer.mode {
         case .off: .off
@@ -208,6 +210,7 @@ extension PhonePlayerState {
             skipForward: player.skipForwardInterval,
             sleepTimer: timer,
             sleepChaptersLeft: chaptersLeft,
+            progressScope: scope,
             undo: undo
         )
     }
