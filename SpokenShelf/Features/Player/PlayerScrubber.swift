@@ -72,6 +72,11 @@ struct PlayerScrubber: View {
                 // A time is never broken across lines.
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                // A drag that misses the bar by a few points and starts on
+                // the times must not reach the player's own dismiss gesture
+                // and close it.
+                .contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 6))
                 if hasScope, stacked { Color.clear.frame(height: 44) }
             }
             // The bar and its two times are one adjustable element.
