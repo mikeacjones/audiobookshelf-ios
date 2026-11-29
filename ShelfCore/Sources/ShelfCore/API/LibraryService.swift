@@ -74,6 +74,48 @@ public struct LibraryService: Sendable {
         return resp.results
     }
 
+    // MARK: Lists (playlists and collections)
+
+    /// A library's playlists (this user's) or collections (everyone's).
+    public func lists(_ kind: BookList.Kind, libraryID: String) async throws -> [ServerList] {
+        switch kind {
+        case .collection:
+            return try await collections(libraryId: libraryID).map {
+                ServerList(id: $0.id, name: $0.name, description: $0.description, bookIDs: ($0.books ?? []).map(\.id), createdAt: $0.createdAt)
+            }
+        case .playlist:
+            let response: PlaylistsResponse = try await client.get("/api/libraries/\(libraryID)/playlists")
+            return response.results.map(\.serverList)
+        }
+    }
+
+    /// The server refuses a collection with no books; a playlist is made
+    /// with at least one too.
+    public func createList(_ kind: BookList.Kind, libraryID: String, name: String, bookIDs: [String]) async throws -> ServerList {
+        switch kind {
+        case .collection:
+            let made: AbsCollection = try await client.post("/api/collections", body: CollectionBody(libraryId: libraryID, name: name, books: bookIDs))
+            return ServerList(id: made.id, name: made.name, description: made.description, bookIDs: (made.books ?? []).map(\.id), createdAt: made.createdAt)
+        case .playlist:
+            let made: AbsPlaylist = try await client.post("/api/playlists", body: PlaylistBody(libraryId: libraryID, name: name, items: bookIDs.map(PlaylistBody.Item.init)))
+            return made.serverList
+        }
+    }
+
+    /// Renames a list, replaces its books in order, or both.
+    public func updateList(_ kind: BookList.Kind, id: String, name: String?, bookIDs: [String]?) async throws {
+        switch kind {
+        case .collection:
+            let _: EmptyResponse = try await client.patch("/api/collections/\(id)", body: CollectionBody(libraryId: nil, name: name, books: bookIDs))
+        case .playlist:
+            let _: EmptyResponse = try await client.patch("/api/playlists/\(id)", body: PlaylistBody(libraryId: nil, name: name, items: bookIDs?.map(PlaylistBody.Item.init)))
+        }
+    }
+
+    public func deleteList(_ kind: BookList.Kind, id: String) async throws {
+        try await client.delete(kind == .collection ? "/api/collections/\(id)" : "/api/playlists/\(id)")
+    }
+
     public func series(libraryId: String) async throws -> [AbsSeries] {
         let resp: SeriesResponse = try await client.get(
             "/api/libraries/\(libraryId)/series",
@@ -202,4 +244,21 @@ public struct SessionCloseBody: Encodable, Sendable {
 public struct BookmarkBody: Encodable, Sendable {
     public let time: Double
     public let title: String
+}
+
+struct CollectionBody: Encodable, Sendable {
+    let libraryId: String?
+    let name: String?
+    let books: [String]?
+}
+
+struct PlaylistBody: Encodable, Sendable {
+    struct Item: Encodable, Sendable {
+        let libraryItemId: String
+        init(_ id: String) { libraryItemId = id }
+    }
+
+    let libraryId: String?
+    let name: String?
+    let items: [Item]?
 }

@@ -21,3 +21,29 @@ public struct AbsCollection: Decodable, Identifiable, Hashable, Sendable {
 
     public var bookCount: Int { books?.count ?? 0 }
 }
+
+/// `/api/libraries/:id/playlists`: the signed-in user's playlists.
+public struct PlaylistsResponse: Decodable, Sendable {
+    public let results: [AbsPlaylist]
+}
+
+public struct AbsPlaylist: Decodable, Identifiable, Sendable {
+    public struct Item: Decodable, Sendable {
+        public let libraryItemId: String
+        /// Set for a podcast episode, which this app does not show.
+        public let episodeId: String?
+    }
+
+    public let id: String
+    public let libraryId: String
+    public let name: String
+    public let description: String?
+    public let items: [Item]?
+    public let lastUpdate: Int64?
+    public let createdAt: Int64?
+
+    var serverList: ServerList {
+        ServerList(id: id, name: name, description: description,
+                   bookIDs: (items ?? []).filter { $0.episodeId == nil }.map(\.libraryItemId), createdAt: createdAt)
+    }
+}

@@ -13,7 +13,7 @@ public final class LibraryDatabase: Sendable {
     let writer: SQLiteConnection
     let url: URL
 
-    static let schemaVersion: Int64 = 1
+    static let schemaVersion: Int64 = 2
 
     public init(url: URL) throws {
         self.url = url
@@ -44,7 +44,7 @@ public final class LibraryDatabase: Sendable {
     /// and when the server address changes.
     func eraseAccountData() throws {
         try writer.transaction {
-            for table in ["books", "series", "series_books", "authors", "collections", "collection_books",
+            for table in ["books", "series", "series_books", "authors", "lists", "list_books",
                           "progress", "libraries", "sync_state", "item_details", "journal", "position_history",
                           "bookmarks", "queue", "pending_ops"] {
                 try writer.run("DELETE FROM \(table)")
@@ -58,14 +58,36 @@ public final class LibraryDatabase: Sendable {
         let version = try db.scalarInt("PRAGMA user_version") ?? 0
         guard version < schemaVersion else { return }
         try db.transaction {
-            if version < 1 {
-                try db.execute(schemaV1)
-            }
+            // One step per version, each taking the store from the one
+            // before, so a store of any age arrives at the newest.
+            if version < 1 { try db.execute(schemaV1) }
+            if version < 2 { try db.execute(schemaV2) }
             try db.execute("PRAGMA user_version = \(schemaVersion)")
         }
     }
 
-    private static let schemaV1 = """
+    /// Playlists join collections as "lists", each known by a key made on
+    /// the device (for a list from the server, the server's id) with the
+    /// server id beside it, empty until the server has the list.
+    private static let schemaV2 = """
+    CREATE TABLE IF NOT EXISTS lists (
+        key TEXT PRIMARY KEY, serverId TEXT, kind TEXT NOT NULL, libraryId TEXT NOT NULL,
+        name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS lists_library ON lists(libraryId);
+    CREATE TABLE IF NOT EXISTS list_books (
+        listKey TEXT NOT NULL, bookId TEXT NOT NULL, position INTEGER NOT NULL,
+        PRIMARY KEY (listKey, bookId)
+    );
+    INSERT OR IGNORE INTO lists (key, serverId, kind, libraryId, name, description, state, createdAt)
+        SELECT id, id, 'collection', libraryId, name, description, 'saved', 0 FROM collections;
+    INSERT OR IGNORE INTO list_books (listKey, bookId, position)
+        SELECT collectionId, bookId, position FROM collection_books;
+    DROP TABLE IF EXISTS collection_books;
+    DROP TABLE IF EXISTS collections;
+    """
+
+    static let schemaV1 = """
     CREATE TABLE IF NOT EXISTS libraries (
         id TEXT PRIMARY KEY, name TEXT NOT NULL, mediaType TEXT NOT NULL, displayOrder INTEGER
     );
@@ -245,7 +267,7 @@ extension LibraryDatabase {
         try writer.transaction {
             try writer.runMany("DELETE FROM books WHERE id = ?", ids.map { [.text($0)] })
             try writer.runMany("DELETE FROM series_books WHERE bookId = ?", ids.map { [.text($0)] })
-            try writer.runMany("DELETE FROM collection_books WHERE bookId = ?", ids.map { [.text($0)] })
+            try writer.runMany("DELETE FROM list_books WHERE bookId = ?", ids.map { [.text($0)] })
             try writer.runMany("DELETE FROM item_details WHERE itemId = ?", ids.map { [.text($0)] })
         }
     }
@@ -264,9 +286,10 @@ extension LibraryDatabase {
             // A library removed on the server takes its cache with it.
             let ids = libraries.map(\.id)
             let kept = ids.isEmpty ? "''" : ids.map { "'\($0.replacingOccurrences(of: "'", with: "''"))'" }.joined(separator: ",")
-            for table in ["books", "series", "authors", "collections", "sync_state"] {
+            for table in ["books", "series", "authors", "lists", "sync_state"] {
                 try writer.run("DELETE FROM \(table) WHERE libraryId NOT IN (\(kept))")
             }
+            try writer.run("DELETE FROM list_books WHERE listKey NOT IN (SELECT key FROM lists)")
         }
     }
 
@@ -321,43 +344,12 @@ extension LibraryDatabase {
         }
     }
 
+    /// The library's collections, for the screens that show only those.
     func collections(libraryID: String) throws -> [CollectionEntry] {
-        var members: [String: [String]] = [:]
-        _ = try reader.query(
-            """
-            SELECT cb.collectionId, cb.bookId FROM collection_books cb
-            JOIN collections c ON c.id = cb.collectionId WHERE c.libraryId = ? ORDER BY cb.collectionId, cb.position
-            """,
-            [.text(libraryID)]
-        ) { row -> Void in members[row.text(0), default: []].append(row.text(1)) }
-        return try reader.query(
-            "SELECT id, libraryId, name, description FROM collections WHERE libraryId = ? ORDER BY name COLLATE NOCASE",
-            [.text(libraryID)]
-        ) { row in
-            let id = row.text(0)
-            return CollectionEntry(id: id, libraryId: row.text(1), name: row.text(2), description: row.optionalText(3), bookIDs: members[id] ?? [])
+        try lists(libraryID: libraryID).filter { $0.kind == .collection }.map {
+            CollectionEntry(id: $0.id, libraryId: $0.libraryID, name: $0.name, description: $0.description, bookIDs: $0.bookIDs)
         }
     }
-
-    func replaceCollections(libraryID: String, _ collections: [CollectionEntry]) throws {
-        try writer.transaction {
-            try writer.run("DELETE FROM collection_books WHERE collectionId IN (SELECT id FROM collections WHERE libraryId = ?)", [.text(libraryID)])
-            try writer.run("DELETE FROM collections WHERE libraryId = ?", [.text(libraryID)])
-            try writer.runMany(
-                "INSERT OR REPLACE INTO collections (id, libraryId, name, description) VALUES (?, ?, ?, ?)",
-                collections.map { [.text($0.id), .text(libraryID), .text($0.name), SQLValue($0.description)] }
-            )
-            var rows: [[SQLValue]] = []
-            for entry in collections {
-                for (position, id) in entry.bookIDs.enumerated() {
-                    rows.append([.text(entry.id), .text(id), .int(Int64(position))])
-                }
-            }
-            try writer.runMany("INSERT OR REPLACE INTO collection_books (collectionId, bookId, position) VALUES (?, ?, ?)", rows)
-        }
-    }
-
-    // MARK: Progress (the server's view)
 
     func progress() throws -> [String: MediaProgress] {
         let rows = try reader.query(

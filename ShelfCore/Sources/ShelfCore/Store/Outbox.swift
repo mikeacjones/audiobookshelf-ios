@@ -10,9 +10,13 @@ public protocol OutboxTransport: Sendable {
 /// The app's transport: each operation as its Audiobookshelf request.
 public struct LibraryServiceTransport: OutboxTransport {
     public let service: LibraryService
+    /// Where list operations look their list up; without it they are
+    /// not sent.
+    public let database: LibraryDatabase?
 
-    public init(service: LibraryService) {
+    public init(service: LibraryService, database: LibraryDatabase? = nil) {
         self.service = service
+        self.database = database
     }
 
     public func perform(_ op: PendingOperation) async throws {
@@ -27,6 +31,9 @@ public struct LibraryServiceTransport: OutboxTransport {
             try await service.updateProgress(itemId: id, update: patch.update)
         case .hideSeries(let id):
             try await service.removeSeriesFromContinueListening(seriesId: id)
+        case .listCreate, .listRename, .listSetBooks, .listDelete:
+            guard let database else { throw APIError.missingBaseURL }
+            try await perform(list: op, database: database)
         }
     }
 }

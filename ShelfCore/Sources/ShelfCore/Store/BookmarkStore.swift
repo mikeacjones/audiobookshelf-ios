@@ -124,7 +124,7 @@ public final class BookmarkStore {
                     )
                 case .deleteBookmark(let id, let time):
                     try database.writer.run("DELETE FROM bookmarks WHERE itemId = ? AND time = ?", [.text(id), .double(time)])
-                case .progress, .hideSeries:
+                case .progress, .hideSeries, .listCreate, .listRename, .listSetBooks, .listDelete:
                     break
                 }
             }

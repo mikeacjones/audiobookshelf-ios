@@ -115,20 +115,18 @@ public actor LibrarySync {
 
     private func syncGroups(libraryID: String, service: LibraryService) async throws {
         async let filterCall = service.filterData(libraryId: libraryID)
-        async let collectionsCall = service.collections(libraryId: libraryID)
+        async let collectionsCall = service.lists(.collection, libraryID: libraryID)
+        async let playlistsCall = service.lists(.playlist, libraryID: libraryID)
         let filter = try await filterCall
-        let collections = (try? await collectionsCall) ?? []
+        // A kind that could not be fetched is left as it was, not emptied.
+        let collections = try? await collectionsCall
+        let playlists = try? await playlistsCall
 
         let books = try database.books(libraryID: libraryID)
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
-        try database.replaceCollections(
-            libraryID: libraryID,
-            collections.map {
-                CollectionEntry(id: $0.id, libraryId: libraryID, name: $0.name, description: $0.description,
-                                bookIDs: ($0.books ?? []).map(\.id))
-            }
-        )
+        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections) }
+        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists) }
     }
 
     /// Builds series from their names and the books that name them, in

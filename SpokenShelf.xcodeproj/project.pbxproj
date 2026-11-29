@@ -55,6 +55,7 @@
 		3D45C4BAFE4365516F8721B2 /* SeriesDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B05A16493B9ABDD43F7A47F /* SeriesDetailView.swift */; };
 		3DCFCA30F0DE0345542596DC /* WatchListeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */; };
 		3E700DF22EBBFBC67155B4A7 /* PerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */; };
+		3F5BFC3FD73DC43BFAE9222C /* BookListsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C03F42E6D267D9388345AC7 /* BookListsTests.swift */; };
 		400AF7D0E57B483624B51583 /* demo-cover-li-sense-and-sensibility.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 149692917DF88C5D77D7C8CA /* demo-cover-li-sense-and-sensibility.jpg */; };
 		40E34A59D6719ED44A94222B /* demo-cover-li-a-tale-of-two-cities.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0E4EB1A5814338EA24D47F04 /* demo-cover-li-a-tale-of-two-cities.jpg */; };
 		41EC41FEAACA810972D6C842 /* demo-cover-li-ozma-of-oz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FDABDB280C4C28B9161984E0 /* demo-cover-li-ozma-of-oz.jpg */; };
@@ -306,6 +307,7 @@
 		4781360E5D3B503C1CE0AC53 /* demo-audio-scandal-in-bohemia-1.m4a */ = {isa = PBXFileReference; path = "demo-audio-scandal-in-bohemia-1.m4a"; sourceTree = "<group>"; };
 		4940BED3C37894D212F6B5EE /* MotionShakeDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MotionShakeDetector.swift; sourceTree = "<group>"; };
 		4B1A98C44C623404F1B35FCE /* AppShell.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppShell.swift; sourceTree = "<group>"; };
+		4C03F42E6D267D9388345AC7 /* BookListsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookListsTests.swift; sourceTree = "<group>"; };
 		4DFE46FF47F5FD8C07F72305 /* LoginUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginUITests.swift; sourceTree = "<group>"; };
 		4EBF07C607A1D04C3D2331A5 /* MiniPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayer.swift; sourceTree = "<group>"; };
 		4FB07C49E89DE297C98D9648 /* demo-cover-li-the-hound-of-the-baskervilles.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-hound-of-the-baskervilles.jpg"; sourceTree = "<group>"; };
@@ -461,6 +463,7 @@
 				A0F818DB97D206627EEE0AAC /* APIClientTests.swift */,
 				09646F737697E54F7FA67D22 /* AppModelTests.swift */,
 				EEF77D3D98ACABC05748C6E9 /* AutomaticDownloadsTests.swift */,
+				4C03F42E6D267D9388345AC7 /* BookListsTests.swift */,
 				B87DA9CD0CA5943B124A4002 /* BookmarkListTests.swift */,
 				1AF1B943771034AC39F30A5D /* DemoServerTests.swift */,
 				9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */,
@@ -1270,6 +1273,7 @@
 				307524409ADAE771742587E6 /* AdversarialTests.swift in Sources */,
 				97FB48E08B94FA294ECF0E00 /* AppModelTests.swift in Sources */,
 				33F27805B674F3B1599FFB90 /* AutomaticDownloadsTests.swift in Sources */,
+				3F5BFC3FD73DC43BFAE9222C /* BookListsTests.swift in Sources */,
 				3766DDCEADCEFD834E21DC2D /* BookmarkListTests.swift in Sources */,
 				F4560D1E74B2A9B726341F11 /* DemoServerTests.swift in Sources */,
 				B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */,
