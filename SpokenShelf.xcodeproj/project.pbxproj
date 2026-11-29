@@ -13,6 +13,7 @@
 		0EF9D923D5284C56D899BE01 /* demo-cover-li-the-warlord-of-mars.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5E8348E5D08BF8A8690FAD63 /* demo-cover-li-the-warlord-of-mars.jpg */; };
 		0F0C66D2053B4847B71C217A /* DemoMode+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 347EF83FD0779114AF17D20B /* DemoMode+App.swift */; };
 		0F62ED785550A8371F6BD14E /* AppearanceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F299ED6F3DDA27900D0AA517 /* AppearanceView.swift */; };
+		0FC3BF5C7083D5D4701CD970 /* AccountEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BCB8FD2B3DD46654B6A039E /* AccountEnvironment.swift */; };
 		11E238C89C5B9CB3C2674389 /* demo-cover-li-the-time-machine.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3C76B23F0BBD2DC508BB4A55 /* demo-cover-li-the-time-machine.jpg */; };
 		128DD8A96C7212B141889013 /* demo-cover-li-around-the-world-in-eighty-days.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EBB1B4308D9E30EFCD67AF5B /* demo-cover-li-around-the-world-in-eighty-days.jpg */; };
 		132335432C07C52D803FC4E1 /* SOURCES.md in Resources */ = {isa = PBXBuildFile; fileRef = E25CD3F9F1A087B70B781F3F /* SOURCES.md */; };
@@ -66,6 +67,7 @@
 		4ED72C4F23D3E94F483C9A33 /* SpokenShelfWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2441A23D86169E22B58DA59E /* SpokenShelfWidgets.swift */; };
 		50775E1A86A221A2A06CBEF1 /* DemoJSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = D759E583461346B76962A3A1 /* DemoJSON.swift */; };
 		52D48EA29527FC66C4BFE476 /* SmokeUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */; };
+		53CE22C3C2D5B1C82F9157B3 /* AccountEnvironmentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2698A127BD211BC020F6D515 /* AccountEnvironmentTests.swift */; };
 		547396FC5A3787021F14A03A /* demo-cover-li-the-sign-of-the-four.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 07B66DA9FDDA0422AF2EA747 /* demo-cover-li-the-sign-of-the-four.jpg */; };
 		5525DCCC0BDFB081881AFA11 /* LiveRedesignTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80697001B059D15042DEEE55 /* LiveRedesignTests.swift */; };
 		57B4DF1ECD2930BD867C488C /* demo-audio-pride-and-prejudice.m4a in Resources */ = {isa = PBXBuildFile; fileRef = BED02C1871B6393E328240CE /* demo-audio-pride-and-prejudice.m4a */; };
@@ -283,6 +285,7 @@
 		2441A23D86169E22B58DA59E /* SpokenShelfWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenShelfWidgets.swift; sourceTree = "<group>"; };
 		24AD4FB2C0D8E0A9A001DE97 /* demo-cover-li-the-gods-of-mars.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-gods-of-mars.jpg"; sourceTree = "<group>"; };
 		257521F46C79C7B67B210E39 /* demo-cover-li-the-memoirs-of-sherlock-holmes.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-memoirs-of-sherlock-holmes.jpg"; sourceTree = "<group>"; };
+		2698A127BD211BC020F6D515 /* AccountEnvironmentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEnvironmentTests.swift; sourceTree = "<group>"; };
 		2980B05C554A7D0F3567AB9D /* DemoCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoCatalog.swift; sourceTree = "<group>"; };
 		2B05A16493B9ABDD43F7A47F /* SeriesDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SeriesDetailView.swift; sourceTree = "<group>"; };
 		2E3E0640C454FCC00138D85B /* DownloadStorageTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadStorageTests.swift; sourceTree = "<group>"; };
@@ -330,6 +333,7 @@
 		6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppLifecycle+iPhone.swift"; sourceTree = "<group>"; };
 		6A9E6D672A5556672AE750B8 /* AppIntents+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppIntents+App.swift"; sourceTree = "<group>"; };
 		6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceTests.swift; sourceTree = "<group>"; };
+		6BCB8FD2B3DD46654B6A039E /* AccountEnvironment.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountEnvironment.swift; sourceTree = "<group>"; };
 		6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenIDSignIn.swift; sourceTree = "<group>"; };
 		6CA447FAFA12B9C77CA4DFF1 /* QuickAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAction.swift; sourceTree = "<group>"; };
 		6CE28D2372B0649045A20047 /* SettingsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSync.swift; sourceTree = "<group>"; };
@@ -467,6 +471,7 @@
 		0A272C74A16D597A1E1A79FA /* SpokenShelfTests */ = {
 			isa = PBXGroup;
 			children = (
+				2698A127BD211BC020F6D515 /* AccountEnvironmentTests.swift */,
 				11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */,
 				A0F818DB97D206627EEE0AAC /* APIClientTests.swift */,
 				09646F737697E54F7FA67D22 /* AppModelTests.swift */,
@@ -835,6 +840,7 @@
 		A881C7735344EB76D18A9637 /* App */ = {
 			isa = PBXGroup;
 			children = (
+				6BCB8FD2B3DD46654B6A039E /* AccountEnvironment.swift */,
 				72700C0FE52A482E8EDD5021 /* AppDelegate.swift */,
 				6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */,
 				D0986C164922775E7161D18C /* AppModel.swift */,
@@ -1224,6 +1230,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				0FC3BF5C7083D5D4701CD970 /* AccountEnvironment.swift in Sources */,
 				C888681517E1E01228D9C2F2 /* AppDelegate.swift in Sources */,
 				EDAF4993D78106763C61BB4E /* AppFonts.swift in Sources */,
 				A658E0B47A3D21D1D79E12BF /* AppIntents+App.swift in Sources */,
@@ -1285,6 +1292,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				045440E8886A6DD931D1D637 /* APIClientTests.swift in Sources */,
+				53CE22C3C2D5B1C82F9157B3 /* AccountEnvironmentTests.swift in Sources */,
 				307524409ADAE771742587E6 /* AdversarialTests.swift in Sources */,
 				97FB48E08B94FA294ECF0E00 /* AppModelTests.swift in Sources */,
 				33F27805B674F3B1599FFB90 /* AutomaticDownloadsTests.swift in Sources */,

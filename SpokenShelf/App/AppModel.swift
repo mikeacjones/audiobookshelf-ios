@@ -84,35 +84,42 @@ final class AppModel {
     static weak var current: AppModel?
     @ObservationIgnored private var didLaunch = false
 
-    init(isDemo: Bool = DemoMode.isActive) {
-        self.isDemo = isDemo
+    /// The account this model is built around.
+    @ObservationIgnored let environment: AccountEnvironment
+
+    convenience init(isDemo: Bool) {
+        self.init(environment: isDemo ? .demo : .live())
+    }
+
+    init(environment: AccountEnvironment = DemoMode.isActive ? .demo : .live()) {
+        self.environment = environment
+        self.isDemo = environment.isDemo
         PerfSignpost.beginLaunch()
-        let keychain = isDemo ? Keychain(service: "tv.cruzjones.spokenshelf.demo") : Keychain()
-        if isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
+        let keychain = environment.keychain
+        if environment.isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
         let auth = AuthStore(
             keychain: keychain,
             serverStore: ServerConfigStore(keychain: keychain),
-            clientFactory: isDemo ? DemoMode.clientFactory : APIClient.default
+            clientFactory: environment.clientFactory
         )
-        let settings = SettingsStore(defaults: isDemo ? DemoMode.defaults : .standard)
+        let settings = SettingsStore(defaults: environment.settingsDefaults)
         let database: LibraryDatabase
         do {
-            database = try LibraryDatabase(url: LibraryDatabase.defaultURL(demo: isDemo))
+            database = try LibraryDatabase(url: environment.databaseURL)
         } catch {
             // A damaged store must not keep the app from opening: start a
             // fresh one; the next sync refills it.
             DiagnosticsLog.shared.record("Library database open failed, recreating: \(error)")
-            try? FileManager.default.removeItem(at: LibraryDatabase.defaultURL(demo: isDemo))
-            database = (try? LibraryDatabase(url: LibraryDatabase.defaultURL(demo: isDemo))) ?? (try! LibraryDatabase.temporary())
+            try? FileManager.default.removeItem(at: environment.databaseURL)
+            database = (try? LibraryDatabase(url: environment.databaseURL)) ?? (try! LibraryDatabase.temporary())
         }
-        let progressStore = PlaybackProgressStore(directory: isDemo ? DemoMode.progressDirectory : PlaybackProgressStore.defaultDirectory())
-        let cache = LibraryCache(database: database, localProgress: progressStore, defaults: isDemo ? DemoMode.defaults : .standard)
-        let downloads = DownloadStore(directory: isDemo ? DemoMode.downloadsDirectory : DownloadStore.defaultDirectory())
-        let demoSource: (@Sendable (URL) -> URL?)? = isDemo ? { @Sendable url in DemoServer.localFileURL(for: url) } : nil
+        let progressStore = PlaybackProgressStore(directory: environment.progressDirectory)
+        let cache = LibraryCache(database: database, localProgress: progressStore, defaults: environment.defaults)
+        let downloads = DownloadStore(directory: environment.downloadsDirectory)
         let manager = DownloadManager(
             store: downloads,
-            identifier: isDemo ? DownloadManager.sessionIdentifier + ".demo" : DownloadManager.sessionIdentifier,
-            localSourceProvider: demoSource
+            identifier: environment.downloadSessionIdentifier,
+            localSourceProvider: environment.localMedia
         )
         manager.prefetchCover = { url in Task { _ = await CoverImageCache.shared.load(url) } }
         let engine = PlayerEngine(
@@ -142,16 +149,16 @@ final class AppModel {
         self.bookmarks = BookmarkStore(database: database, outbox: outbox)
         self.bookLists = BookLists(database: database, outbox: outbox)
         // Known offline too, from the last time the server said.
-        self.bookLists.canEditCollections = (isDemo ? DemoMode.defaults : UserDefaults.standard).bool(forKey: Self.canEditCollectionsKey)
+        self.bookLists.canEditCollections = environment.defaults.bool(forKey: Self.canEditCollectionsKey)
 
         engine.progressStore = progressStore
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
-        engine.speeds = SpeedStore(defaults: isDemo ? DemoMode.defaults : .standard)
+        engine.speeds = SpeedStore(defaults: environment.defaults)
         engine.sleepTimer = sleepTimer
         engine.sleepChimeURL = Bundle.main.url(forResource: "sleep-chime", withExtension: "m4a")
-        if isDemo { engine.localURLResolver = { @Sendable url in DemoServer.localFileURL(for: url) } }
+        if let localMedia = environment.localMedia { engine.localURLResolver = localMedia }
         engine.attach(nowPlaying: nowPlaying)
         wire()
         AppModel.current = self
@@ -165,7 +172,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var settingsSync: SettingsSync? = {
         guard !isDemo else { return nil }
         let sync = SettingsSync(
-            defaults: .standard, cloud: UbiquitousCloudStore(),
+            defaults: environment.settingsDefaults, cloud: UbiquitousCloudStore(),
             keys: SettingsStore.syncedKeys + [SpeedStore.speedKey, SpeedStore.boostKey, "bookmarks.sort"],
             prefixes: ["library.options."]
         )
@@ -196,7 +203,7 @@ final class AppModel {
 
     /// Defaults for UI preferences: the demo keeps its own, reset each
     /// launch.
-    var defaults: UserDefaults { isDemo ? DemoMode.defaults : .standard }
+    var defaults: UserDefaults { environment.defaults }
 
     private var isSignedIn: Bool {
         if case .signedIn = auth.state { return true }
@@ -210,7 +217,7 @@ final class AppModel {
         player.extraHeaders = headers
         downloadManager.extraHeaders = headers
         CoverImageCache.shared.extraHeaders = { [weak self] in self?.auth.serverStore.customHeaders ?? [:] }
-        if isDemo { CoverImageCache.shared.session = DemoMode.urlSession }
+        if let session = environment.coverSession { CoverImageCache.shared.session = session }
 
         downloadManager.refreshToken = { [weak self] rejected in await self?.auth.recoverToken(rejected: rejected) }
         // One rule for when the server can be reached, for every change
@@ -421,20 +428,19 @@ final class AppModel {
     }
 
     private func restoreLastBook() {
-        let defaults = isDemo ? DemoMode.defaults : UserDefaults.standard
         guard let id = defaults.string(forKey: Self.lastItemKey),
               let item = cache.book(id: id) ?? downloads.cachedItem(for: id) else { return }
         player.restore(item: item, chapters: cache.details(for: id)?.chapters ?? [])
     }
 
     private func rememberLoaded(_ item: LibraryItem) {
-        (isDemo ? DemoMode.defaults : UserDefaults.standard).set(item.id, forKey: Self.lastItemKey)
+        defaults.set(item.id, forKey: Self.lastItemKey)
     }
 
     func signOut() {
         liveUpdates.stop()
         player.teardown()
-        (isDemo ? DemoMode.defaults : UserDefaults.standard).removeObject(forKey: Self.lastItemKey)
+        defaults.removeObject(forKey: Self.lastItemKey)
         cache.eraseAll()
         queue.removeAll()
         history.eraseAll()
