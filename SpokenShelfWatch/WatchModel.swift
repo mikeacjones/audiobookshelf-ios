@@ -94,13 +94,6 @@ final class WatchModel {
         guard listening != nil else { return }
         link.onStorageRequest = { [weak self] in self?.reportStorage() }
         link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
-        // The account session listens for the phone coming into reach
-        // too; keep its handler.
-        let earlier = link.onReachabilityChange
-        link.onReachabilityChange = { [weak self] in
-            earlier?()
-            self?.reportStorage()
-        }
         keepStorage()
     }
 
@@ -109,6 +102,10 @@ final class WatchModel {
         let finished = withObservationTracking {
             _ = listening.downloads.records
             _ = listening.storagePolicy
+            // The phone coming into reach is a reason to report too. Read
+            // here, not through the link's one reachability callback,
+            // which belongs to the account session.
+            _ = link.isPhoneReachable
             return Set(link.shelf.books.filter(\.isFinished).map(\.id))
         } onChange: { [weak self] in
             Task { @MainActor in self?.keepStorage() }
