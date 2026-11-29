@@ -39,6 +39,7 @@ struct RootView: View {
         .environment(model.history)
         .environment(model.queue)
         .environment(model.bookmarks)
+        .environment(model.bookLists)
         .environment(model.sleepTimer)
         .environment(\.leaveDemo, onLeaveDemo)
         .task {

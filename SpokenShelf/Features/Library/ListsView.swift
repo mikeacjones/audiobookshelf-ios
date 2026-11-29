@@ -1,0 +1,274 @@
+import ShelfCore
+import SwiftUI
+
+/// The Library's lists: the listener's playlists, then the library's
+/// collections.
+struct ListsOverview: View {
+    @Environment(LibraryCache.self) private var cache
+    @Environment(BookLists.self) private var lists
+
+    var body: some View {
+        let all = lists.lists(libraryID: cache.selectedLibraryID)
+        let playlists = all.filter { $0.kind == .playlist }
+        let collections = all.filter { $0.kind == .collection }
+        if all.isEmpty {
+            ContentUnavailableView("No Lists", systemImage: "rectangle.stack",
+                                   description: Text("To make a playlist, touch and hold a book and choose Add to Playlist. Collections made on the server appear here too."))
+                .accessibilityIdentifier("library.collections")
+        } else {
+            List {
+                if !playlists.isEmpty {
+                    Section("Playlists") { ForEach(playlists) { ListRow(list: $0) } }
+                }
+                if !collections.isEmpty {
+                    Section("Collections") { ForEach(collections) { ListRow(list: $0) } }
+                }
+            }
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.collections")
+        }
+    }
+}
+
+private struct ListRow: View {
+    let list: BookList
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        NavigationLink(value: Route.collection(list.id)) {
+            HStack(spacing: Spacing.l) {
+                CoverStack(items: list.bookIDs.prefix(3).compactMap { model.knownBook(id: $0) })
+                    .frame(width: 72, height: 64)
+                VStack(alignment: .leading) {
+                    Text(list.name).font(.body.weight(.medium))
+                    Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    ListStateLine(list: list)
+                }
+            }
+            .themedText()
+            .accessibilityElement(children: .combine)
+        }
+        .themedPlainRows()
+        .accessibilityIdentifier("list.\(list.kind.rawValue)")
+    }
+}
+
+/// A quiet line for a list the server does not have: waiting, or refused.
+/// Never an alert: it is a state, shown where the list is.
+private struct ListStateLine: View {
+    let list: BookList
+
+    var body: some View {
+        switch list.state {
+        case .saved: EmptyView()
+        case .waiting: Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
+        case .refused: Label("Not saved to the server", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// One playlist or collection: play it, and (when it may be edited) reorder
+/// it, remove books, rename or delete it.
+struct BookListView: View {
+    let listID: String
+
+    @Environment(AppModel.self) private var model
+    @Environment(BookLists.self) private var lists
+    @Environment(\.dismiss) private var dismiss
+    @State private var renaming = false
+    @State private var name = ""
+    @State private var confirmingDelete = false
+    @State private var removingLast: String?
+    @State private var explainingState = false
+
+    var body: some View {
+        if let list = lists.list(id: listID) {
+            content(list)
+        } else {
+            ContentUnavailableView("List Not Found", systemImage: "rectangle.stack", description: Text("It may have been deleted."))
+        }
+    }
+
+    private func content(_ list: BookList) -> some View {
+        let books = list.bookIDs.compactMap { model.knownBook(id: $0) }
+        let editable = lists.canEdit(list)
+        let noun = list.kind == .playlist ? "Playlist" : "Collection"
+        return List {
+            Section {
+                VStack(alignment: .leading, spacing: Spacing.m) {
+                    if list.state != .saved {
+                        Button { explainingState = true } label: { ListStateLine(list: list) }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Explains, and offers to try again or delete")
+                            .accessibilityIdentifier("list.state")
+                    }
+                    Button {
+                        model.play(list: list)
+                    } label: {
+                        Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity).onAccentLabel()
+                    }
+                    .buttonStyle(.glassProminent)
+                    .disabled(books.isEmpty)
+                    .accessibilityIdentifier("list.play")
+                }
+                .listRowSeparator(.hidden)
+            }
+            Section {
+                ForEach(books) { item in
+                    BookLink(item: item) { BookRow(item: item) }
+                        .bookMenu(item)
+                }
+                .onMove(perform: editable ? { lists.move(in: list, from: $0, to: $1) } : nil)
+                .onDelete(perform: editable ? { offsets in remove(offsets, from: list, books: books) } : nil)
+            } footer: {
+                if books.count < list.bookIDs.count {
+                    Text("\(list.bookIDs.count - books.count) more in another library or no longer on the server.")
+                }
+            }
+        }
+        .listStyle(.plain)
+        .themedScreen()
+        .navigationTitle(list.name)
+        .accessibilityIdentifier("list.page")
+        .toolbar {
+            if editable {
+                ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button("Add to Up Next", systemImage: "text.badge.plus") { model.addToUpNext(list: list) }
+                    Button("Download All", systemImage: "arrow.down.circle") { model.download(list: list) }
+                    if editable {
+                        Section {
+                            Button("Rename", systemImage: "pencil") { name = list.name; renaming = true }
+                            Button("Delete \(noun)", systemImage: "trash", role: .destructive) { confirmingDelete = true }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("More")
+                .accessibilityIdentifier("list.more")
+            }
+        }
+        .alert("Rename \(noun)", isPresented: $renaming) {
+            TextField("Name", text: $name)
+            Button("Save") { lists.rename(list, to: name) }
+            Button("Cancel", role: .cancel) {}
+        }
+        .confirmationDialog("Delete “\(list.name)”?", isPresented: $confirmingDelete, titleVisibility: .visible) {
+            Button("Delete \(noun)", role: .destructive) {
+                lists.delete(list)
+                dismiss()
+            }
+        } message: {
+            Text(list.kind == .playlist ? "The books stay in your library." : "It is deleted for everyone on the server. The books stay in the library.")
+        }
+        .confirmationDialog("Remove the last book?", isPresented: Binding(get: { removingLast != nil }, set: { if !$0 { removingLast = nil } }),
+                            titleVisibility: .visible) {
+            Button("Remove and Delete \(noun)", role: .destructive) {
+                if let removingLast { lists.remove(bookID: removingLast, from: list) }
+                dismiss()
+            }
+        } message: {
+            Text("A \(noun.lowercased()) with no books is deleted.")
+        }
+        .confirmationDialog(list.state == .refused ? "Not Saved to the Server" : "Waiting to Sync", isPresented: $explainingState, titleVisibility: .visible) {
+            if list.state == .refused { Button("Try Again") { lists.retry(list) } }
+            Button("Delete \(noun)", role: .destructive) {
+                lists.delete(list)
+                dismiss()
+            }
+        } message: {
+            Text(list.state == .refused
+                 ? "The server would not take this \(noun.lowercased()), so it exists only on this device."
+                 : "This \(noun.lowercased()) is on this device and will be saved to the server when it can be reached.")
+        }
+    }
+
+    private func remove(_ offsets: IndexSet, from list: BookList, books: [LibraryItem]) {
+        let ids = offsets.filter(books.indices.contains).map { books[$0].id }
+        // Emptying a list deletes it: ask first.
+        if Set(list.bookIDs).subtracting(ids).isEmpty, let last = ids.first {
+            for id in ids.dropFirst() { lists.remove(bookID: id, from: list) }
+            removingLast = last
+        } else {
+            for id in ids { lists.remove(bookID: id, from: list) }
+        }
+    }
+}
+
+/// Puts a book in playlists (and collections, when they may be edited) or
+/// takes it out, and makes a new playlist starting with it.
+struct AddToListSheet: View {
+    let item: LibraryItem
+
+    @Environment(BookLists.self) private var lists
+    @Environment(\.dismiss) private var dismiss
+    @State private var naming = false
+    @State private var name = ""
+
+    var body: some View {
+        NavigationStack {
+            let all = lists.lists(libraryID: item.libraryId).filter { lists.canEdit($0) }
+            ThemedList {
+                Section {
+                    Button("New Playlist", systemImage: "plus") { name = ""; naming = true }
+                        .accessibilityIdentifier("addToList.new")
+                }
+                ForEach(BookList.Kind.allCases, id: \.self) { kind in
+                    let ofKind = all.filter { $0.kind == kind }
+                    if !ofKind.isEmpty {
+                        Section(kind == .playlist ? "Playlists" : "Collections") {
+                            ForEach(ofKind) { list in row(list) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Add to Playlist")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }.accessibilityIdentifier("addToList.close")
+                }
+            }
+            .alert("New Playlist", isPresented: $naming) {
+                TextField("Name", text: $name)
+                Button("Create") {
+                    if lists.create(kind: .playlist, name: name, libraryID: item.libraryId, bookIDs: [item.id]) != nil { dismiss() }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("It starts with “\(item.title)”.")
+            }
+        }
+    }
+
+    private func row(_ list: BookList) -> some View {
+        let contains = list.bookIDs.contains(item.id)
+        return Button {
+            // Taking the last book out would delete the list; that is done
+            // from the list's own page, where it is confirmed.
+            if contains {
+                if list.bookIDs.count > 1 { lists.remove(bookID: item.id, from: list) }
+            } else {
+                lists.add(bookIDs: [item.id], to: list)
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading) {
+                    Text(list.name)
+                    Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books").font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if contains { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityValue(contains ? "Contains this book" : "")
+        .accessibilityHint(contains ? (list.bookIDs.count > 1 ? "Removes this book" : "This is its only book") : "Adds this book")
+        .accessibilityIdentifier("addToList.row")
+    }
+}

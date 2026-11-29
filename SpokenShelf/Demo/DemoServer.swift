@@ -86,7 +86,14 @@ enum DemoServer {
         ("GET", "api/libraries/:id/series", { r, p in series(r, p[0]) }),
         ("GET", "api/libraries/:id/authors", { _, p in authors(p[0]) }),
         ("GET", "api/libraries/:id/narrators", { _, p in narrators(p[0]) }),
-        ("GET", "api/libraries/:id/collections", { r, p in collections(r, p[0]) }),
+        ("GET", "api/libraries/:id/collections", { r, p in lists(r, p[0], playlists: false) }),
+        ("GET", "api/libraries/:id/playlists", { r, p in lists(r, p[0], playlists: true) }),
+        ("POST", "api/collections", { r, _ in createList(r, playlist: false) }),
+        ("PATCH", "api/collections/:id", { r, p in updateList(r, p[0], playlist: false) }),
+        ("DELETE", "api/collections/:id", { _, p in deleteList(p[0], playlist: false) }),
+        ("POST", "api/playlists", { r, _ in createList(r, playlist: true) }),
+        ("PATCH", "api/playlists/:id", { r, p in updateList(r, p[0], playlist: true) }),
+        ("DELETE", "api/playlists/:id", { _, p in deleteList(p[0], playlist: true) }),
         ("GET", "api/libraries/:id/filterdata", { _, p in filterData(p[0]) }),
         ("GET", "api/libraries/:id/personalized", { r, p in personalized(r, p[0]) }),
         ("GET", "api/libraries/:id/search", { r, p in search(r, p[0]) }),
@@ -432,11 +439,34 @@ enum DemoServer {
             .map { ["id": DemoCatalog.narratorID($0.name), "name": $0.name, "numBooks": $0.books.count] }])
     }
 
-    private static func collections(_ r: Request, _ libraryID: String) -> DemoResponse {
+    // MARK: Playlists and collections
+
+    /// The demo user may not edit the library, as most accounts may not:
+    /// collections are read-only, playlists are their own.
+    private static let mayEditCollections = false
+
+    private static func listJSON(_ list: DemoState.BookList) -> [String: Any] {
+        let books = list.books.compactMap { catalog.book(id: $0) }
+        var object: [String: Any] = [
+            "id": list.id, "libraryId": list.libraryId, "name": list.name, "description": list.description ?? NSNull(),
+            "lastUpdate": list.createdAt, "createdAt": list.createdAt,
+        ]
+        if list.isPlaylist {
+            object["userId"] = catalog.user.id
+            object["items"] = books.map { ["libraryItemId": $0.id, "episodeId": NSNull(), "libraryItem": catalog.minifiedItem($0)] }
+        } else {
+            object["cover"] = NSNull()
+            object["coverFullPath"] = NSNull()
+            object["books"] = books.map { catalog.minifiedItem($0) }
+        }
+        return object
+    }
+
+    private static func lists(_ r: Request, _ libraryID: String, playlists: Bool) -> DemoResponse {
         guard findLibrary(libraryID) != nil else { return .notFound }
-        let list = catalog.collections.filter { $0.libraryId == libraryID }
+        let list = store.read { $0.lists.filter { $0.libraryId == libraryID && $0.isPlaylist == playlists } }
         return .json([
-            "results": list.map(catalog.collectionJSON),
+            "results": list.map(listJSON),
             "total": list.count,
             "limit": max(0, r.int("limit") ?? 0),
             "page": max(0, r.int("page") ?? 0),
@@ -444,6 +474,58 @@ enum DemoServer {
             "minified": r.flag("minified"),
             "include": r.query["include"] ?? "",
         ])
+    }
+
+    /// The books named in a create or update body: `items` for a playlist,
+    /// `books` for a collection. Nil when the body does not say.
+    private static func books(in body: [String: Any], playlist: Bool) -> [String]? {
+        playlist ? (body["items"] as? [[String: Any]])?.compactMap { $0["libraryItemId"] as? String } : body["books"] as? [String]
+    }
+
+    private static func createList(_ r: Request, playlist: Bool) -> DemoResponse {
+        guard playlist || mayEditCollections else { return .text("Forbidden", status: 403) }
+        let body = r.jsonObject ?? [:]
+        guard let libraryID = body["libraryId"] as? String, findLibrary(libraryID) != nil, let name = body["name"] as? String, !name.isEmpty else {
+            return .text(playlist ? "Invalid playlist data" : "Invalid collection data", status: 400)
+        }
+        let named = books(in: body, playlist: playlist) ?? []
+        guard named.allSatisfy({ catalog.book(id: $0) != nil }) else {
+            return .text(playlist ? "Invalid playlist data. Invalid items" : "Invalid collection data. Invalid books", status: 400)
+        }
+        if !playlist, named.isEmpty { return .text("Invalid collection data. No books", status: 400) }
+        let created = now
+        let list = store.write { state -> DemoState.BookList in
+            let list = DemoState.BookList(id: "\(playlist ? "pl" : "col")-demo-\(state.nextSerial())", isPlaylist: playlist, libraryId: libraryID,
+                                          name: name, description: body["description"] as? String, books: named, createdAt: created)
+            state.lists.append(list)
+            return list
+        }
+        return .json(listJSON(list))
+    }
+
+    private static func updateList(_ r: Request, _ id: String, playlist: Bool) -> DemoResponse {
+        guard playlist || mayEditCollections else { return .text("Forbidden", status: 403) }
+        let body = r.jsonObject ?? [:]
+        let named = books(in: body, playlist: playlist)
+        if let named, !named.allSatisfy({ catalog.book(id: $0) != nil }) { return .text("Invalid items", status: 400) }
+        let updated = store.write { state -> DemoState.BookList? in
+            guard let index = state.lists.firstIndex(where: { $0.id == id && $0.isPlaylist == playlist }) else { return nil }
+            if let name = body["name"] as? String, !name.isEmpty { state.lists[index].name = name }
+            if let named { state.lists[index].books = named }
+            return state.lists[index]
+        }
+        guard let updated else { return .text(playlist ? "Playlist not found" : "Collection not found", status: 404) }
+        return .json(listJSON(updated))
+    }
+
+    private static func deleteList(_ id: String, playlist: Bool) -> DemoResponse {
+        guard playlist || mayEditCollections else { return .text("Forbidden", status: 403) }
+        let found = store.write { state -> Bool in
+            guard let index = state.lists.firstIndex(where: { $0.id == id && $0.isPlaylist == playlist }) else { return false }
+            state.lists.remove(at: index)
+            return true
+        }
+        return found ? .json(["success": true]) : .notFound
     }
 
     private static func filterData(_ libraryID: String) -> DemoResponse {

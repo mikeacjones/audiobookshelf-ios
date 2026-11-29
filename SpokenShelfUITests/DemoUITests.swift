@@ -262,6 +262,83 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists, "and shows no error")
     }
 
+    /// A playlist: made from a book's menu, added to from another book,
+    /// listed in Library, renamed, and played through Up Next.
+    func testPlaylistIsMadeFilledRenamedAndPlayed() {
+        let app = launchHome()
+        makePlaylist(in: app, named: "Night Drive")
+
+        // A second book, added to the playlist that now exists.
+        let second = app.element("library.grid").buttons.element(boundBy: 1)
+        second.press(forDuration: 1.2)
+        app.buttons["Add to Playlist…"].firstMatch.tap()
+        let row = app.descendants(matching: .any).matching(identifier: "addToList.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the playlist is offered")
+        row.tap()
+        XCTAssertTrue(row.waitForValue("Contains this book", timeout: 3))
+        app.element("addToList.close").tap()
+
+        // Library lists it, under Playlists.
+        app.buttons["Lists"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
+        let listed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Night Drive' AND label CONTAINS '2 books'")).firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: 5), "Night Drive, 2 books")
+        listed.tap()
+        XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 5))
+
+        // Rename it.
+        app.element("list.more").tap()
+        app.buttons["Rename"].firstMatch.tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" Home")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Night Drive Home"].waitForExistence(timeout: 5))
+
+        // Play: the first book plays and the other waits in Up Next.
+        app.element("list.play").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 15), "the list plays")
+        app.tab("Home").tap()
+        XCTAssertTrue(app.staticTexts["Up Next"].waitForExistence(timeout: 10), "the rest of the list is in Up Next")
+    }
+
+    /// Made with no connection, a playlist exists at once and says it is
+    /// waiting to be saved.
+    func testPlaylistMadeOfflineWaitsToSync() {
+        // Online once, so there is a library to make a playlist from.
+        var app = launchHome()
+        app.terminate()
+        app = XCUIApplication.demo(["-demo-keep", "-demo-offline"])
+        app.launch()
+        XCTAssertTrue(app.element("home.offline").waitForExistence(timeout: 15), "offline")
+        makePlaylist(in: app, named: "Offline Mix")
+        app.buttons["Lists"].firstMatch.tap()
+        let listed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Offline Mix' AND label CONTAINS 'Waiting to sync'")).firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: 5), "listed, and waiting")
+        listed.tap()
+        XCTAssertTrue(app.element("list.state").waitForExistence(timeout: 5))
+        app.element("list.state").tap()
+        XCTAssertTrue(app.staticTexts["Waiting to Sync"].waitForExistence(timeout: 5), "tapping the line explains it")
+    }
+
+    /// From Library: the first book's menu, Add to Playlist, New Playlist.
+    private func makePlaylist(in app: XCUIApplication, named name: String) {
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        app.element("library.grid").buttons.firstMatch.press(forDuration: 1.2)
+        let add = app.buttons["Add to Playlist…"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the book menu offers Add to Playlist")
+        add.tap()
+        XCTAssertTrue(app.element("addToList.new").waitForExistence(timeout: 5))
+        app.element("addToList.new").tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(name)
+        app.buttons["Create"].tap()
+        XCTAssertFalse(app.element("addToList.new").waitForExistence(timeout: 2), "the sheet closes when the playlist is made")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()
@@ -399,9 +476,9 @@ final class DemoUITests: XCTestCase {
         let app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
-        for scope in ["Series", "Authors", "Collections"] {
+        for (scope, identifier) in [("Series", "series"), ("Authors", "authors"), ("Lists", "collections")] {
             app.buttons[scope].firstMatch.tap()
-            XCTAssertTrue(app.element("library.\(scope.lowercased())").waitForExistence(timeout: 5), "\(scope) scope")
+            XCTAssertTrue(app.element("library.\(identifier)").waitForExistence(timeout: 5), "\(scope) scope")
         }
         app.buttons["Books"].firstMatch.tap()
 

@@ -96,6 +96,7 @@ final class LiveUpdates {
             guard !Task.isCancelled, let self, let model = self.model else { return }
             if let refreshLibrary = self.refreshLibrary { return await refreshLibrary() }
             await model.cache.refresh(service: model.service)
+            model.bookLists.refresh()
             model.preloadCovers()
         }
     }

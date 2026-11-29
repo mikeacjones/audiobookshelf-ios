@@ -6,7 +6,8 @@ struct LibraryOptions: Codable, Equatable {
     enum Scope: String, Codable, CaseIterable, Identifiable {
         case books, series, authors, collections
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        /// "Lists": playlists and collections. Short, so four segments fit.
+        var label: String { self == .collections ? "Lists" : rawValue.capitalized }
     }
 
     enum Sort: String, Codable, CaseIterable, Identifiable {
@@ -186,7 +187,7 @@ struct LibraryView: View {
             )
         case .series: SeriesList()
         case .authors: AuthorList()
-        case .collections: CollectionList()
+        case .collections: ListsOverview()
         }
     }
 
@@ -445,43 +446,12 @@ enum TitleCoverColor {
     }
 }
 
-private struct CollectionList: View {
-    @Environment(LibraryCache.self) private var cache
-
-    var body: some View {
-        if cache.collections.isEmpty {
-            ContentUnavailableView("No Collections", systemImage: "rectangle.stack",
-                                   description: Text("Collections made on the server appear here."))
-        } else {
-            List(cache.collections) { collection in
-                NavigationLink(value: Route.collection(collection.id)) {
-                    HStack(spacing: Spacing.l) {
-                        CoverStack(items: collection.bookIDs.prefix(3).compactMap { cache.book(id: $0) })
-                            .frame(width: 72, height: 64)
-                        VStack(alignment: .leading) {
-                            Text(collection.name).font(.body.weight(.medium))
-                            Text(collection.bookIDs.count == 1 ? "1 book" : "\(collection.bookIDs.count) books")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .themedText()
-                    .accessibilityElement(children: .combine)
-                }
-                .themedPlainRows()
-            }
-            .listStyle(.plain)
-            .accessibilityIdentifier("library.collections")
-        }
-    }
-}
-
-/// An author's, narrator's or collection's books, with the same cell and
+/// An author's or narrator's books, or the downloaded ones, with the same cell and
 /// menu as the library.
 struct BookGroupView: View {
     enum Kind: Hashable {
         case author(String)
         case narrator(String)
-        case collection(String)
         case downloaded
     }
 
@@ -507,7 +477,6 @@ struct BookGroupView: View {
     private var title: String {
         switch kind {
         case .author(let name), .narrator(let name): name
-        case .collection(let id): cache.collections.first { $0.id == id }?.name ?? "Collection"
         case .downloaded: "Downloads"
         }
     }
@@ -521,8 +490,6 @@ struct BookGroupView: View {
         case .narrator(let name):
             let ids = Set(cache.narrators.first { $0.name.lowercased() == name.lowercased() }?.bookIDs ?? [])
             return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
-        case .collection(let id):
-            return (cache.collections.first { $0.id == id }?.bookIDs ?? []).compactMap { cache.book(id: $0) }
         case .downloaded:
             let books = downloads.completed.compactMap { cache.book(id: $0.id) ?? downloads.cachedItem(for: $0.id) }
             return LibraryQuery.sorted(books, by: .title, progress: cache.progress)

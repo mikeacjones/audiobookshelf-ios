@@ -41,6 +41,7 @@ final class AppModel {
     let history: PositionHistory
     let queue: UpNextQueue
     let bookmarks: BookmarkStore
+    let bookLists: BookLists
     let sleepTimer: SleepTimer
     @ObservationIgnored let outbox: Outbox
     @ObservationIgnored let journal: ProgressJournal
@@ -62,6 +63,8 @@ final class AppModel {
     }
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
+    /// The book being added to a playlist, while that sheet is up.
+    var addingToList: LibraryItem?
     /// Bumped to ask the Search tab to put the cursor in its field.
     private(set) var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
@@ -137,6 +140,9 @@ final class AppModel {
         self.sleepTimer = sleepTimer
         self.nowPlaying = NowPlayingPublisherFactory.make()
         self.bookmarks = BookmarkStore(database: database, outbox: outbox)
+        self.bookLists = BookLists(database: database, outbox: outbox)
+        // Known offline too, from the last time the server said.
+        self.bookLists.canEditCollections = (isDemo ? DemoMode.defaults : UserDefaults.standard).bool(forKey: Self.canEditCollectionsKey)
 
         engine.progressStore = progressStore
         engine.downloadStore = downloads
@@ -208,7 +214,7 @@ final class AppModel {
         // the listener makes.
         outbox.transport = { [weak self] in
             guard let self, self.isSignedIn else { return nil }
-            return LibraryServiceTransport(service: self.service)
+            return LibraryServiceTransport(service: self.service, database: self.cache.database)
         }
         outbox.believesOffline = { [weak self] in self?.cache.isOffline ?? true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
@@ -359,6 +365,7 @@ final class AppModel {
         if let me = try? await svc.me() { apply(user: me) }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
+        bookLists.refresh()
         removeFinishedDownloads()
     }
 
@@ -369,6 +376,44 @@ final class AppModel {
         // Only with nothing queued: a removal still waiting to be sent
         // is not in the server's list yet.
         if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
+        if let mayEdit = me.permissions?.update {
+            bookLists.canEditCollections = mayEdit
+            defaults.set(mayEdit, forKey: Self.canEditCollectionsKey)
+        }
+    }
+
+    private static let canEditCollectionsKey = "account.canEditCollections"
+
+    // MARK: Lists
+
+    /// The books of a list this device has and that are not finished, in
+    /// the list's order.
+    private func unfinishedBooks(of list: BookList) -> [LibraryItem] {
+        list.bookIDs.compactMap(knownBook).filter { cache.progress(for: $0.id)?.isFinished != true }
+    }
+
+    /// Plays a list: its first unfinished book now, the rest next in Up
+    /// Next, in order. Up Next already carries on from one book to the
+    /// next, so a list needs no queue of its own.
+    func play(list: BookList) {
+        let books = unfinishedBooks(of: list)
+        guard let first = books.first else {
+            showToast("Every book in this list is finished")
+            return
+        }
+        for book in books.dropFirst().reversed() { queue.playNext(book.id) }
+        queue.remove(first.id)
+        play(first)
+    }
+
+    func addToUpNext(list: BookList) {
+        let books = unfinishedBooks(of: list).filter { $0.id != player.loadedItem?.id }
+        for book in books { queue.append(book.id) }
+        showToast(books.isEmpty ? "Nothing to add" : (books.count == 1 ? "1 book added to Up Next" : "\(books.count) books added to Up Next"))
+    }
+
+    func download(list: BookList) {
+        for book in list.bookIDs.compactMap(knownBook) where downloads.record(for: book.id) == nil { download(book) }
     }
 
     private func restoreLastBook() {
@@ -395,6 +440,9 @@ final class AppModel {
         libraryPath = NavigationPath()
         searchPath = NavigationPath()
         auth.signOut()
+        bookLists.canEditCollections = false
+        defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        bookLists.refresh()
     }
 
     // MARK: Playback actions

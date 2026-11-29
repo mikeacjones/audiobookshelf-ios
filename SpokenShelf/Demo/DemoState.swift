@@ -30,6 +30,18 @@ struct DemoState: Sendable {
         var startedAt: Int64
     }
 
+    /// A playlist or a collection, as the server keeps one.
+    struct BookList: Sendable {
+        var id: String
+        var isPlaylist: Bool
+        var libraryId: String
+        var name: String
+        var description: String?
+        var books: [String]
+        var createdAt: Int64
+    }
+
+    var lists: [BookList] = []
     var progress: [String: Progress] = [:]
     var bookmarks: [Bookmark] = []
     var sessions: [String: Session] = [:]
@@ -51,6 +63,10 @@ struct DemoState: Sendable {
                 lastUpdate: p.lastUpdate.demoMillis,
                 finishedAt: p.isFinished ? p.lastUpdate.demoMillis : nil
             )
+        }
+        lists = catalog.collections.map {
+            BookList(id: $0.id, isPlaylist: false, libraryId: $0.libraryId, name: $0.name, description: $0.description,
+                     books: $0.books, createdAt: $0.createdAt.demoMillis)
         }
         bookmarks = catalog.initialBookmarks.map {
             Bookmark(libraryItemId: $0.libraryItemId, title: $0.title, time: $0.time, createdAt: $0.createdAt.demoMillis)

@@ -10,6 +10,12 @@ public struct MeResponse: Decodable, Sendable {
     /// Series the user removed from Continue Series. The server takes a
     /// series off this list when the user makes progress in it again.
     public var seriesHideFromContinueListening: [String]? = nil
+    public var permissions: Permissions? = nil
+
+    public struct Permissions: Decodable, Sendable {
+        /// May edit the library's shared things, collections among them.
+        public var update: Bool?
+    }
 
     public var progressByItem: [String: MediaProgress] {
         Dictionary((mediaProgress ?? []).map { ($0.libraryItemId, $0) }, uniquingKeysWith: { a, _ in a })

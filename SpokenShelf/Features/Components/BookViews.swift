@@ -178,6 +178,7 @@ struct BookMenu: ViewModifier {
                     Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
                     Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                 }
+                Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 Button(finished ? "Mark as Unfinished" : "Mark as Finished",
                        systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
                     model.markFinished(item, !finished)
@@ -196,6 +197,7 @@ struct BookMenu: ViewModifier {
                 record == nil ? model.download(item) : model.removeDownload(item)
             }
             .accessibilityAction(named: "Add to Up Next") { queue.append(item.id) }
+            .accessibilityAction(named: "Add to Playlist") { model.addingToList = item }
             .accessibilityActions {
                 switch removal {
                 case .continueListening: Button("Remove from Continue") { model.removeFromContinue(item) }

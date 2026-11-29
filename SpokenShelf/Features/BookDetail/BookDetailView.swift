@@ -73,6 +73,7 @@ struct BookDetailView: View {
                         Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
                         Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                     }
+                    Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
