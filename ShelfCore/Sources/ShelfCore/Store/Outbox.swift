@@ -126,8 +126,7 @@ public final class Outbox {
 
     /// The server understood and said no; trying again cannot help.
     private static func isRejection(_ error: Error) -> Bool {
-        guard case APIError.http(let status, _) = error else { return false }
-        return (400..<500).contains(status) && ![401, 408, 429].contains(status)
+        (error as? APIError)?.isRejection ?? false
     }
 
     private static func describe(_ error: Error) -> String {

@@ -281,8 +281,7 @@ extension LibraryServiceTransport {
             try database.markListSaved(key: key, serverID: serverID)
             try await catchUp(key: key, serverID: serverID, sent: list, database: database)
         } catch let error as APIError {
-            if case .http(let status, _) = error, (400..<500).contains(status), ![401, 408, 429].contains(status),
-               (try? database.list(key: key))?.serverID == nil {
+            if error.isRejection, (try? database.list(key: key))?.serverID == nil {
                 // Refused, and the outbox will drop it: the list stays on
                 // the device, marked, never silently lost.
                 try? database.setListState(key: key, .refused)

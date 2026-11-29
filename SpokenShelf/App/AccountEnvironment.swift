@@ -81,6 +81,36 @@ struct AccountEnvironment: Sendable {
         )
     }
 
+    // MARK: The account's own pieces
+
+    /// The account's sign-in: its secrets and the way to its server. The
+    /// one place that pairs a Keychain with its address store and client,
+    /// for the app model and for anything that reaches an account that
+    /// is not on screen.
+    @MainActor
+    func makeAuth() -> AuthStore {
+        AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: clientFactory)
+    }
+
+    /// The account's library as last synced, over an open store.
+    @MainActor
+    func makeCache(database: LibraryDatabase, progress: PlaybackProgressStore? = nil) -> LibraryCache {
+        LibraryCache(database: database, localProgress: progress ?? PlaybackProgressStore(directory: progressDirectory), defaults: defaults)
+    }
+
+    /// The account's store, if it has one yet. Nothing is created for an
+    /// account that has never synced.
+    func openExistingDatabase() -> LibraryDatabase? {
+        guard FileManager.default.fileExists(atPath: databaseURL.path) else { return nil }
+        return try? LibraryDatabase(url: databaseURL)
+    }
+
+    /// The server address saved for the account, without signing in.
+    @MainActor var serverBase: URL? { ServerConfigStore(keychain: keychain).config.baseURL }
+
+    /// True when the account holds a sign-in.
+    var hasSignIn: Bool { AuthStore.bearerToken(in: keychain) != nil }
+
     private static var accountsDirectory: URL {
         let fm = FileManager.default
         let support = (try? fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)) ?? fm.temporaryDirectory

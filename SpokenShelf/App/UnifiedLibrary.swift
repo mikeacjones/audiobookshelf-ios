@@ -50,8 +50,7 @@ final class UnifiedLibrary {
         defer { isRefreshing = false }
         for account in accounts where account.id != activeID {
             let environment = AccountEnvironment.live(id: account.id)
-            let auth = AuthStore(keychain: environment.keychain, serverStore: ServerConfigStore(keychain: environment.keychain),
-                                 clientFactory: environment.clientFactory)
+            let auth = environment.makeAuth()
             await auth.restore()
             guard case .signedIn = auth.state, let database = try? LibraryDatabase(url: environment.databaseURL) else { continue }
             _ = try? await LibrarySync(database: database).sync(service: LibraryService(client: auth.client))
@@ -61,15 +60,12 @@ final class UnifiedLibrary {
 
     private static func read(_ account: Accounts.Saved) -> Source {
         let environment = AccountEnvironment.live(id: account.id)
-        let config = ServerConfigStore(keychain: environment.keychain).config
-        let signedIn = AuthStore.bearerToken(in: environment.keychain) != nil
-        guard FileManager.default.fileExists(atPath: environment.databaseURL.path),
-              let database = try? LibraryDatabase(url: environment.databaseURL) else {
-            return Source(id: account.id, label: account.label, books: [], progress: [:], base: config.baseURL, isSignedIn: signedIn)
+        guard let database = environment.openExistingDatabase() else {
+            return Source(id: account.id, label: account.label, books: [], progress: [:], base: environment.serverBase, isSignedIn: environment.hasSignIn)
         }
-        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: environment.progressDirectory),
-                                 defaults: environment.defaults)
-        return Source(id: account.id, label: account.label, books: cache.books, progress: cache.progress, base: config.baseURL, isSignedIn: signedIn)
+        let cache = environment.makeCache(database: database)
+        return Source(id: account.id, label: account.label, books: cache.books, progress: cache.progress,
+                      base: environment.serverBase, isSignedIn: environment.hasSignIn)
     }
 
     private func entries(of source: Source) -> [Entry] {

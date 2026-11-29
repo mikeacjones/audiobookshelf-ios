@@ -101,11 +101,7 @@ final class AppModel {
         PerfSignpost.beginLaunch()
         let keychain = environment.keychain
         if environment.isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
-        let auth = AuthStore(
-            keychain: keychain,
-            serverStore: ServerConfigStore(keychain: keychain),
-            clientFactory: environment.clientFactory
-        )
+        let auth = environment.makeAuth()
         let settings = SettingsStore(defaults: environment.settingsDefaults)
         let database: LibraryDatabase
         do {
@@ -118,7 +114,7 @@ final class AppModel {
             database = (try? LibraryDatabase(url: environment.databaseURL)) ?? (try! LibraryDatabase.temporary())
         }
         let progressStore = PlaybackProgressStore(directory: environment.progressDirectory)
-        let cache = LibraryCache(database: database, localProgress: progressStore, defaults: environment.defaults)
+        let cache = environment.makeCache(database: database, progress: progressStore)
         let downloads = DownloadStore(directory: environment.downloadsDirectory)
         let manager = DownloadManager(
             store: downloads,
