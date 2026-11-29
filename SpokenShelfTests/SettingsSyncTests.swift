@@ -127,6 +127,66 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(pad.object(forKey: SettingsSync.enabledKey).flatMap { _ in phone.object(forKey: SettingsSync.enabledKey) }, "the switch itself stays on its device")
     }
 
+    func test_aChangeMadeWhileSyncWasOffWinsWhenItComesBackOn() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phoneSync.start()
+        padSync.start()
+        phone.set(20, forKey: SettingsStore.Key.sleepMinutes)
+        await settle()
+        padSync.isEnabled = false
+        phone.set(40, forKey: SettingsStore.Key.sleepMinutes)
+        await settle()
+        pad.set(60, forKey: SettingsStore.Key.sleepMinutes)     // later, and deliberate
+        pad.set(45, forKey: SettingsStore.Key.skipForward)
+        await settle()
+        phone.set(10, forKey: SettingsStore.Key.skipBack)       // not touched on the pad
+        await settle()
+        padSync.isEnabled = true
+        await settle()
+        XCTAssertEqual(pad.integer(forKey: SettingsStore.Key.sleepMinutes), 60, "what was changed here while off is kept")
+        XCTAssertEqual(phone.integer(forKey: SettingsStore.Key.sleepMinutes), 60, "and sent")
+        XCTAssertEqual(phone.integer(forKey: SettingsStore.Key.skipForward), 45)
+        XCTAssertEqual(pad.integer(forKey: SettingsStore.Key.skipBack), 10, "what was not touched here takes the cloud's value")
+    }
+
+    func test_twoDevicesEachSettingADifferentBooksSpeedBothKeepBoth() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phone.set(["shared": 1.0], forKey: SpeedStore.speedKey)
+        phoneSync.start()
+        padSync.start()
+        account.isReachable = false
+        phone.set(["shared": 1.0, "book1": 1.5], forKey: SpeedStore.speedKey)
+        await settle()
+        pad.set(["shared": 1.25, "book2": 2.0], forKey: SpeedStore.speedKey)      // later
+        await settle()
+        account.deliver()
+        await settle()
+        let onPhone = phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        let onPad = pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        XCTAssertEqual(onPhone["book1"], 1.5, "neither device's book is lost")
+        XCTAssertEqual(onPhone["book2"], 2.0)
+        XCTAssertEqual(onPhone, onPad, "and the two devices end up the same")
+        // The one book both set at once keeps one of the two speeds; which
+        // is not promised, since only the dictionary as a whole is timed.
+        XCTAssertTrue([1.0, 1.25].contains(onPhone["shared"] ?? 0))
+    }
+
+    func test_downloadSettingsNeverLeaveTheDevice() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phoneSync.start()
+        padSync.start()
+        for key in [SettingsStore.Key.autoDownload, SettingsStore.Key.nextInSeriesDownload, SettingsStore.Key.removeFinished, SettingsStore.Key.downloadCellular] {
+            XCTAssertFalse(SettingsStore.syncedKeys.contains(key), "\(key) is about this device's storage and data")
+            phone.set("changed", forKey: key)
+        }
+        await settle()
+        XCTAssertNil(pad.object(forKey: SettingsStore.Key.autoDownload))
+        XCTAssertNil(pad.object(forKey: SettingsStore.Key.removeFinished))
+    }
+
     func test_aCloudCopyFromANewerBuildIsLeftAlone() async {
         let (phone, phoneSync) = device()
         phone.set(10, forKey: SettingsStore.Key.skipBack)

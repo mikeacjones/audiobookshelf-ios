@@ -245,11 +245,12 @@ final class SettingsStore {
     private static func equal<T: Equatable>(_ a: T, _ b: T) -> Bool { a == b }
 
     /// The settings that follow the listener to their other devices. Not
-    /// "Download over Cellular": that is about this device's connection.
+    /// the download settings: what to download, over which connection and
+    /// when to remove it are about this device's storage and data plan.
     static let syncedKeys: [String] = [
         Key.skipBack, Key.skipForward, Key.smartRewind, Key.rememberSpeedPerBook, Key.defaultSpeed, Key.scrubberScope,
         Key.speedAdjustedTime, Key.continueSeries, Key.resumeOnCarPlay, Key.lockScreenScrubbing, Key.lockScreenButtons,
-        Key.headphonePresses, Key.limitLockScreenControls, Key.autoDownload, Key.nextInSeriesDownload, Key.removeFinished,
+        Key.headphonePresses, Key.limitLockScreenControls,
         Key.sleepMinutes, Key.sleepFade, Key.sleepChime, Key.sleepRewind, Key.shakeToExtend, Key.autoSleep,
         Key.autoSleepStart, Key.autoSleepEnd, Key.appearance, Key.lightTheme, Key.darkTheme, Key.fontChoice,
         Key.homeLayout, Key.homeShowsFinished,

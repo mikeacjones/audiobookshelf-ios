@@ -59,8 +59,20 @@ final class SettingsSync {
     var isEnabled: Bool {
         get { defaults.object(forKey: Self.enabledKey) as? Bool ?? true }
         set {
+            let was = isEnabled
+            isApplying = true
             defaults.set(newValue, forKey: Self.enabledKey)
-            if newValue, isStarted { reconcile() }
+            // Off: remember each value as it stands, so that a change made
+            // while off is known for one when sync comes back on, and is
+            // sent, not overwritten by what the cloud held meanwhile.
+            if was, !newValue { defaults.set(try? PropertyListSerialization.data(fromPropertyList: syncedValues(), format: .binary, options: 0), forKey: Self.shadowKey) }
+            isApplying = false
+            if newValue, !was, isStarted {
+                changedWhileOff = keysChangedSinceShadow()
+                defaults.removeObject(forKey: Self.shadowKey)
+                reconcile()
+                changedWhileOff = []
+            }
         }
     }
 
@@ -81,6 +93,22 @@ final class SettingsSync {
         // Writing a pulled value is not a local change.
         guard !isApplying else { return }
         reconcile()
+    }
+
+    private static let shadowKey = "icloud.valuesWhenTurnedOff"
+    /// Keys the listener changed while sync was off; they go to the cloud
+    /// when it is turned on again.
+    private var changedWhileOff: Set<String> = []
+
+    private func syncedValues() -> [String: Any] {
+        defaults.dictionaryRepresentation().filter { isSynced($0.key) }
+    }
+
+    private func keysChangedSinceShadow() -> Set<String> {
+        guard let data = defaults.data(forKey: Self.shadowKey),
+              let shadow = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { return [] }
+        let now = syncedValues()
+        return Set(Set(shadow.keys).union(now.keys).filter { !Self.same(shadow[$0], now[$0]) })
     }
 
     private func isSynced(_ key: String) -> Bool {
@@ -123,7 +151,31 @@ final class SettingsSync {
                 if written > seen { remember(written, for: key) }
                 continue
             }
-            if written > seen {
+            // Two devices each added to a dictionary (one book's speed
+            // here, another's there): keep both. Where both set the same
+            // entry at once, one of the two values is kept; which is not
+            // promised, since only the dictionary as a whole has a time.
+            if let mine = local as? [String: Any], let theirs = remote as? [String: Any] {
+                let cloudIsNewer = written > seen && !changedWhileOff.contains(key)
+                let merged = cloudIsNewer ? mine.merging(theirs) { _, cloud in cloud } : theirs.merging(mine) { device, _ in device }
+                let stamp = max(now().timeIntervalSince1970, written + 0.001)
+                if !Self.same(merged, mine) {
+                    isApplying = true
+                    defaults.set(merged, forKey: key)
+                    isApplying = false
+                    pulled.append(key)
+                }
+                if !Self.same(merged, theirs), Self.size(of: merged) <= Self.largestValue {
+                    cloud.set(merged, forKey: key)
+                    cloud.set(stamp, forKey: Self.stampKey(key))
+                    remember(stamp, for: key)
+                    pushedAny = true
+                } else {
+                    remember(max(written, seen), for: key)
+                }
+                continue
+            }
+            if written > seen, !changedWhileOff.contains(key) {
                 // The cloud has a write this device has not seen.
                 isApplying = true
                 if let remote { defaults.set(remote, forKey: key) } else { defaults.removeObject(forKey: key) }
