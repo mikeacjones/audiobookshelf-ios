@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 /// What the server says has changed, as the app needs to hear it. The
 /// server's many event names are folded into these few.
@@ -57,7 +56,16 @@ public actor ServerEvents {
     /// server pings every 25 seconds and allows 20 for the answer.
     private let silenceLimit: Duration
     private var run: Task<Void, Never>?
-    private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "events")
+    /// The socket open now, so `stop` can close it. Waiting on a socket
+    /// does not end when its task is cancelled; only closing it does.
+    private var socket: WebSocketConnection?
+    /// Goes up on every `start` and `stop`. A connection made under an
+    /// earlier number is finished with: nothing it still delivers is
+    /// passed on, so no event from a server or account the app has left
+    /// can arrive afterwards.
+    private var generation = 0
+    /// True between signing in on the socket and losing it.
+    private var isConnected = false
 
     public init(
         connector: WebSocketConnecting = URLSessionWebSocketConnector(),
@@ -75,11 +83,12 @@ public actor ServerEvents {
     public func start(address: URL, headers: [String: String] = [:], token: @escaping TokenSource) {
         stop()
         let url = Self.socketURL(for: address)
+        let mine = generation
         run = Task { [weak self] in
             var failures = 0
             while !Task.isCancelled {
                 guard let self else { return }
-                let outcome = await self.connectOnce(url: url, headers: headers, token: token)
+                let outcome = await self.connectOnce(url: url, headers: headers, token: token, generation: mine)
                 if Task.isCancelled { return }
                 switch outcome {
                 case .wasConnected: failures = 0
@@ -91,10 +100,26 @@ public actor ServerEvents {
         }
     }
 
+    /// Stops for good: the socket is closed now, and anything it had
+    /// still to deliver is dropped.
     public func stop() {
+        generation += 1
         run?.cancel()
         run = nil
+        socket?.close()
+        socket = nil
+        isConnected = false
     }
+
+    /// The network may be back: if the connection is down and waiting out
+    /// a pause before its next attempt, try now instead. Does nothing
+    /// while connected or stopped.
+    public func retryNow(address: URL, headers: [String: String] = [:], token: @escaping TokenSource) {
+        guard run != nil, !isConnected else { return }
+        start(address: address, headers: headers, token: token)
+    }
+
+    private func isCurrent(_ number: Int) -> Bool { number == generation }
 
     // MARK: One connection
 
@@ -107,12 +132,18 @@ public actor ServerEvents {
         case refused
     }
 
-    private func connectOnce(url: URL, headers: [String: String], token: TokenSource) async -> Outcome {
+    private func connectOnce(url: URL, headers: [String: String], token: TokenSource, generation mine: Int) async -> Outcome {
+        guard isCurrent(mine) else { return .failed }
         let socket = connector.connect(to: url, headers: headers)
+        self.socket = socket
         var watchdog: Task<Void, Never>?
         defer {
             watchdog?.cancel()
             socket.close()
+            if isCurrent(mine) {
+                self.socket = nil
+                isConnected = false
+            }
         }
         var signedIn = false
         var sentToken: String?
@@ -129,24 +160,28 @@ public actor ServerEvents {
         do {
             while !Task.isCancelled {
                 let frame = try await socket.receive()
+                // Stopped or restarted while waiting: this frame is from a
+                // connection the app has finished with.
+                guard isCurrent(mine) else { return .failed }
                 feedWatchdog()
                 switch SocketFrame(frame) {
                 case .open:
                     try await socket.send("40")
                 case .namespaceConnected:
-                    guard let current = await token(nil) else { return .refused }
+                    guard let current = await token(nil), isCurrent(mine) else { return .refused }
                     sentToken = current
                     try await socket.send(SocketFrame.event("auth", current))
                 case .ping:
                     try await socket.send("3")
                 case .event("init", _):
                     signedIn = true
+                    isConnected = true
                     askedForFreshToken = false
                     continuation.yield(.connected)
                 case .event("auth_failed", _):
                     // The socket stays open: sign in again on it, once,
                     // with a fresh token.
-                    guard !askedForFreshToken, let fresh = await token(sentToken), fresh != sentToken else {
+                    guard !askedForFreshToken, let fresh = await token(sentToken), fresh != sentToken, isCurrent(mine) else {
                         return signedIn ? .wasConnected : .refused
                     }
                     askedForFreshToken = true
@@ -164,7 +199,7 @@ public actor ServerEvents {
             // Closed, failed, timed out or cancelled: all the same here.
         }
         if signedIn {
-            continuation.yield(.disconnected)
+            if isCurrent(mine) { continuation.yield(.disconnected) }
             return .wasConnected
         }
         return .failed

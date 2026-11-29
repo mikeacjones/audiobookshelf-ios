@@ -402,6 +402,7 @@ final class LiveUpdatesTests: XCTestCase {
         await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
         await model.syncNow()
         live = LiveUpdates(model: model, debounce: .milliseconds(40))
+        live.isApplyingForTests = true
     }
 
     override func tearDown() async throws {
@@ -475,6 +476,13 @@ final class LiveUpdatesTests: XCTestCase {
         live.handle(.connected)
         try await Task.sleep(for: .milliseconds(30))
         XCTAssertEqual(catchUps, 1)
+    }
+
+    func test_anEventArrivingAfterItWasStoppedIsNotApplied() throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        live.isApplyingForTests = false     // as in the app: stopped means stopped
+        live.handle(.progressChanged(progress(book.id, at: 250), sessionID: "another-account"))
+        XCTAssertNil(model.cache.progress(for: book.id), "nothing from a connection the app has left")
     }
 
     func test_theDemoAndASignedOutAppNeverConnect() {

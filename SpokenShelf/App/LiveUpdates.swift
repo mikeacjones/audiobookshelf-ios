@@ -17,6 +17,9 @@ final class LiveUpdates {
     private var pendingRefresh: Task<Void, Never>?
     private var address: URL?
     private var hasBeenConnected = false
+    private var lastCommand: Task<Void, Never>?
+    /// Tests feed events without a socket behind them.
+    var isApplyingForTests = false
     /// What a library or lists change does: an incremental sync.
     var refreshLibrary: (@MainActor () async -> Void)?
     /// What reconnecting after a gap does: a full `syncNow`.
@@ -34,20 +37,27 @@ final class LiveUpdates {
 
     deinit { listening?.cancel() }
 
-    /// Connects, or reconnects when the server's address has changed
-    /// (the local address coming into or going out of reach). Safe to
-    /// call whenever the app might want updates.
+    /// Connects; reconnects when the server's address has changed (the
+    /// local address coming into or going out of reach); and when already
+    /// set on this address, nudges a connection that is waiting to retry,
+    /// since being called usually means the network just came back. Safe
+    /// to call whenever the app might want updates.
     func start() {
         guard let model, !model.isDemo, case .signedIn(let user) = model.auth.state, user.id != "offline" else { return stop() }
         let target = model.auth.client.baseURL
-        guard target != address else { return }
-        address = target
         let auth = model.auth
         let headers = auth.serverStore.customHeaders
-        Task {
-            await events.start(address: target, headers: headers) { rejected in
-                if let rejected { return await auth.recoverToken(rejected: rejected) }
-                return await auth.token
+        let token: ServerEvents.TokenSource = { rejected in
+            if let rejected { return await auth.recoverToken(rejected: rejected) }
+            return await auth.token
+        }
+        let sameAddress = target == address
+        address = target
+        inOrder { [events] in
+            if sameAddress {
+                await events.retryNow(address: target, headers: headers, token: token)
+            } else {
+                await events.start(address: target, headers: headers, token: token)
             }
         }
     }
@@ -59,13 +69,24 @@ final class LiveUpdates {
         address = nil
         hasBeenConnected = false
         pendingRefresh?.cancel()
-        Task { await events.stop() }
+        inOrder { [events] in await events.stop() }
+    }
+
+    /// Starts and stops reach the socket in the order they were asked for.
+    private func inOrder(_ work: @escaping @Sendable () async -> Void) {
+        let previous = lastCommand
+        lastCommand = Task {
+            await previous?.value
+            await work()
+        }
     }
 
     /// One event from the server. Each case is safe to apply twice: the
     /// app's own changes come back as events too.
     func handle(_ event: ServerEvent) {
-        guard let model else { return }
+        // Stopped (signed out, in the background, another account): an
+        // event still on its way is not this account's to apply.
+        guard let model, isRunning || isApplyingForTests else { return }
         switch event {
         case .connected:
             // The first connection follows a sync. A later one follows a

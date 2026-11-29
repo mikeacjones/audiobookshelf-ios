@@ -22,9 +22,16 @@ final class ScriptedSocket: WebSocketConnection, @unchecked Sendable {
         lock.withLock { sentFrames.append(text) }
     }
 
+    /// Like the real socket, waiting here does not end when the waiting
+    /// task is cancelled: only a frame, or `close`, ends it.
     func receive() async throws -> String {
-        for await frame in incoming { return frame }
-        throw URLError(.networkConnectionLost)
+        let incoming = self.incoming
+        let frame: String? = await Task.detached {
+            for await frame in incoming { return frame }
+            return nil
+        }.value
+        guard let frame else { throw URLError(.networkConnectionLost) }
+        return frame
     }
 
     func close() {
@@ -229,6 +236,52 @@ final class ServerEventsTests: XCTestCase {
         await eventually("the socket is closed") { connector.sockets[0].isClosed }
         try? await Task.sleep(for: .milliseconds(60))
         XCTAssertEqual(connector.sockets.count, 1, "nothing more is tried")
+    }
+
+    /// Stopping closes the socket at once, and a frame the old connection
+    /// still delivers is dropped: nothing from a server the app has left
+    /// can arrive afterwards.
+    func test_stopClosesAtOnceAndDropsWhatTheOldConnectionStillDelivers() async {
+        let (events, connector) = make()
+        await events.start(address: URL(string: "http://a")!, token: { _ in "t" })
+        await eventually("a socket is opened") { connector.sockets.count == 1 }
+        let old = connector.sockets[0]
+        signIn(old)
+        guard case .connected = await next(events) else { return XCTFail("expected connected") }
+
+        await events.stop()
+        XCTAssertTrue(old.isClosed, "closed by stop itself, not by the next frame")
+
+        // Starting again for another server: only its events arrive.
+        await events.start(address: URL(string: "http://b")!, token: { _ in "t" })
+        await eventually("a second socket") { connector.sockets.count == 2 }
+        signIn(connector.sockets[1])
+        guard case .connected = await next(events) else { return XCTFail("expected connected") }
+        connector.sockets[1].serverSays(#"42["item_updated",{"id":"from-b"}]"#)
+        guard case .libraryChanged = await next(events) else { return XCTFail("the new server's event, and no stale disconnect before it") }
+        await events.stop()
+    }
+
+    func test_aReturningNetworkRetriesAtOnceInsteadOfWaitingOutThePause() async {
+        let connector = ScriptedConnector()
+        // A pause that does not end by itself.
+        let events = ServerEvents(connector: connector, silenceLimit: .seconds(60), pause: { _ in try await Task.sleep(for: .seconds(600)) })
+        await events.start(address: URL(string: "http://h")!, token: { _ in "t" })
+        await eventually("first attempt") { connector.sockets.count == 1 }
+        connector.sockets[0].serverCloses()
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(connector.sockets.count, 1, "waiting out its pause")
+        await events.retryNow(address: URL(string: "http://h")!, token: { _ in "t" })
+        await eventually("tries again now") { connector.sockets.count == 2 }
+
+        // Connected, a retry changes nothing.
+        signIn(connector.sockets[1])
+        guard case .connected = await next(events) else { return XCTFail("expected connected") }
+        await events.retryNow(address: URL(string: "http://h")!, token: { _ in "t" })
+        try? await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(connector.sockets.count, 2)
+        XCTAssertFalse(connector.sockets[1].isClosed)
+        await events.stop()
     }
 
     func test_framesAndRulesOnTheirOwn() {
