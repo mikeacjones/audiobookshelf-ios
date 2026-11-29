@@ -17,6 +17,10 @@ public final class PhoneSideLink {
     public var credentials: (() -> WatchCredentials?)?
     /// Called with each line of the watch's device log it forwards.
     public var onDeviceLog: ((String) -> Void)?
+    /// The access token to lend for the current account, when it is one
+    /// with no password to hand over; given the fingerprint of a token
+    /// the watch had refused, if any.
+    public var lendToken: ((_ refused: String?) async -> WatchLentToken?)?
     /// What is on the watch, whenever the watch says.
     public var onStorage: ((WatchStorageReport) -> Void)?
     /// Called when the watch becomes reachable or stops being so.
@@ -137,6 +141,12 @@ public final class PhoneSideLink {
         case .requestCredentials: sendCredentials()
         case .deviceLog(let line): onDeviceLog?(line)
         case .storage(let report): onStorage?(report)
+        case .requestToken(let refused):
+            Task { [weak self] in
+                guard let self, let lent = await self.lendToken?(refused),
+                      let message = try? self.encoder.encode(WatchLinkMessage.lentToken(lent)) else { return }
+                try? await self.transport.send(message)
+            }
         default: break
         }
     }

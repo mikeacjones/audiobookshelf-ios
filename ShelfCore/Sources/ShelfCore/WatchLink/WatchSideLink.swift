@@ -27,6 +27,8 @@ public final class WatchSideLink {
     @ObservationIgnored public var onAccountChange: (() -> Void)?
     /// Called with credentials the phone handed over.
     @ObservationIgnored public var onCredentials: ((WatchCredentials) -> Void)?
+    /// The phone lent its access token.
+    @ObservationIgnored public var onLentToken: ((WatchLentToken) -> Void)?
     /// The phone asked what is on the watch.
     @ObservationIgnored public var onStorageRequest: (() -> Void)?
     /// The phone asked for a book to be taken off the watch.
@@ -86,6 +88,12 @@ public final class WatchSideLink {
         try await transport.send(try encoder.encode(WatchLinkMessage.requestCredentials))
     }
 
+    /// Asks the phone to lend its access token, naming by fingerprint a
+    /// token the server refused. It arrives through `onLentToken`.
+    public func requestToken(refused: String?) async throws {
+        try await transport.send(try encoder.encode(WatchLinkMessage.requestToken(refused: refused)))
+    }
+
     /// The cover the phone sent for a book, if it has arrived.
     public func coverURL(for bookID: String) -> URL? {
         _ = coverRevision
@@ -142,6 +150,7 @@ public final class WatchSideLink {
         switch try? decoder.decode(WatchLinkMessage.self, from: data) {
         case .player(let state): take(state)
         case .credentials(let credentials): onCredentials?(credentials)
+        case .lentToken(let lent): onLentToken?(lent)
         case .requestStorage: onStorageRequest?()
         case .removeDownload(let id): onRemoveDownload?(id)
         default: break

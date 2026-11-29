@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One book on the watch shelf, as the phone describes it.
@@ -280,6 +281,36 @@ public struct WatchCredentials: Codable, Equatable, Sendable {
     }
 }
 
+/// The phone's current access token, lent to the watch for an account
+/// that has no password to hand over (single sign-on). The watch uses it
+/// until the server refuses it and then asks for another; it never renews
+/// one itself.
+public struct WatchLentToken: Codable, Equatable, Sendable {
+    public var serverURL: String
+    public var localURL: String
+    public var username: String
+    public var accessToken: String
+    public var customHeaders: [String: String]
+    /// The `WatchAccountMarker.revision` it belongs to.
+    public var revision: String
+
+    public init(serverURL: String, localURL: String = "", username: String, accessToken: String, customHeaders: [String: String] = [:], revision: String) {
+        self.serverURL = serverURL
+        self.localURL = localURL
+        self.username = username
+        self.accessToken = accessToken
+        self.customHeaders = customHeaders
+        self.revision = revision
+    }
+
+    /// Names a token without being it: the watch says which token the
+    /// server refused by this, and the phone renews only if that is still
+    /// the one it holds.
+    public static func fingerprint(of token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// A live message between the two ends.
 enum WatchLinkMessage: Codable, Equatable, Sendable {
     case player(PhonePlayerState)
@@ -298,6 +329,12 @@ enum WatchLinkMessage: Codable, Equatable, Sendable {
     case requestStorage
     /// Phone to watch: take this book off the watch.
     case removeDownload(id: String)
+    /// Watch to phone: lend the current access token. With the
+    /// fingerprint of a token the server refused, renew first if that is
+    /// the one the phone still holds.
+    case requestToken(refused: String?)
+    /// Phone to watch.
+    case lentToken(WatchLentToken)
 }
 
 /// Keys of the application context the phone keeps current.

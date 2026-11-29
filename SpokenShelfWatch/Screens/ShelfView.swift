@@ -89,7 +89,7 @@ struct ShelfView: View {
         case .needsPhone: "Bring your iPhone near to sign this watch in."
         case .signingIn: "Signing in…"
         case .signedIn(let username): "Signed in as \(username)"
-        case .singleSignOn: "Single sign-on accounts can't sign in on the watch yet."
+        case .needsPhoneToRenew: "Bring your iPhone near to keep syncing. Books on this watch still play."
         case .failed(let message): "Couldn't sign in: \(message)"
         }
     }

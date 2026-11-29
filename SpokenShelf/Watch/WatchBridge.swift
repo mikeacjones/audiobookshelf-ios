@@ -65,6 +65,10 @@ final class WatchBridge {
             guard let model = self?.model else { return nil }
             return WatchAccount.credentials(auth: model.auth, isDemo: model.isDemo)
         }
+        link.lendToken = { [weak self] refused in
+            guard let model = self?.model else { return nil }
+            return await WatchAccount.lentToken(auth: model.auth, isDemo: model.isDemo, refused: refused)
+        }
     }
 
     func start() {
@@ -291,6 +295,25 @@ enum WatchAccount {
         let config = auth.serverStore.config
         return WatchCredentials(serverURL: config.url, localURL: config.localURL, username: config.username, password: password,
                                 customHeaders: config.customHeaders, revision: marker.revision)
+    }
+
+    /// The phone's access token for the watch to borrow, when the account
+    /// is one with no password to hand over. `refused` is the fingerprint
+    /// of a token the server turned the watch away with: if that is still
+    /// the phone's token, the phone renews it first (only the phone may),
+    /// and nil comes back when it could not.
+    static func lentToken(auth: AuthStore, isDemo: Bool, refused: String?, defaults: UserDefaults = .standard) async -> WatchLentToken? {
+        let marker = marker(auth: auth, isDemo: isDemo, defaults: defaults)
+        guard marker.kind == .singleSignOn, var token = auth.token, !token.isEmpty else { return nil }
+        if let refused, WatchLentToken.fingerprint(of: token) == refused {
+            guard let renewed = await auth.recoverToken(rejected: token), renewed != token else { return nil }
+            token = renewed
+        }
+        // The account may have changed while the token was renewed.
+        guard WatchAccount.marker(auth: auth, isDemo: isDemo, defaults: defaults).revision == marker.revision else { return nil }
+        let config = auth.serverStore.config
+        return WatchLentToken(serverURL: config.url, localURL: config.localURL, username: config.username, accessToken: token,
+                              customHeaders: config.customHeaders, revision: marker.revision)
     }
 
     /// A keyed hash of the account's details: it changes when any of them

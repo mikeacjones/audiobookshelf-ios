@@ -39,6 +39,7 @@
 		2926CB729F4F29C49B45B8B6 /* Manrope-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 55D197578DAE140A8E7ED035 /* Manrope-Medium.ttf */; };
 		2BF0AA8F045F02CA7E842521 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A5D84B134C1224B322BAA4 /* HomeView.swift */; };
 		2C7F43959A235C87C56FD4DA /* AtkinsonHyperlegibleNext-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E03C7B83E586C0DD74BC3EDB /* AtkinsonHyperlegibleNext-Regular.ttf */; };
+		2D8C806A93994CC081A6F679 /* WatchLentTokenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */; };
 		2EE9605804647D18A2B748D4 /* demo-cover-li-emma.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1D103526E559BEB29EBAFD70 /* demo-cover-li-emma.jpg */; };
 		2F2CD19416FBBD7DA90A9027 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11455C38FD8F3767C67BDB3A /* PlaybackIntents.swift */; };
 		307524409ADAE771742587E6 /* AdversarialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */; };
@@ -311,6 +312,7 @@
 		376B949D58A58D8C88F783AF /* SpokenShelfWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SpokenShelfWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3AB5C1D78139BA8501B1494E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		3BA64892300574140E041B4F /* SpokenShelfWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenShelfWatchApp.swift; sourceTree = "<group>"; };
+		3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLentTokenTests.swift; sourceTree = "<group>"; };
 		3C76B23F0BBD2DC508BB4A55 /* demo-cover-li-the-time-machine.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-time-machine.jpg"; sourceTree = "<group>"; };
 		3D9CB6D44316EE3A2FC2DDA5 /* DemoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoUITests.swift; sourceTree = "<group>"; };
 		3E32248E9D231758686EF4F9 /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg"; sourceTree = "<group>"; };
@@ -514,6 +516,7 @@
 				4580CB08840658C9B33B6977 /* UpNextQueueMoveTests.swift */,
 				8C2E029905904AE3F2D82E11 /* WatchAccountTests.swift */,
 				1DB2675DF3A15E1F78DB8E16 /* WatchBridgeTests.swift */,
+				3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */,
 				DFD839F769A6A182F258047C /* WatchLinkTests.swift */,
 				8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */,
 			);
@@ -1348,6 +1351,7 @@
 				8B14024135EAA38BCBA6CE94 /* UpNextQueueMoveTests.swift in Sources */,
 				B017E3BB344BA04C75D0C73A /* WatchAccountTests.swift in Sources */,
 				20604FD887FBCA0627393FA9 /* WatchBridgeTests.swift in Sources */,
+				2D8C806A93994CC081A6F679 /* WatchLentTokenTests.swift in Sources */,
 				94FBE5DAF6762B274ABBB635 /* WatchLinkTests.swift in Sources */,
 				3DCFCA30F0DE0345542596DC /* WatchListeningTests.swift in Sources */,
 			);

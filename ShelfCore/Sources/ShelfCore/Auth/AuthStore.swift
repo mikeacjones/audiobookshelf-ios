@@ -78,7 +78,7 @@ public final class AuthStore {
             state = .signedOut
             return
         }
-        if refreshToken == nil {
+        if refreshToken == nil, tokenLender == nil {
             // Signed in before the app used refresh tokens. Swap the legacy
             // token for an access/refresh pair while the saved password can
             // still do it silently. Failure is fine: the legacy token keeps
@@ -88,6 +88,10 @@ public final class AuthStore {
         do {
             let user: AuthUser = try await client.get("/api/me")
             state = .signedIn(user: user)
+        } catch APIError.http(let status, _) where (status == 401 || status == 403) && tokenLender != nil && isWaitingForLender {
+            // A borrowed token ran out and the lender is away. The session
+            // is not over: it resumes when the lender can be asked.
+            state = .signedIn(user: offlineUser)
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
             state = .signedOut
         } catch APIError.transport {
@@ -128,6 +132,64 @@ public final class AuthStore {
         try serverStore.save(url: url, username: user.username)
         try store(user)
         state = .signedIn(user: AuthUser(from: user))
+    }
+
+    // MARK: - A borrowed session
+
+    /// Set on a device that has no credentials of its own for the account
+    /// (the watch, when the phone signed in through single sign-on): the
+    /// way to ask the account's owner for its current access token, given
+    /// the one the server just refused. While it is set this store never
+    /// refreshes or signs in again by itself, since only the owner may:
+    /// the server replaces a refresh token each time it is used, and two
+    /// devices using one would keep signing each other out.
+    @ObservationIgnored public var tokenLender: (@MainActor (_ rejected: String?) async -> String?)?
+
+    /// True while the borrowed token has been refused and the lender could
+    /// not be asked for another. What is already on the device still
+    /// plays; talking to the server waits.
+    public private(set) var isWaitingForLender = false
+
+    /// Starts a session on a token lent by the account's owner. Nothing
+    /// that could renew it is kept here.
+    public func adoptLentSession(url: String, username: String, token: String) async {
+        lastError = nil
+        sessionEpoch += 1
+        let epoch = sessionEpoch
+        do {
+            try serverStore.save(url: url, username: username)
+            try keychain.set(token, for: Keychain.Key.accessToken)
+            keychain.delete(Keychain.Key.token)
+            keychain.delete(Keychain.Key.refreshToken)
+            isWaitingForLender = false
+            let user: AuthUser = try await client.get("/api/me")
+            guard epoch == sessionEpoch else { return }
+            state = .signedIn(user: user)
+        } catch APIError.transport {
+            guard epoch == sessionEpoch else { return }
+            state = .signedIn(user: offlineUser)
+        } catch {
+            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// Takes a newer token from the lender for the session already here.
+    public func acceptLentToken(_ token: String) {
+        guard !token.isEmpty, (try? keychain.set(token, for: Keychain.Key.accessToken)) != nil else { return }
+        isWaitingForLender = false
+    }
+
+    private func borrow(rejected: String?) async -> String? {
+        guard let tokenLender else { return nil }
+        let epoch = sessionEpoch
+        let lent = await tokenLender(rejected)
+        guard epoch == sessionEpoch else { return nil }
+        if let lent, !lent.isEmpty, lent != rejected {
+            acceptLentToken(lent)
+            return lent
+        }
+        isWaitingForLender = true
+        return nil
     }
 
     public func signOut() {
@@ -188,8 +250,9 @@ public final class AuthStore {
     public func recoverToken(rejected: String?) async -> String? {
         if let current = token, current != rejected { return current }
         if let refreshTask { return await refreshTask.value }
+        let borrowed = tokenLender != nil
         let task = Task { @MainActor [weak self] in
-            await self?.refreshOrReauthenticate()
+            borrowed ? await self?.borrow(rejected: rejected) : await self?.refreshOrReauthenticate()
         }
         refreshTask = task
         let result = await task.value
