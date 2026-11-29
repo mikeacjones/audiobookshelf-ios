@@ -176,6 +176,9 @@ final class AppModel {
         return sync
     }()
 
+    /// Whether books are in Spotlight: off until asked for.
+    @ObservationIgnored private(set) lazy var systemSearch = SystemSearch(defaults: defaults)
+
     /// Changes pushed by the server while the app is open.
     @ObservationIgnored private(set) lazy var liveUpdates = LiveUpdates(model: self)
 
@@ -366,6 +369,7 @@ final class AppModel {
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
         bookLists.refresh()
+        systemSearch.update(books: cache.books)
         removeFinishedDownloads()
     }
 
@@ -440,6 +444,7 @@ final class AppModel {
         libraryPath = NavigationPath()
         searchPath = NavigationPath()
         auth.signOut()
+        systemSearch.forget()
         bookLists.canEditCollections = false
         defaults.removeObject(forKey: Self.canEditCollectionsKey)
         bookLists.refresh()

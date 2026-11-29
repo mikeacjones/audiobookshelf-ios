@@ -73,35 +73,13 @@ struct PlayBookIntent: AudioPlaybackIntent {
     }
 }
 
-struct SpokenShelfShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: ResumeListeningIntent(),
-            phrases: ["Resume listening in \(.applicationName)", "Resume my audiobook in \(.applicationName)",
-                      "Continue my book in \(.applicationName)"],
-            shortTitle: "Resume Listening",
-            systemImageName: "play.fill"
-        )
-        AppShortcut(
-            intent: PlayBookIntent(),
-            phrases: ["Play \(\.$book) in \(.applicationName)", "Listen to \(\.$book) in \(.applicationName)"],
-            shortTitle: "Play Book",
-            systemImageName: "book"
-        )
-        AppShortcut(
-            intent: SetSleepTimerIntent(),
-            phrases: ["Set a sleep timer in \(.applicationName)"],
-            shortTitle: "Sleep Timer",
-            systemImageName: "moon.zzz"
-        )
-        AppShortcut(
-            intent: PauseListeningIntent(),
-            phrases: ["Pause \(.applicationName)"],
-            shortTitle: "Pause",
-            systemImageName: "pause.fill"
-        )
-    }
-}
+// There is no `AppShortcutsProvider`, on purpose. App Shortcuts give Siri
+// spoken phrases for the app from the moment it is installed, and they
+// cannot be turned on later: a condition in an App Shortcuts builder may
+// only test OS availability, so a setting cannot gate them. The owner's
+// rule is that the app stays out of Siri until asked, so the app declares
+// no phrases. Every action is still in the Shortcuts app, where someone
+// who wants to say "resume my book" makes a shortcut of that name.
 
 extension AppModel {
     /// CarPlay connected: resumes the last book when the listener has

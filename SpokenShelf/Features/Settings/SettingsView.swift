@@ -6,7 +6,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
-    /// Redraws the iCloud switch: its value lives in SettingsSync.
+    /// Redraws the switches whose values live outside SettingsStore.
     @State private var syncToggled = false
 
     var body: some View {
@@ -108,6 +108,19 @@ struct SettingsView: View {
                         DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
                         DatePicker("Until", selection: minuteBinding($settings.autoSleepEnd), displayedComponents: .hourAndMinute)
                     }
+                }
+
+                Section {
+                    Toggle("Show Books in Spotlight", isOn: Binding(get: { model.systemSearch.isEnabled }, set: {
+                        model.systemSearch.setEnabled($0, books: model.cache.books)
+                        syncToggled.toggle()
+                    }))
+                    .id(syncToggled)
+                    .accessibilityIdentifier("settings.spotlight")
+                } header: {
+                    Text("Siri & Spotlight")
+                } footer: {
+                    Text("Off, nothing about your library is shared with Spotlight or Siri. The app adds no Siri phrases of its own: to use your voice, make a shortcut from its actions in the Shortcuts app.")
                 }
 
                 if let sync = model.settingsSync {

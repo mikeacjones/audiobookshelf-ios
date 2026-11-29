@@ -1,3 +1,4 @@
+import CoreSpotlight
 import ShelfCore
 import SwiftUI
 
@@ -68,6 +69,12 @@ struct RootView: View {
                 Task { await model.willEnterForeground() }
             }
             if phase == .background { model.didEnterBackground() }
+        }
+        // A book tapped in Spotlight opens its page.
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let id = SystemSearch.bookID(from: activity), model.knownBook(id: id) != nil else { return }
+            model.isPlayerPresented = false
+            model.show(.book(id))
         }
         .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }
         .onChange(of: model.player.state) { _, _ in model.publishWidgetSnapshot() }

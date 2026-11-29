@@ -207,3 +207,81 @@ final class ListeningTimeTests: XCTestCase {
         model.settings.rememberSpeedPerBook = true
     }
 }
+
+/// Books are in the system's search only while the listener has asked.
+@MainActor
+final class SystemSearchTests: XCTestCase {
+    actor RecordingIndex: BookIndexing {
+        private(set) var calls: [String] = []
+        private(set) var indexed: [IndexedBook] = []
+        func replace(with books: [IndexedBook]) async {
+            calls.append("replace \(books.count)")
+            indexed = books
+        }
+        func removeAll() async {
+            calls.append("removeAll")
+            indexed = []
+        }
+    }
+
+    private func book(_ id: String, _ title: String) throws -> ShelfCore.LibraryItem {
+        let object: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+                                     "media": ["id": "m", "metadata": ["title": title, "authorName": "An Author"]]]
+        return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func make() -> (SystemSearch, RecordingIndex, UserDefaults) {
+        let suite = "system-search-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let index = RecordingIndex()
+        return (SystemSearch(defaults: defaults, index: index), index, defaults)
+    }
+
+    func test_nothingIsIndexedUntilAskedFor() async throws {
+        let (search, index, defaults) = make()
+        XCTAssertFalse(search.isEnabled, "off on a fresh install")
+        XCTAssertFalse(SystemSearch.isOn(defaults))
+        search.update(books: [try book("a", "Emma")])
+        await search.pending?.value
+        let calls = await index.calls
+        XCTAssertEqual(calls, [])
+    }
+
+    func test_turningItOnIndexesAndOffRemovesEverything() async throws {
+        let (search, index, _) = make()
+        let books = [try book("a", "Emma"), try book("b", "Persuasion")]
+        search.setEnabled(true, books: books)
+        await search.pending?.value
+        var indexed = await index.indexed
+        XCTAssertEqual(indexed.map(\.title), ["Emma", "Persuasion"])
+        XCTAssertEqual(indexed.first?.author, "An Author")
+
+        // The same library again is not indexed again; a changed one is.
+        search.update(books: books)
+        await search.pending?.value
+        search.update(books: [books[0]])
+        await search.pending?.value
+        var calls = await index.calls
+        XCTAssertEqual(calls, ["replace 2", "replace 1"])
+
+        search.setEnabled(false, books: books)
+        await search.pending?.value
+        indexed = await index.indexed
+        calls = await index.calls
+        XCTAssertTrue(indexed.isEmpty)
+        XCTAssertEqual(calls.last, "removeAll")
+        XCTAssertFalse(search.isEnabled)
+    }
+
+    func test_signingOutRemovesTheLibraryFromTheIndex() async throws {
+        let (search, index, _) = make()
+        search.setEnabled(true, books: [try book("a", "Emma")])
+        await search.pending?.value
+        search.forget()
+        await search.pending?.value
+        let indexed = await index.indexed
+        XCTAssertTrue(indexed.isEmpty)
+        XCTAssertTrue(search.isEnabled, "the choice stays for the next sign-in")
+    }
+}

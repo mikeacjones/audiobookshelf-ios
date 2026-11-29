@@ -25,6 +25,7 @@
 		1E69881BD2B7CB17B4C9B909 /* BookmarkList.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BA79D13D1C84531BB4917B /* BookmarkList.swift */; };
 		1F2A94019B48D1760DE598A6 /* demo-cover-li-treasure-island.jpg in Resources */ = {isa = PBXBuildFile; fileRef = EB1BFAC06A7F721381169163 /* demo-cover-li-treasure-island.jpg */; };
 		1FDE81C695D6C4251953A73D /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5F95FCCED441E638D2EA371 /* RootView.swift */; };
+		1FE79E5EBC30DEF9F74DF9FE /* SystemSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B9470BA7708B4976B981A30 /* SystemSearch.swift */; };
 		20575CEF719E39F6D28AEF0A /* ShelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = B3358B25AEDB091D4D2555DE /* ShelfCore */; };
 		20604FD887FBCA0627393FA9 /* WatchBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1DB2675DF3A15E1F78DB8E16 /* WatchBridgeTests.swift */; };
 		21105392F73AF80688B6D33B /* LiveUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11405CFB1C3CC383CCA86ABD /* LiveUpdates.swift */; };
@@ -357,6 +358,7 @@
 		8A4378315EA6E33EEABB0257 /* Literata-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Literata-Medium.ttf"; sourceTree = "<group>"; };
 		8B43D0C58709A522B05FC737 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		8B4C8E0B6EB4B9DBC0CC919A /* NowPlayingFrameworkPublisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingFrameworkPublisher.swift; sourceTree = "<group>"; };
+		8B9470BA7708B4976B981A30 /* SystemSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemSearch.swift; sourceTree = "<group>"; };
 		8C2E029905904AE3F2D82E11 /* WatchAccountTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAccountTests.swift; sourceTree = "<group>"; };
 		8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchListeningTests.swift; sourceTree = "<group>"; };
 		8D95F3DC2878424D99D1437A /* LiveServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveServerTests.swift; sourceTree = "<group>"; };
@@ -722,6 +724,7 @@
 				6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */,
 				82478FE7E5F716DF46B002F2 /* SettingsStore.swift */,
 				6CE28D2372B0649045A20047 /* SettingsSync.swift */,
+				8B9470BA7708B4976B981A30 /* SystemSearch.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -1263,6 +1266,7 @@
 				8B0CC3C4977054D9A51C3DDD /* ShelfCoreNames.swift in Sources */,
 				8AD01468C7BCF864033F0522 /* SpokenShelfApp.swift in Sources */,
 				D6BCC7EF0AF6B5C534A730BE /* Style.swift in Sources */,
+				1FE79E5EBC30DEF9F74DF9FE /* SystemSearch.swift in Sources */,
 				B69951832952AD6239C9E6DA /* Theme.swift in Sources */,
 				8321F383785311C0211D81AC /* WatchBridge.swift in Sources */,
 				6A81C10ADC369AE7565F060A /* WidgetSnapshot.swift in Sources */,
