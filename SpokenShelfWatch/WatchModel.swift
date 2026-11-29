@@ -82,6 +82,44 @@ final class WatchModel {
         #endif
         await account?.start()
         await listening?.syncListening()
+        startStorage()
+    }
+
+    // MARK: Storage
+
+    /// Applies the storage policy and tells the phone what is on the
+    /// watch, now and whenever the downloads, the shelf or the policy
+    /// change.
+    private func startStorage() {
+        guard listening != nil else { return }
+        link.onStorageRequest = { [weak self] in self?.reportStorage() }
+        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
+        // The account session listens for the phone coming into reach
+        // too; keep its handler.
+        let earlier = link.onReachabilityChange
+        link.onReachabilityChange = { [weak self] in
+            earlier?()
+            self?.reportStorage()
+        }
+        keepStorage()
+    }
+
+    private func keepStorage() {
+        guard let listening else { return }
+        let finished = withObservationTracking {
+            _ = listening.downloads.records
+            _ = listening.storagePolicy
+            return Set(link.shelf.books.filter(\.isFinished).map(\.id))
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.keepStorage() }
+        }
+        listening.removeFinished(finished)
+        reportStorage()
+    }
+
+    private func reportStorage() {
+        guard let listening else { return }
+        link.send(storage: listening.storageReport)
     }
 
     // MARK: Listening on the watch

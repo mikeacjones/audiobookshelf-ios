@@ -27,6 +27,10 @@ public final class WatchSideLink {
     @ObservationIgnored public var onAccountChange: (() -> Void)?
     /// Called with credentials the phone handed over.
     @ObservationIgnored public var onCredentials: ((WatchCredentials) -> Void)?
+    /// The phone asked what is on the watch.
+    @ObservationIgnored public var onStorageRequest: (() -> Void)?
+    /// The phone asked for a book to be taken off the watch.
+    @ObservationIgnored public var onRemoveDownload: ((String) -> Void)?
     /// Called when the phone comes into reach or goes out of it.
     @ObservationIgnored public var onReachabilityChange: (() -> Void)?
 
@@ -67,6 +71,12 @@ public final class WatchSideLink {
     /// in reach; the line stays in the watch's own log either way.
     public func forward(deviceLog line: String) {
         guard transport.isReachable, let message = try? encoder.encode(WatchLinkMessage.deviceLog(line)) else { return }
+        Task { try? await transport.send(message) }
+    }
+
+    /// Tells the phone what is on the watch, if it is in reach.
+    public func send(storage report: WatchStorageReport) {
+        guard transport.isReachable, let message = try? encoder.encode(WatchLinkMessage.storage(report)) else { return }
         Task { try? await transport.send(message) }
     }
 
@@ -132,6 +142,8 @@ public final class WatchSideLink {
         switch try? decoder.decode(WatchLinkMessage.self, from: data) {
         case .player(let state): take(state)
         case .credentials(let credentials): onCredentials?(credentials)
+        case .requestStorage: onStorageRequest?()
+        case .removeDownload(let id): onRemoveDownload?(id)
         default: break
         }
     }

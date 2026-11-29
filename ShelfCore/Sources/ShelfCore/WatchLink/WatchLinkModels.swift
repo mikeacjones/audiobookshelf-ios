@@ -291,6 +291,13 @@ enum WatchLinkMessage: Codable, Equatable, Sendable {
     /// Watch to phone: a line of the watch's device log, for the phone's
     /// diagnostics export.
     case deviceLog(String)
+    /// Watch to phone: what is on the watch, sent when it changes and
+    /// when asked for.
+    case storage(WatchStorageReport)
+    /// Phone to watch: send the storage report.
+    case requestStorage
+    /// Phone to watch: take this book off the watch.
+    case removeDownload(id: String)
 }
 
 /// Keys of the application context the phone keeps current.

@@ -11,6 +11,30 @@ import UIKit
 /// (`WatchShelf.make`) and the player state (`PhonePlayerState.make`).
 /// Each is rebuilt whenever something it was built from changes; the link
 /// itself decides whether the result is worth sending.
+/// The watch's books as the phone last heard of them, and the two things
+/// the phone can ask of the watch about them.
+@Observable
+@MainActor
+final class WatchStorageOnPhone {
+    private(set) var report: WatchStorageReport?
+    private(set) var heardAt: Date?
+    private(set) var isWatchReachable = false
+    @ObservationIgnored fileprivate var ask: () -> Void = {}
+    @ObservationIgnored fileprivate var askToRemove: (String) -> Void = { _ in }
+
+    /// Asks the watch for what is on it now.
+    func refresh() { ask() }
+    /// Asks the watch to take a book off itself; its next report shows it gone.
+    func remove(_ id: String) { askToRemove(id) }
+
+    fileprivate func heard(_ report: WatchStorageReport) {
+        self.report = report
+        heardAt = Date()
+    }
+
+    fileprivate func reachable(_ value: Bool) { isWatchReachable = value }
+}
+
 @MainActor
 final class WatchBridge {
     /// Weak: a publish scheduled by an observation can run after the app
@@ -24,6 +48,17 @@ final class WatchBridge {
     init(model: AppModel, link: PhoneSideLink) {
         self.model = model
         self.link = link
+        let storage = model.watchStorage
+        link.onStorage = { [weak storage] report in storage?.heard(report) }
+        link.onReachabilityChange = { [weak storage, weak link] reachable in
+            storage?.reachable(reachable)
+            if reachable { link?.requestStorage() }
+        }
+        storage.ask = { [weak link, weak storage] in
+            storage?.reachable(link?.isWatchReachable ?? false)
+            link?.requestStorage()
+        }
+        storage.askToRemove = { [weak link] id in link?.removeWatchDownload(id: id) }
         link.onCommand = { [weak self] command in self?.perform(command) }
         link.onDeviceLog = { line in DiagnosticsLog.shared.record("Watch: \(line)") }
         link.credentials = { [weak self] in

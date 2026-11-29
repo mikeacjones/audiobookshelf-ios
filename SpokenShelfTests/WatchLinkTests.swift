@@ -404,6 +404,43 @@ final class WatchLinkTests: XCTestCase {
                        "a change of rate is news to the watch")
     }
 
+    // MARK: Storage
+
+    func test_theLimitRule() {
+        let policy = WatchStoragePolicy(limitBytes: 1000, removesFinished: true)
+        XCTAssertFalse(policy.refuses(adding: 400, used: 600), "exactly full is allowed")
+        XCTAssertTrue(policy.refuses(adding: 401, used: 600))
+        XCTAssertFalse(WatchStoragePolicy(limitBytes: nil).refuses(adding: .max / 2, used: 0))
+        XCTAssertEqual(policy.booksToRemove(finished: ["a", "b", "x"], downloaded: ["a", "b", "c"], loaded: "b"), ["a"])
+        XCTAssertEqual(WatchStoragePolicy(removesFinished: false).booksToRemove(finished: ["a"], downloaded: ["a"], loaded: nil), [])
+        let report = WatchStorageReport(books: [.init(id: "s", title: "Small", bytes: 10, isComplete: true),
+                                                .init(id: "l", title: "Large", bytes: 500, isComplete: false)], policy: policy)
+        XCTAssertEqual(report.books.map(\.id), ["l", "s"], "largest first")
+        XCTAssertEqual(report.usedBytes, 510)
+        XCTAssertEqual(WatchStorageReport.limitName(nil), "No Limit")
+        XCTAssertEqual(WatchStorageReport.limitName(2 * WatchStoragePolicy.gigabyte), "2 GB")
+    }
+
+    func test_thePhoneHearsWhatIsOnTheWatchAndCanAskForABookToGo() async {
+        startBoth()
+        var heard: [WatchStorageReport] = []
+        var asked = 0
+        var removed: [String] = []
+        let report = WatchStorageReport(books: [.init(id: "1", title: "Book 1", bytes: 100, isComplete: true)], policy: WatchStoragePolicy())
+        phone.onStorage = { heard.append($0) }
+        watch.onStorageRequest = { [unowned self] in asked += 1; self.watch.send(storage: report) }
+        watch.onRemoveDownload = { removed.append($0) }
+
+        phone.requestStorage()
+        await settle()
+        await settle()
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(heard, [report])
+        phone.removeWatchDownload(id: "1")
+        await settle()
+        XCTAssertEqual(removed, ["1"])
+    }
+
     func test_anUndoIsOfferedOnlyUntilItExpires() {
         let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
         XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)

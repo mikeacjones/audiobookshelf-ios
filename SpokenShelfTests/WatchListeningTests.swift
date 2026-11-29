@@ -20,8 +20,60 @@ final class WatchListeningTests: XCTestCase {
         listening = WatchListening(
             auth: auth, directory: tempDir, deviceID: "test-watch",
             sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)",
-            localSourceProvider: { DemoServer.localFileURL(for: $0) }
+            localSourceProvider: { DemoServer.localFileURL(for: $0) },
+            defaults: defaults
         )
+    }
+
+    private let defaults = UserDefaults(suiteName: "watch-listening-tests-\(UUID().uuidString)")!
+
+    // MARK: Storage
+
+    func test_aDownloadOverTheLimitIsRefusedAndSaysWhy() async throws {
+        let id = try await firstBookID()
+        listening.storagePolicy.limitBytes = 1   // one byte: nothing fits
+        await listening.download(bookID: id)
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(listening.lastError?.contains("limit") == true, listening.lastError ?? "no error")
+        XCTAssertTrue(logContains("over the limit"))
+
+        listening.storagePolicy.limitBytes = nil
+        await listening.download(bookID: id)
+        await eventually("with no limit it downloads") { listening.state(of: id) == .downloaded }
+        let report = listening.storageReport
+        XCTAssertEqual(report.books.map(\.id), [id])
+        XCTAssertGreaterThan(report.usedBytes, 0)
+        XCTAssertTrue(report.books[0].isComplete)
+    }
+
+    func test_finishedBooksLeaveTheWatchWhenThePolicySaysSo() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+
+        listening.storagePolicy.removesFinished = false
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .downloaded, "kept when the policy keeps finished books")
+
+        listening.storagePolicy.removesFinished = true
+        let started = await listening.play(bookID: id)
+        XCTAssertTrue(started)
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .downloaded, "not pulled out from under the player")
+        listening.pause()
+        listening.player.teardown()
+
+        listening.removeFinished(["some-other-book"])
+        XCTAssertEqual(listening.state(of: id), .downloaded)
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(logContains("Removed, finished"))
+    }
+
+    func test_thePolicyIsKeptAcrossLaunches() {
+        XCTAssertEqual(WatchStoragePolicy.saved(in: defaults), WatchStoragePolicy(), "two gigabytes and remove finished, to begin with")
+        listening.storagePolicy = WatchStoragePolicy(limitBytes: nil, removesFinished: false)
+        XCTAssertEqual(WatchStoragePolicy.saved(in: defaults), WatchStoragePolicy(limitBytes: nil, removesFinished: false))
     }
 
     override func tearDown() async throws {

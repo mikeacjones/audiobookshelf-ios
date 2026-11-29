@@ -133,6 +133,13 @@ struct SettingsView: View {
                 }
 
                 ServerSection()
+                // Only once a watch with the app has been heard from.
+                if model.watchStorage.report != nil {
+                    Section {
+                        NavigationLink("Apple Watch") { WatchStorageSettingsView() }
+                            .accessibilityIdentifier("settings.watch")
+                    }
+                }
 
                 Section {
                     LabeledContent("Version", value: Self.version)
@@ -549,5 +556,45 @@ enum DiagnosticsExport {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("SpokenShelf-Diagnostics.txt")
         try? text(model: model).write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+}
+
+/// The books on the Apple Watch, as the watch last reported them. The
+/// limit and the finished-book rule are set on the watch; from here a
+/// book can be taken off it while the watch is in reach.
+private struct WatchStorageSettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let storage = model.watchStorage
+        ThemedForm {
+            if let report = storage.report {
+                Section {
+                    LabeledContent("Used", value: report.summary)
+                    LabeledContent("Finished Books", value: report.policy.removesFinished ? "Removed" : "Kept")
+                } footer: {
+                    Text(storage.isWatchReachable
+                         ? "The limit and what happens to finished books are set in Storage on the watch."
+                         : "Your watch is out of reach, so this is what it last reported. Open SpokenShelf on the watch to make changes.")
+                }
+                Section("On the Watch") {
+                    if report.books.isEmpty {
+                        Text("No books are on the watch.").foregroundStyle(.secondary)
+                    }
+                    ForEach(report.books) { book in
+                        LabeledContent(book.title, value: book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                    }
+                    // Swipe, or Edit: removing is never only a swipe.
+                    .onDelete { offsets in offsets.map { report.books[$0].id }.forEach(storage.remove) }
+                    .deleteDisabled(!storage.isWatchReachable)
+                }
+            }
+        }
+        .navigationTitle("Apple Watch")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if storage.isWatchReachable, storage.report?.books.isEmpty == false { EditButton() }
+        }
+        .onAppear { storage.refresh() }
     }
 }

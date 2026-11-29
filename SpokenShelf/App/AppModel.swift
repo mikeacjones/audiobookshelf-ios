@@ -78,6 +78,8 @@ final class AppModel {
     /// Download errors already shown once.
     @ObservationIgnored private var reportedDownloadFailures: Set<String> = []
     @ObservationIgnored private var watchBridge: WatchBridge?
+    /// What is on the Apple Watch, for Settings.
+    let watchStorage = WatchStorageOnPhone()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
