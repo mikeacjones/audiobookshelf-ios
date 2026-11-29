@@ -170,7 +170,8 @@ struct BookListView: View {
         .confirmationDialog("Remove the last book?", isPresented: Binding(get: { removingLast != nil }, set: { if !$0 { removingLast = nil } }),
                             titleVisibility: .visible) {
             Button("Remove and Delete \(noun)", role: .destructive) {
-                if let removingLast { lists.remove(bookID: removingLast, from: list) }
+                // Every book was asked to go, so the list goes.
+                if removingLast != nil, let current = lists.list(id: list.id) { lists.delete(current) }
                 dismiss()
             }
         } message: {
@@ -191,9 +192,9 @@ struct BookListView: View {
 
     private func remove(_ offsets: IndexSet, from list: BookList, books: [LibraryItem]) {
         let ids = offsets.filter(books.indices.contains).map { books[$0].id }
-        // Emptying a list deletes it: ask first.
+        // Emptying a list deletes it: ask first, and take nothing out
+        // until the answer (Cancel must leave the list as it was).
         if Set(list.bookIDs).subtracting(ids).isEmpty, let last = ids.first {
-            for id in ids.dropFirst() { lists.remove(bookID: id, from: list) }
             removingLast = last
         } else {
             for id in ids { lists.remove(bookID: id, from: list) }
