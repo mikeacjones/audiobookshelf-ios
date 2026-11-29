@@ -11,7 +11,7 @@ protocol PlaybackIntentHandling: AnyObject {
     func intentTogglePlayback() async throws
     func intentSkip(forward: Bool) async
     func intentStartSleepTimer(minutes: Int?) async
-    func intentChapter(next: Bool) async
+    func intentChapter(next: Bool) async throws
     func intentAddBookmark(note: String?) async throws
     /// What is loaded, in a sentence, or nil when nothing is.
     func intentNowPlaying() async -> String?
@@ -125,7 +125,7 @@ struct NextChapterIntent: AudioPlaybackIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await PlaybackIntentRouter.handler?.intentChapter(next: true)
+        try await PlaybackIntentRouter.handler?.intentChapter(next: true)
         return .result()
     }
 }
@@ -136,7 +136,7 @@ struct PreviousChapterIntent: AudioPlaybackIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        await PlaybackIntentRouter.handler?.intentChapter(next: false)
+        try await PlaybackIntentRouter.handler?.intentChapter(next: false)
         return .result()
     }
 }

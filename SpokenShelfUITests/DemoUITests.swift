@@ -172,6 +172,12 @@ final class DemoUITests: XCTestCase {
         button.press(forDuration: 2.5)
         XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.element("bookmarks.add").exists, "the long press is not also a tap")
+        // Just over half a second is a hold too: 0.6 to 0.7 s used to
+        // open the sheet.
+        app.element("player.skipForward").tap()
+        button.press(forDuration: 0.65)
+        XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5), "0.65 s is a hold")
+        XCTAssertFalse(app.element("bookmarks.add").exists, "a short hold is not a tap")
         // And the next tap is a tap.
         button.tap()
         XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "a tap after a long press opens the sheet")

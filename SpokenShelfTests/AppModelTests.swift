@@ -384,9 +384,15 @@ final class ShortcutActionTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? PlaybackIntentError, .nothingLoaded)
         }
-        // Chapter moves with nothing loaded are harmless.
-        await model.intentChapter(next: true)
-        await model.intentChapter(next: false)
+        // Chapter moves say so too, rather than succeeding at nothing.
+        for next in [true, false] {
+            do {
+                try await model.intentChapter(next: next)
+                XCTFail("a chapter move with no book loaded should fail")
+            } catch {
+                XCTAssertEqual(error as? PlaybackIntentError, .nothingLoaded)
+            }
+        }
     }
 }
 
@@ -509,6 +515,30 @@ final class BookmarkActionTests: XCTestCase {
     }
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+    /// On the real player: jumping chapter by chapter while a chapter
+    /// timer runs counts nothing off and does not stop playback. (The
+    /// player's time observer can report the old position after a seek.)
+    func test_chapterJumpsOnTheRealPlayerDoNotCountChaptersOff() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { (model.cache.details(for: $0.id)?.chapters.count ?? 0) >= 3 } ?? model.cache.books.first)
+        await model.player.load(item: book)
+        try XCTSkipIf(model.player.chapters.count < 3, "needs a book with three chapters")
+        model.player.seek(to: 0)
+        model.player.play()
+        for _ in 0..<40 where model.player.currentTime < 1 { try? await Task.sleep(for: .milliseconds(250)) }
+        try XCTSkipIf(model.player.currentTime < 1, "audio did not start in this environment")
+        model.sleepTimer.start(chapters: 2)
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(1200))
+            model.player.nextChapter()
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+        XCTAssertEqual(model.sleepTimer.chaptersLeft, 2, "jumps count nothing off")
+        XCTAssertTrue(model.player.isPlaying, "and playback goes on")
+        XCTAssertEqual(model.player.currentChapterIndex, 2)
+        model.player.pause()
+        model.sleepTimer.cancel()
+    }
 
     func test_addingWhereOneAlreadyIsKeepsItsNote() async throws {
         let book = try XCTUnwrap(model.cache.books.first { model.bookmarks.bookmarks(for: $0.id).isEmpty })

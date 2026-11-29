@@ -245,8 +245,8 @@ final class AppModel {
         }
         settings.onChange = { [weak self] in
             self?.applySettings()
-            // The widget's time left follows the time setting.
-            self?.publishWidgetSnapshot()
+            // The widget's time left follows the time setting, at once.
+            self?.publishWidgetSnapshot(force: true)
         }
         applySettings()
     }

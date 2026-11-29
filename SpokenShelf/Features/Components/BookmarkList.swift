@@ -31,9 +31,10 @@ extension Bookmark {
     var displayTitle: String {
         let clock = TimeFormat.clock(time)
         if title == clock { return "Bookmark" }
-        for separator in [" · ", " - "] where title.hasSuffix(separator + clock) {
-            return String(title.dropLast(separator.count + clock.count))
-        }
+        // Only the separator the app itself writes: a note someone typed,
+        // such as "Call Bob - 1:47", is theirs and is shown whole.
+        let separator = " · "
+        if title.hasSuffix(separator + clock) { return String(title.dropLast(separator.count + clock.count)) }
         return title
     }
 }

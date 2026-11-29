@@ -107,7 +107,11 @@ extension AppModel {
 extension AppModel: PlaybackIntentHandling {
     func intentResume() async throws {
         await launchIfNeeded()
-        guard let item = player.loadedItem else { throw PlaybackIntentError.nothingToResume }
+        // With no book loaded on this device yet, the one Home offers
+        // first: the book most recently listened to anywhere.
+        guard let item = player.loadedItem ?? homeSections().continueListening.first(where: isPlayable)
+            ?? homeSections().continueListening.first
+        else { throw PlaybackIntentError.nothingToResume }
         guard isPlayable(item) else { throw PlaybackIntentError.notDownloaded }
         if !player.isPlaying { play(item) }
     }
@@ -130,8 +134,9 @@ extension AppModel: PlaybackIntentHandling {
         sleepTimer.start(minutes: minutes ?? settings.sleepTimerMinutes)
     }
 
-    func intentChapter(next: Bool) async {
+    func intentChapter(next: Bool) async throws {
         await launchIfNeeded()
+        guard player.loadedItem != nil else { throw PlaybackIntentError.nothingLoaded }
         guard !isPlayerLocked, !settings.limitLockScreenControls else { return }
         next ? player.nextChapter() : player.previousChapter()
     }
@@ -147,7 +152,9 @@ extension AppModel: PlaybackIntentHandling {
         let left = listeningTime.duration(player.bookTimeLeft, itemID: item.id)
         let chapter = player.currentChapter.map { "\($0.title) of " } ?? ""
         let state = player.isPlaying ? "" : " Paused."
-        return "\(chapter)\(item.title) by \(item.authorName), \(TimeFormat.spoken(left)) left.\(state)"
+        // Said when the time is not book time, as on screen.
+        let note = listeningTime.note(for: item.id).map { " \($0)" } ?? ""
+        return "\(chapter)\(item.title) by \(item.authorName), \(TimeFormat.spoken(left)) left\(note).\(state)"
     }
 
     /// Keeps the widget's snapshot current: on load, play/pause and each

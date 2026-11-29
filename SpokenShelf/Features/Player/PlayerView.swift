@@ -334,15 +334,22 @@ private struct ActionRow: View {
     }
 }
 
-/// Tap shows the bookmarks, where Add Bookmark is; a long press adds one
+/// Tap shows the bookmarks, where Add Bookmark is; touch and hold adds one
 /// at once, as a shortcut for something the sheet always offers. Not a
-/// `Button`: a button also fires when a long press is let go, however long
-/// it was held, so the two gestures are declared together and the system
-/// picks one.
+/// `Button`, which also fires when a long press is let go, and not the
+/// system's tap and long-press gestures side by side either: with those a
+/// hold of 0.6 to 0.7 seconds still opened the sheet. One touch is timed
+/// here instead: held for `holdDuration` it adds a bookmark, at that
+/// moment; let go sooner, inside the control, it shows the sheet.
 private struct BookmarksButton: View {
     let show: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(\.isEnabled) private var isEnabled
+    /// One touch, from finger down to finger up.
+    private enum Touch { case none, pressed, held, calledOff }
+    @State private var touch = Touch.none
+    @State private var hold: Task<Void, Never>?
+    static let holdDuration: Duration = .milliseconds(500)
 
     var body: some View {
         VStack(spacing: Spacing.xs) {
@@ -351,9 +358,27 @@ private struct BookmarksButton: View {
         }
         .frame(maxWidth: .infinity, minHeight: 56)
         .contentShape(Rectangle())
-        .opacity(isEnabled ? 1 : 0.4)
-        .onTapGesture { if isEnabled { show() } }
-        .onLongPressGesture(minimumDuration: 0.5) { if isEnabled { model.addBookmarkHere() } }
+        // Dimmed while pressed, as the plain buttons beside it are.
+        .opacity(touch == .pressed ? 0.5 : (isEnabled ? 1 : 0.4))
+        .gesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { value in
+                    guard isEnabled else { return }
+                    if touch == .none { begin() }
+                    // Sliding away calls it off, as it does for a button.
+                    if touch == .pressed, abs(value.translation.width) > 24 || abs(value.translation.height) > 24 {
+                        cancel()
+                        touch = .calledOff
+                    }
+                }
+                .onEnded { _ in
+                    let wasTap = touch == .pressed
+                    cancel()
+                    touch = .none
+                    if wasTap, isEnabled { show() }
+                }
+        )
+        .onDisappear { cancel(); touch = .none }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Bookmarks")
         .accessibilityAddTraits(.isButton)
@@ -361,6 +386,21 @@ private struct BookmarksButton: View {
         .accessibilityAction { if isEnabled { show() } }
         .accessibilityAction(named: "Add bookmark now") { if isEnabled { model.addBookmarkHere() } }
         .accessibilityIdentifier("player.bookmark")
+    }
+
+    private func begin() {
+        touch = .pressed
+        hold = Task {
+            try? await Task.sleep(for: Self.holdDuration)
+            guard !Task.isCancelled, touch == .pressed else { return }
+            touch = .held
+            model.addBookmarkHere()
+        }
+    }
+
+    private func cancel() {
+        hold?.cancel()
+        hold = nil
     }
 }
 
