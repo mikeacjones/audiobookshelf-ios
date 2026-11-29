@@ -18,6 +18,8 @@ final class Accounts {
 
     private(set) var saved: [Saved]
     private(set) var activeID: String
+    /// A book to open once the account being switched to is on screen.
+    @ObservationIgnored var openAfterSwitch: String?
     @ObservationIgnored private let defaults: UserDefaults
     private static let savedKey = "accounts.saved"
     private static let activeKey = "accounts.active"

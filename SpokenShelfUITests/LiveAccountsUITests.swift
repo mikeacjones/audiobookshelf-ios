@@ -107,6 +107,24 @@ final class LiveAccountsUITests: XCTestCase {
         XCTAssertTrue(book(app, "Pride and Prejudice").waitForExistence(timeout: 20), "back on server A without signing in again")
         XCTAssertFalse(book(app, "Emma").exists)
 
+        // All Accounts shows both servers' books together, and a book
+        // from the other account opens there.
+        openAccounts(app)
+        app.element("accounts.browseAll").tap()
+        XCTAssertTrue(app.element("allAccounts").waitForExistence(timeout: 10))
+        XCTAssertTrue(book(app, "Pride and Prejudice").waitForExistence(timeout: 20), "server A's books")
+        let emma = book(app, "Emma")
+        for _ in 0..<4 where !emma.exists { app.swipeUp() }
+        XCTAssertTrue(emma.waitForExistence(timeout: 20), "and server B's, in one list")
+        emma.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 30), "Emma opens, in its own account")
+        openAccounts(app)
+        XCTAssertEqual(row(app, containing: b.port).value as? String, "In use", "the app switched to the book's account")
+        row(app, containing: a.port).tap()
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 20))
+        openLibrary(app)
+        XCTAssertTrue(book(app, "Pride and Prejudice").waitForExistence(timeout: 20))
+
         // A relaunch comes back to the account that was on screen.
         app.terminate()
         app.launchArguments = []

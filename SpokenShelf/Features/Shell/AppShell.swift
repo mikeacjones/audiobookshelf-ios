@@ -85,6 +85,7 @@ extension View {
             case .author(let name): BookGroupView(kind: .author(name))
             case .narrator(let name): BookGroupView(kind: .narrator(name))
             case .collection(let id): BookListView(listID: id)
+            case .allAccounts: AllAccountsView()
             case .bookmarks: BookmarksView()
             case .downloaded: BookGroupView(kind: .downloaded)
             }

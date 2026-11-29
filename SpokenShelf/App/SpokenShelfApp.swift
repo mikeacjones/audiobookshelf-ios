@@ -4,20 +4,24 @@ import SwiftUI
 @main
 struct SpokenShelfApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var accounts = Accounts()
-    @State private var model: AppModel? = SpokenShelfApp.isHostingUnitTests ? nil : SpokenShelfApp.launchModel()
+    @State private var accounts: Accounts
+    @State private var model: AppModel?
 
-    /// The demo when it was asked for, else the account last on screen.
-    private static func launchModel() -> AppModel {
+    init() {
         #if DEBUG
         // UI tests that sign in to real servers start from no accounts.
+        // Before anything reads the saved list.
         if ProcessInfo.processInfo.arguments.contains("-resetAccounts") {
-            let accounts = Accounts()
-            for account in accounts.saved { accounts.remove(account.id) }
+            let saved = Accounts()
+            for account in saved.saved { saved.remove(account.id) }
             AccountEnvironment.live().eraseEverything()
         }
         #endif
-        return AppModel(environment: DemoMode.isActive ? .demo : Accounts().activeEnvironment)
+        let accounts = Accounts()
+        _accounts = State(initialValue: accounts)
+        // The demo when it was asked for, else the account last on screen.
+        _model = State(initialValue: Self.isHostingUnitTests ? nil
+            : AppModel(environment: DemoMode.isActive ? .demo : accounts.activeEnvironment))
     }
 
     /// True when this process was launched only to host the unit tests.

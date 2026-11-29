@@ -121,6 +121,7 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(DownloadStore.self) private var downloads
+    @Environment(Accounts.self) private var accounts
     @State private var options = LibraryOptions()
 
     var body: some View {
@@ -137,6 +138,11 @@ struct LibraryView: View {
         }
         .navigationTitle(cache.selectedLibrary?.name ?? "Library")
         .toolbarTitleMenu {
+            // With more than one account: every account's books together.
+            if accounts.saved.count > 1, !model.isDemo {
+                Button("All Accounts", systemImage: "person.2") { model.show(.allAccounts) }
+                    .accessibilityIdentifier("library.allAccounts")
+            }
             if cache.libraries.count > 1 {
                 ForEach(cache.libraries) { library in
                     Button {

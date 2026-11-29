@@ -13,6 +13,8 @@ enum Route: Hashable {
     case author(String)
     case narrator(String)
     case collection(String)
+    /// Every saved account's library, side by side.
+    case allAccounts
     /// Every bookmark in the library.
     case bookmarks
     /// The books downloaded to this device.
@@ -662,6 +664,14 @@ final class AppModel {
         isPlayerPresented = false
         selectedTab = .library
         libraryPath = NavigationPath([Route.downloaded])
+    }
+
+    /// Opens every account's library side by side, in the Library tab.
+    func showAllAccounts() {
+        isPlayerPresented = false
+        isSettingsPresented = false
+        selectedTab = .library
+        libraryPath = NavigationPath([Route.allAccounts])
     }
 
     /// Opens the list of every bookmark, in the Library tab (Home Screen

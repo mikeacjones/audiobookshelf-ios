@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0264DB5BBF08577D7EC04D27 /* MetricKitReporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E86CBEE4FB0338CA06726A8 /* MetricKitReporter.swift */; };
+		036668A4EE7D1B30DE73237A /* AllAccountsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1F2525949854CFF6F1099675 /* AllAccountsView.swift */; };
 		045440E8886A6DD931D1D637 /* APIClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0F818DB97D206627EEE0AAC /* APIClientTests.swift */; };
 		067EE09927D5CEEE89349F95 /* IosevkaTerm-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 0D5CF059905D9D6AB060D593 /* IosevkaTerm-Medium.ttf */; };
 		0EF9D923D5284C56D899BE01 /* demo-cover-li-the-warlord-of-mars.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 5E8348E5D08BF8A8690FAD63 /* demo-cover-li-the-warlord-of-mars.jpg */; };
@@ -94,6 +95,7 @@
 		6D568A24723CFAED60776FE1 /* demo-cover-li-dracula.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 79C8D65DAD4DF41D8DFFF7C5 /* demo-cover-li-dracula.jpg */; };
 		6E5AD4FC91008629E48E68FA /* PlayerScrubber.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4089A79426D49299AEB1286F /* PlayerScrubber.swift */; };
 		6E69B402236255676D7363F8 /* Manrope-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 08BCE7A888D8C9251BC5B37A /* Manrope-Bold.ttf */; };
+		6FC776280FA04FC296FD9CF4 /* UnifiedLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 957AEBB73D60D3287C1BCCD5 /* UnifiedLibrary.swift */; };
 		74256F7E1E73FED00A202CF0 /* IosevkaTerm-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 5DC0CFEAB6F46B6D4EE9E491 /* IosevkaTerm-Regular.ttf */; };
 		7ADE7B650B6C9B5E229259B1 /* demo-cover-li-les-miserables.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 807E85F3DC40D50C1660CF61 /* demo-cover-li-les-miserables.jpg */; };
 		7BC22BFB7529DA2EF3992AC7 /* WatchRemoteUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB48635D0BCBE6D84D16A6D5 /* WatchRemoteUITests.swift */; };
@@ -284,6 +286,7 @@
 		1D103526E559BEB29EBAFD70 /* demo-cover-li-emma.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-emma.jpg"; sourceTree = "<group>"; };
 		1DB2675DF3A15E1F78DB8E16 /* WatchBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridgeTests.swift; sourceTree = "<group>"; };
 		1F109D6392E23E63246068F2 /* demo-cover-li-frankenstein.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-frankenstein.jpg"; sourceTree = "<group>"; };
+		1F2525949854CFF6F1099675 /* AllAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllAccountsView.swift; sourceTree = "<group>"; };
 		22D92532A60D318537E5151A /* WatchAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
 		2441A23D86169E22B58DA59E /* SpokenShelfWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenShelfWidgets.swift; sourceTree = "<group>"; };
 		24AD4FB2C0D8E0A9A001DE97 /* demo-cover-li-the-gods-of-mars.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-gods-of-mars.jpg"; sourceTree = "<group>"; };
@@ -377,6 +380,7 @@
 		92FFB721CBA8AF1371BD1626 /* Manrope-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Regular.ttf"; sourceTree = "<group>"; };
 		94B4E4B6A2950C5E12B06719 /* SpokenShelfWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpokenShelfWidgets.entitlements; sourceTree = "<group>"; };
 		94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverPreloader.swift; sourceTree = "<group>"; };
+		957AEBB73D60D3287C1BCCD5 /* UnifiedLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedLibrary.swift; sourceTree = "<group>"; };
 		9667F42EE2E788A1D60A44BF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		979404C44BED4AEF1EDF6AE6 /* JetBrainsMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Bold.ttf"; sourceTree = "<group>"; };
 		9D32C3281965A1A636FF0B74 /* OFL-IosevkaTerm.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-IosevkaTerm.txt"; sourceTree = "<group>"; };
@@ -855,6 +859,7 @@
 				D5F95FCCED441E638D2EA371 /* RootView.swift */,
 				643F76B47DA11838EAF16729 /* ShelfCoreNames.swift */,
 				A72ECDCD5AB992C116B5B64C /* SpokenShelfApp.swift */,
+				957AEBB73D60D3287C1BCCD5 /* UnifiedLibrary.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -862,6 +867,7 @@
 		B772D7A1D46CC62469C3F32F /* Library */ = {
 			isa = PBXGroup;
 			children = (
+				1F2525949854CFF6F1099675 /* AllAccountsView.swift */,
 				B03FD05DB22A2FB88ACF21F6 /* LibraryView.swift */,
 				CBB59D9A2185E5D260D28CEB /* ListsView.swift */,
 				2B05A16493B9ABDD43F7A47F /* SeriesDetailView.swift */,
@@ -1239,6 +1245,7 @@
 			files = (
 				0FC3BF5C7083D5D4701CD970 /* AccountEnvironment.swift in Sources */,
 				317D161137BD6F2B0CC21EB7 /* Accounts.swift in Sources */,
+				036668A4EE7D1B30DE73237A /* AllAccountsView.swift in Sources */,
 				C888681517E1E01228D9C2F2 /* AppDelegate.swift in Sources */,
 				EDAF4993D78106763C61BB4E /* AppFonts.swift in Sources */,
 				A658E0B47A3D21D1D79E12BF /* AppIntents+App.swift in Sources */,
@@ -1290,6 +1297,7 @@
 				D6BCC7EF0AF6B5C534A730BE /* Style.swift in Sources */,
 				1FE79E5EBC30DEF9F74DF9FE /* SystemSearch.swift in Sources */,
 				B69951832952AD6239C9E6DA /* Theme.swift in Sources */,
+				6FC776280FA04FC296FD9CF4 /* UnifiedLibrary.swift in Sources */,
 				8321F383785311C0211D81AC /* WatchBridge.swift in Sources */,
 				6A81C10ADC369AE7565F060A /* WidgetSnapshot.swift in Sources */,
 			);

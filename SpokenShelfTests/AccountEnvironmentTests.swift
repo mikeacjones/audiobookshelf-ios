@@ -172,3 +172,86 @@ final class AccountsTests: XCTestCase {
         XCTAssertFalse(model.liveUpdates.isRunning)
     }
 }
+
+/// One view over the libraries of several accounts.
+@MainActor
+final class UnifiedLibraryTests: XCTestCase {
+    private var environments: [AccountEnvironment] = []
+
+    override func tearDown() async throws {
+        for environment in environments { environment.eraseEverything() }
+        environments = []
+    }
+
+    private func book(_ id: String, _ title: String, author: String = "An Author") throws -> ShelfCore.LibraryItem {
+        let object: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+                                     "media": ["id": "m-\(id)", "metadata": ["title": title, "authorName": author], "duration": 1000]]
+        return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    /// An account with a synced library of these books.
+    private func account(_ label: String, books: [ShelfCore.LibraryItem], progress: [MediaProgress] = []) throws -> Accounts.Saved {
+        let environment = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        environments.append(environment)
+        let database = try LibraryDatabase(url: environment.databaseURL)
+        try database.replaceLibraries([Library(id: "lib", name: "Books", mediaType: "book", displayOrder: 1)])
+        try database.upsertBooks(books)
+        try database.upsertProgress(progress, replacingAll: true)
+        try environment.keychain.set("https://\(label).example.com", for: Keychain.Key.serverURL)
+        return Accounts.Saved(id: environment.id, label: label)
+    }
+
+    private func progress(_ id: String, at time: Double, updated: Int64, finished: Bool = false) -> MediaProgress {
+        MediaProgress(id: "p-\(id)", libraryItemId: id, episodeId: nil, duration: 1000, progress: time / 1000, currentTime: time,
+                      isFinished: finished, lastUpdate: updated)
+    }
+
+    func test_booksOfEveryAccountAreListedUnderTheirOwnAccount() throws {
+        let home = try account("home", books: [book("a", "Pride and Prejudice"), book("shared", "Sherlock Holmes")])
+        let friend = try account("friend", books: [book("b", "Emma"), book("shared", "Sherlock Holmes")])
+        let library = UnifiedLibrary()
+        library.load([home, friend])
+
+        XCTAssertEqual(library.sources.map(\.label), ["home", "friend"])
+        XCTAssertEqual(Set(library.sources[0].books.map(\.title)), ["Pride and Prejudice", "Sherlock Holmes"])
+        XCTAssertEqual(Set(library.sources[1].books.map(\.title)), ["Emma", "Sherlock Holmes"])
+        XCTAssertEqual(library.all.count, 4, "the same book id in two accounts is two entries")
+        XCTAssertEqual(Set(library.all.map(\.id)).count, 4, "each with an identity of its own")
+        XCTAssertEqual(library.all.first { $0.book.id == "b" }?.coverURL?.absoluteString, "https://friend.example.com/api/items/b/cover",
+                       "a cover comes from the book's own server")
+    }
+
+    func test_inProgressIsMergedAcrossAccountsByWhenItWasHeard() throws {
+        let home = try account("home", books: [book("a", "Old Listening"), book("done", "Finished Book"), book("shared", "Shared")],
+                               progress: [progress("a", at: 100, updated: 1_000), progress("done", at: 1000, updated: 9_000, finished: true),
+                                          progress("shared", at: 10, updated: 2_000)])
+        let friend = try account("friend", books: [book("b", "Newest Listening"), book("shared", "Shared")],
+                                 progress: [progress("b", at: 300, updated: 5_000), progress("shared", at: 700, updated: 3_000)])
+        let library = UnifiedLibrary()
+        library.load([home, friend])
+        XCTAssertEqual(library.inProgress.map { "\($0.accountLabel): \($0.book.title)" },
+                       ["friend: Newest Listening", "friend: Shared", "home: Shared", "home: Old Listening"],
+                       "newest first; the same book keeps each account's own progress; finished books are left out")
+    }
+
+    func test_searchLooksInEveryAccount() throws {
+        let home = try account("home", books: [book("a", "Pride and Prejudice", author: "Jane Austen")])
+        let friend = try account("friend", books: [book("b", "Emma", author: "Jane Austen"), book("c", "Dracula", author: "Bram Stoker")])
+        let library = UnifiedLibrary()
+        library.load([home, friend])
+        XCTAssertEqual(Set(library.search("austen").map(\.book.title)), ["Pride and Prejudice", "Emma"])
+        XCTAssertEqual(library.search("drac").map(\.accountLabel), ["friend"])
+        XCTAssertTrue(library.search("nothing like this").isEmpty)
+    }
+
+    func test_anAccountWithNothingSyncedIsStillListed() throws {
+        let home = try account("home", books: [book("a", "Pride and Prejudice")])
+        let empty = Accounts.Saved(id: "test-" + UUID().uuidString.lowercased(), label: "")
+        environments.append(.live(id: empty.id))
+        let library = UnifiedLibrary()
+        library.load([home, empty])
+        XCTAssertEqual(library.sources.count, 2, "explained on screen, not hidden")
+        XCTAssertTrue(library.sources[1].books.isEmpty)
+        XCTAssertFalse(library.sources[1].isSignedIn)
+    }
+}

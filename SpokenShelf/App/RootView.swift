@@ -12,6 +12,7 @@ struct RootView: View {
     let onLeaveDemo: @MainActor @Sendable () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(Accounts.self) private var accounts
     @State private var didLaunch = false
 
     var body: some View {
@@ -52,6 +53,15 @@ struct RootView: View {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
             }
             await QuickActionCenter.runPending(on: model)
+            // A book chosen from another account's library brought the
+            // app here: open it now that this account is on screen.
+            if let id = accounts.openAfterSwitch {
+                accounts.openAfterSwitch = nil
+                if case .signedIn = model.auth.state, model.knownBook(id: id) != nil {
+                    model.selectedTab = .library
+                    model.libraryPath = NavigationPath([Route.book(id)])
+                }
+            }
             #if DEBUG
             await model.auth.debugAutoLoginIfRequested()
             #endif

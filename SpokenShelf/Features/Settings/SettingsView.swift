@@ -267,6 +267,11 @@ private struct AccountsView: View {
                 Text("Each account has its own library, downloads, bookmarks and place in every book. Settings are shared.")
             }
             Section {
+                if accounts.saved.count > 1 {
+                    // Also in the Library's title menu.
+                    Button("Browse All Accounts", systemImage: "person.2") { model.showAllAccounts() }
+                        .accessibilityIdentifier("accounts.browseAll")
+                }
                 Button("Add Account", systemImage: "plus") { actions.add() }
                     .accessibilityIdentifier("accounts.add")
             }
