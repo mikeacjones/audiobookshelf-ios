@@ -8,11 +8,7 @@ import ShelfCore
 @Observable
 @MainActor
 final class SettingsStore {
-    enum ScrubberScope: String, CaseIterable, Identifiable, Sendable {
-        case chapter, book
-        var id: String { rawValue }
-        var label: String { self == .chapter ? "Chapter" : "Whole Book" }
-    }
+    typealias ScrubberScope = ShelfCore.ScrubberScope
 
     typealias LockScreenButtons = ShelfCore.LockScreenButtons
 

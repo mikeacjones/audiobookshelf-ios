@@ -77,9 +77,14 @@ final class DemoUITests: XCTestCase {
 
         // Switch the bar to the whole book and back: the label follows.
         XCTAssertEqual(scrubber.label, "Chapter position")
-        app.buttons["Chapter"].firstMatch.tap()
+        // A two-segment control: each segment names a scope and the selected
+        // one is what the bar covers now.
+        let scope = app.segmentedControls["player.scope"]
+        XCTAssertTrue(scope.buttons["Chapter"].isSelected, "the control shows the current scope")
+        scope.buttons["Book"].tap()
         XCTAssertTrue(scrubber.waitForLabel("Position", timeout: 3), "the bar covers the whole book")
-        app.buttons["Book"].firstMatch.tap()
+        XCTAssertTrue(scope.buttons["Book"].isSelected)
+        scope.buttons["Chapter"].tap()
         XCTAssertTrue(scrubber.waitForLabel("Chapter position", timeout: 3))
 
         // Change chapter.

@@ -81,15 +81,18 @@ private struct MiniStatusLine: View {
     }
 }
 
-/// Reads `currentTime`, so only this leaf re-renders twice a second.
+/// Reads `currentTime`, so only this leaf re-renders twice a second. Covers
+/// the chapter or the whole book, as the player's bar does.
 private struct MiniProgressLine: View {
     @Environment(PlayerEngine.self) private var player
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
+        let range = ScrubberRange.make(scope: settings.scrubberScope, chapter: player.currentChapter, duration: player.duration)
         GeometryReader { geo in
             Capsule()
                 .fill(.tint)
-                .frame(width: geo.size.width * player.progress, height: 2)
+                .frame(width: geo.size.width * range.fraction(of: player.currentTime), height: 2)
         }
         .frame(height: 2)
         .accessibilityHidden(true)

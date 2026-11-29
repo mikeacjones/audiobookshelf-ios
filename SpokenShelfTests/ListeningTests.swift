@@ -313,6 +313,18 @@ final class ScrubberRangeTests: XCTestCase {
         XCTAssertEqual(ScrubberRange.make(scope: .book, chapter: chapter, duration: 5000), ScrubberRange(start: 0, end: 5000))
         XCTAssertEqual(ScrubberRange.make(scope: .chapter, chapter: nil, duration: 5000), ScrubberRange(start: 0, end: 5000))
     }
+
+    /// The mini player's line and the player's bar both draw this fraction,
+    /// so they agree in either scope.
+    func test_fractionFollowsTheScope() {
+        let inChapter = ScrubberRange.make(scope: .chapter, chapter: chapter, duration: 5000)
+        XCTAssertEqual(inChapter.fraction(of: 900), 0.5)
+        XCTAssertTrue(inChapter.isPartOfBook(duration: 5000))
+        let inBook = ScrubberRange.make(scope: .book, chapter: chapter, duration: 5000)
+        XCTAssertEqual(inBook.fraction(of: 900), 0.18)
+        XCTAssertFalse(inBook.isPartOfBook(duration: 5000))
+        XCTAssertEqual(ScrubberRange.make(scope: .chapter, chapter: nil, duration: 0).fraction(of: 10), 0)
+    }
 }
 
 @MainActor
