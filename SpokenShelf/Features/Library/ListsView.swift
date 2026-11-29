@@ -60,8 +60,8 @@ private struct ListStateLine: View {
     let list: BookList
 
     var body: some View {
-        switch list.state {
-        case .saved: EmptyView()
+        switch list.state.shown {
+        case .saved, .sending, .catchingUp: EmptyView()
         case .waiting: Label("Waiting to sync", systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
         case .refused: Label("Not saved to the server", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(.secondary)
         }
@@ -97,7 +97,7 @@ struct BookListView: View {
         return List {
             Section {
                 VStack(alignment: .leading, spacing: Spacing.m) {
-                    if list.state != .saved {
+                    if list.state.shown != .saved {
                         Button { explainingState = true } label: { ListStateLine(list: list) }
                             .buttonStyle(.plain)
                             .accessibilityHint("Explains, and offers to try again or delete")
@@ -176,14 +176,14 @@ struct BookListView: View {
         } message: {
             Text("A \(noun.lowercased()) with no books is deleted.")
         }
-        .confirmationDialog(list.state == .refused ? "Not Saved to the Server" : "Waiting to Sync", isPresented: $explainingState, titleVisibility: .visible) {
-            if list.state == .refused { Button("Try Again") { lists.retry(list) } }
+        .confirmationDialog(list.state.shown == .refused ? "Not Saved to the Server" : "Waiting to Sync", isPresented: $explainingState, titleVisibility: .visible) {
+            if list.state.shown == .refused { Button("Try Again") { lists.retry(list) } }
             Button("Delete \(noun)", role: .destructive) {
                 lists.delete(list)
                 dismiss()
             }
         } message: {
-            Text(list.state == .refused
+            Text(list.state.shown == .refused
                  ? "The server would not take this \(noun.lowercased()), so it exists only on this device."
                  : "This \(noun.lowercased()) is on this device and will be saved to the server when it can be reached.")
         }

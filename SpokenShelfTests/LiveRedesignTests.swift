@@ -227,6 +227,47 @@ final class LiveRedesignTests: XCTestCase {
         }
     }
 
+    /// Edits made one after another with no pause used to be sent each
+    /// from its own task and reach the server in any order: the server
+    /// ended with S, P where the phone showed P, S, ten times out of ten.
+    func test_quickEditsToASavedListReachTheServerInTheOrderTheyWereMade() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await service.itemsPage(libraryId: library.id, limit: 3, page: 0).results.map(\.id)
+        try XCTSkipIf(books.count < 3, "needs three books")
+        let (p, h, s) = (books[0], books[1], books[2])
+        let database = try LibraryDatabase.temporary()
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { LibraryServiceTransport(service: service, database: database) })
+        let lists = BookLists(database: database, outbox: outbox)
+
+        for round in 1...5 {
+            let name = "SpokenShelf quick \(Int.random(in: 1000...9999))"
+            let made = try XCTUnwrap(lists.create(kind: .playlist, name: name, libraryID: library.id, bookIDs: [p, h, s]))
+            await outbox.flush()
+            let serverID = try XCTUnwrap(lists.list(id: made.id)?.serverID, "saved")
+
+            lists.move(in: made, from: IndexSet(integer: 2), to: 0)     // S, P, H
+            lists.rename(made, to: name + " b")
+            lists.remove(bookID: h, from: made)                          // S, P
+            lists.move(in: made, from: IndexSet(integer: 1), to: 0)     // P, S
+            XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
+            await outbox.flush()
+
+            let onServer = try await service.lists(.playlist, libraryID: library.id)
+            let saved = try XCTUnwrap(onServer.first { $0.id == serverID })
+            XCTAssertEqual(saved.bookIDs, [p, s], "round \(round): the order on the phone")
+            XCTAssertEqual(saved.name, name + " b")
+            // A sync now agrees with the phone, not the other way about.
+            try database.replaceServerLists(libraryID: library.id, kind: .playlist, onServer)
+            XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
+
+            lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+            await outbox.flush()
+        }
+    }
+
     func test_bookmarkCreateEditDeleteRoundTrip() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

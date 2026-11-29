@@ -39,16 +39,22 @@ public struct LibraryServiceTransport: OutboxTransport {
 }
 
 /// Every change the listener makes that the server must hear about goes
-/// through here: `submit` it and forget it. The outbox sends it now when
-/// it can, keeps it across launches when it cannot, and `flush` sends what
-/// is waiting.
+/// through here: `submit` it and forget it. The outbox writes it down,
+/// sends it now when it can, keeps it across launches when it cannot, and
+/// `flush` sends what is waiting.
 ///
 /// The rules it keeps, so no caller has to:
-/// - the server sees changes in the order they were made: while anything
-///   is waiting, a new change waits behind it;
+/// - the server sees changes in the order they were made, one at a time:
+///   every change is written to the queue first and the queue is sent
+///   from its head by one sender, so two changes are never on their way
+///   at once and a later one cannot arrive first;
+/// - a change is in the queue until the server has answered for it, so
+///   anything that asks "is a change to this still waiting?" (a sync
+///   deciding whose copy of a list to keep) is right while one is in
+///   flight;
 /// - a change the server rejects outright (4xx other than 401, 408, 429)
 ///   is dropped, since sending it again cannot succeed;
-/// - anything else that fails is kept, and a flush stops at the first
+/// - anything else that fails is kept, and sending stops at the first
 ///   change that cannot be delivered so order is preserved.
 @MainActor
 public final class Outbox {
@@ -60,6 +66,9 @@ public final class Outbox {
     /// change then waits instead of being tried and timing out, but
     /// `flush` still tries: a flush is how being back online is found out.
     public var believesOffline: @MainActor () -> Bool
+    /// The newest pass over the queue. Each waits for the one before, so
+    /// there is only ever one sender.
+    private var sending: Task<Void, Never>?
 
     public init(queue: PendingOperations, transport: @escaping @MainActor () -> OutboxTransport? = { nil },
          believesOffline: @escaping @MainActor () -> Bool = { false }) {
@@ -68,41 +77,46 @@ public final class Outbox {
         self.believesOffline = believesOffline
     }
 
-    /// Changes waiting to be sent, oldest first.
+    /// Changes waiting to be sent, oldest first, the one in flight
+    /// included.
     public var waiting: [PendingOperation] { queue.all().map(\.op) }
     public var waitingCount: Int { queue.count }
 
-    /// Sends the change, or queues it. A change that has to wait is queued
-    /// before this returns; one that can go now is sent from the returned
-    /// task, which finishes when it has been delivered, dropped or queued.
+    /// Queues the change and, when the server is thought to be in reach,
+    /// sends the queue. The change is in the queue before this returns.
+    /// The returned task finishes when the queue has been sent as far as
+    /// it would go; nil when nothing was tried (offline or signed out).
     @discardableResult
     public func submit(_ op: PendingOperation) -> Task<Void, Never>? {
-        guard queue.count == 0, !believesOffline(), let transport = transport() else {
-            queue.enqueue(op)
-            return nil
-        }
-        let queue = queue
-        return Task {
-            do {
-                try await transport.perform(op)
-            } catch let error where Self.isRejection(error) {
-                DiagnosticsLog.shared.record("\(op.kind) rejected: \(Self.describe(error))")
-            } catch {
-                queue.enqueue(op)
-            }
-        }
+        queue.enqueue(op)
+        guard !believesOffline(), transport() != nil else { return nil }
+        return send()
     }
 
     /// Sends what is waiting, in order. Does nothing while signed out; it
     /// does try while the app believes it is offline.
     public func flush() async {
+        await send().value
+    }
+
+    private func send() -> Task<Void, Never> {
+        let earlier = sending
+        let task = Task { [weak self] in
+            await earlier?.value
+            await self?.sendWaiting()
+        }
+        sending = task
+        return task
+    }
+
+    private func sendWaiting() async {
         guard let transport = transport() else { return }
         for (id, op) in queue.all() {
             do {
                 try await transport.perform(op)
                 queue.remove(id)
             } catch let error where Self.isRejection(error) {
-                DiagnosticsLog.shared.record("Dropped pending \(op.kind): \(Self.describe(error))")
+                DiagnosticsLog.shared.record("Dropped \(op.kind): \(Self.describe(error))")
                 queue.remove(id)
             } catch {
                 return

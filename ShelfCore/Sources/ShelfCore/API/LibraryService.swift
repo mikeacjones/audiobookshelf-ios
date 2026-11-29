@@ -122,13 +122,16 @@ public struct LibraryService: Sendable {
         let wanted = Set(bookIDs), have = Set(current)
         let gone = current.filter { !wanted.contains($0) }
         let new = bookIDs.filter { !have.contains($0) }
+        // Additions first: the server deletes a playlist the moment it is
+        // empty, and removing first can empty one that is about to be
+        // given other books.
         switch kind {
         case .collection:
-            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/collections/\(id)/batch/remove", body: CollectionBody(libraryId: nil, name: nil, books: gone)) }
             if !new.isEmpty { let _: EmptyResponse = try await client.post("/api/collections/\(id)/batch/add", body: CollectionBody(libraryId: nil, name: nil, books: new)) }
+            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/collections/\(id)/batch/remove", body: CollectionBody(libraryId: nil, name: nil, books: gone)) }
         case .playlist:
-            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/playlists/\(id)/batch/remove", body: PlaylistBody(libraryId: nil, name: nil, items: gone.map(PlaylistBody.Item.init))) }
             if !new.isEmpty { let _: EmptyResponse = try await client.post("/api/playlists/\(id)/batch/add", body: PlaylistBody(libraryId: nil, name: nil, items: new.map(PlaylistBody.Item.init))) }
+            if !gone.isEmpty { let _: EmptyResponse = try await client.post("/api/playlists/\(id)/batch/remove", body: PlaylistBody(libraryId: nil, name: nil, items: gone.map(PlaylistBody.Item.init))) }
         }
         // And the order, when it is not already right.
         if current.filter(wanted.contains) + new != bookIDs {

@@ -23,6 +23,11 @@ final class FakeListServer: @unchecked Sendable {
     /// when the answer is lost on the way back.
     private var loseNextCreateAnswer = false
 
+    /// A status for the next request whose line ("POST /api/…") contains
+    /// the text, instead of carrying it out.
+    private var failures: [(text: String, status: Int)] = []
+    func failNext(_ text: String, status: Int = 502) { lock.withLock { failures.append((text, status)) } }
+
     var lists: [Stored] { lock.withLock { stored } }
     var requests: [String] { lock.withLock { log } }
     func refuseNextCreate(_ status: Int) { lock.withLock { createOutcomes.append(status) } }
@@ -55,6 +60,9 @@ final class FakeListServer: @unchecked Sendable {
         let method = request.httpMethod ?? "GET"
         let parts = (request.url?.path ?? "").split(separator: "/").map(String.init)
         log.append("\(method) /\(parts.joined(separator: "/"))")
+        if let index = failures.firstIndex(where: { log.last?.contains($0.text) == true }) {
+            return (failures.remove(at: index).status, Data("Failed".utf8))
+        }
         let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
         func data(_ object: Any) -> Data { (try? JSONSerialization.data(withJSONObject: object)) ?? Data() }
 
@@ -145,6 +153,84 @@ final class BookListsTests: XCTestCase {
     }
 
     private var creates: [String] { server.requests.filter { $0.hasPrefix("POST") } }
+
+    /// Sends the queue, holding the create request at the server until
+    /// `meanwhile` has run: what happens to a list while its create is
+    /// on its way.
+    private func goOnlineHoldingTheCreate(_ meanwhile: () -> Void) async {
+        let arrived = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let server = self.server!
+        let held = HeldOnce()
+        OfflineURLProtocol.handler = { request in
+            if request.httpMethod == "POST", request.url?.path == "/api/playlists", held.take() {
+                arrived.signal()
+                release.wait()
+            }
+            return server.handle(request)
+        }
+        online = true
+        let sending = Task { await outbox.flush() }
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { arrived.wait(); continuation.resume() }
+        }
+        meanwhile()
+        release.signal()
+        await sending.value
+        lists.refresh()
+    }
+
+    private final class HeldOnce: @unchecked Sendable {
+        private let lock = NSLock()
+        private var taken = false
+        func take() -> Bool { lock.withLock { defer { taken = true }; return !taken } }
+    }
+
+    func test_aListDeletedWhileItsCreateIsOnItsWayDoesNotComeBack() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Brief", libraryID: "lib", bookIDs: ["a"]))
+        await goOnlineHoldingTheCreate { lists.delete(made) }
+        XCTAssertNil(lists.list(id: made.id))
+        XCTAssertTrue(server.lists.isEmpty, "the server's copy was deleted too, so a sync cannot bring it back")
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_anEditMadeWhileTheCreateIsOnItsWayIsNotLostWhenItsRequestFails() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Growing", libraryID: "lib", bookIDs: ["a"]))
+        server.failNext("batch/add")
+        await goOnlineHoldingTheCreate { lists.add(bookIDs: ["b"], to: made) }
+        XCTAssertEqual(server.lists.first?.books, ["a"], "the create went; the added book's request failed")
+        XCTAssertEqual(lists.list(id: made.id)?.bookIDs, ["a", "b"])
+        XCTAssertEqual(outbox.waitingCount, 1, "so the create is kept, to finish the job")
+        // A sync now must not take the server's shorter copy.
+        let stored = try XCTUnwrap(server.lists.first)
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: stored.id, name: stored.name, bookIDs: stored.books, createdAt: stored.createdAt)])
+        XCTAssertEqual(lists.list(id: made.id)?.bookIDs, ["a", "b"])
+
+        await outbox.flush()
+        lists.refresh()
+        XCTAssertEqual(server.lists.map(\.books), [["a", "b"]])
+        XCTAssertEqual(creates.filter { $0 == "POST /api/playlists" }.count, 1, "and no second list was made")
+        XCTAssertEqual(lists.list(id: made.id)?.state, .saved)
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    func test_twoListsMadeAlikeOfflineStayTwoLists() async throws {
+        let first = try XCTUnwrap(lists.create(kind: .playlist, name: "Mix", libraryID: "lib", bookIDs: ["a"]))
+        let second = try XCTUnwrap(lists.create(kind: .playlist, name: "Mix", libraryID: "lib", bookIDs: ["a"]))
+        await goOnline()
+        XCTAssertEqual(server.lists.count, 2)
+        XCTAssertNotEqual(lists.list(id: first.id)?.serverID, lists.list(id: second.id)?.serverID)
+        lists.delete(try XCTUnwrap(lists.list(id: first.id)))
+        await outbox.flush()
+        XCTAssertEqual(server.lists.map(\.id), [try XCTUnwrap(lists.list(id: second.id)?.serverID)], "deleting one leaves the other")
+    }
+
+    func test_aListThatOnlyLooksTheSameOnTheServerIsNotTakenOver() async throws {
+        let theirs = server.add(kind: "playlists", name: "Mix", books: ["a"])
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Mix", libraryID: "lib", bookIDs: ["a"]))
+        await goOnline()
+        XCTAssertEqual(server.lists.count, 2, "a first attempt makes its own list")
+        XCTAssertNotEqual(lists.list(id: made.id)?.serverID, theirs)
+    }
 
     func test_aListMadeAndEditedOfflineArrivesAsOneCreateWithItsFinalContents() async throws {
         let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Road Trip", libraryID: "lib", bookIDs: ["a"]))

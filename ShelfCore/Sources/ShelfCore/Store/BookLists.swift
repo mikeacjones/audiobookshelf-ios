@@ -15,6 +15,23 @@ public struct BookList: Identifiable, Hashable, Sendable {
         case waiting
         /// The server would not take it; it exists only here.
         case refused
+        /// The request to make it has been sent and not yet answered. If
+        /// the answer is lost, the next attempt looks for the list the
+        /// first one made rather than making a second.
+        case sending
+        /// The server has it, but as it was when the request went; it was
+        /// edited meanwhile and those edits are still to be sent.
+        case catchingUp
+
+        /// One of the three things a screen says about a list: saved,
+        /// waiting, or refused. The other two are how far sending has got.
+        public var shown: State {
+            switch self {
+            case .sending: .waiting
+            case .catchingUp: .saved
+            default: self
+            }
+        }
     }
 
     /// Made on this device and never changes, so a screen showing a list
@@ -228,35 +245,67 @@ extension LibraryServiceTransport {
     }
 
     private func create(key: String, database: LibraryDatabase) async throws {
-        // Deleted before it was ever sent, or already saved.
-        guard let list = try database.list(key: key), list.serverID == nil else { return }
+        // Deleted before it was ever sent: nothing to do.
+        guard let list = try database.list(key: key) else { return }
         do {
-            // An earlier attempt may have reached the server and lost its
-            // answer. A list there with this name and these books, made
-            // since this one, is that attempt: take it, do not make a twin.
-            let existing = try await service.lists(list.kind, libraryID: list.libraryID)
-            let serverID: String
-            if let twin = existing.first(where: {
-                $0.name == list.name && $0.bookIDs == list.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 60_000
-            }) {
-                serverID = twin.id
-            } else {
+            if let serverID = list.serverID {
+                // Saved by an earlier attempt that did not get as far as
+                // sending what was edited meanwhile.
+                if list.state == .catchingUp { try await catchUp(key: key, serverID: serverID, sent: nil, database: database) }
+                return
+            }
+            var serverID: String?
+            if list.state == .sending {
+                // An earlier attempt went out and its answer never came.
+                // If it reached the server there is a list with this name
+                // and these books, made since this one and not yet tied
+                // to any list here: take it, do not make a twin. Only
+                // then: on a first attempt a list that merely looks the
+                // same is someone else's.
+                let taken = Set(try database.linkedServerListIDs())
+                serverID = try await service.lists(list.kind, libraryID: list.libraryID).first {
+                    $0.name == list.name && $0.bookIDs == list.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 60_000 && !taken.contains($0.id)
+                }?.id
+            }
+            if serverID == nil {
+                try database.setListState(key: key, .sending)
                 serverID = try await service.createList(list.kind, libraryID: list.libraryID, name: list.name, bookIDs: list.bookIDs).id
             }
-            try database.markListSaved(key: key, serverID: serverID)
-            // Edited while the request was away: send it as it is now.
-            if let now = try database.list(key: key), now.name != list.name || now.bookIDs != list.bookIDs {
-                if now.name != list.name { try await service.updateList(list.kind, id: serverID, name: now.name, bookIDs: nil) }
-                if now.bookIDs != list.bookIDs { try await service.setBooks(of: list.kind, id: serverID, libraryID: list.libraryID, to: now.bookIDs) }
+            guard let serverID else { return }
+            // Deleted here while the request was away: the server's copy
+            // goes too, or the next sync would bring it back.
+            guard try database.list(key: key) != nil else {
+                do { try await service.deleteList(list.kind, id: serverID) } catch APIError.http(status: 404, _) {}
+                return
             }
+            try database.markListSaved(key: key, serverID: serverID)
+            try await catchUp(key: key, serverID: serverID, sent: list, database: database)
         } catch let error as APIError {
-            if case .http(let status, _) = error, (400..<500).contains(status), ![401, 408, 429].contains(status) {
+            if case .http(let status, _) = error, (400..<500).contains(status), ![401, 408, 429].contains(status),
+               (try? database.list(key: key))?.serverID == nil {
                 // Refused, and the outbox will drop it: the list stays on
                 // the device, marked, never silently lost.
                 try? database.setListState(key: key, .refused)
             }
             throw error
         }
+    }
+
+    /// Sends a list as it is now, when that is not what the create request
+    /// carried (`sent`; nil when not known, after a relaunch). The list is
+    /// marked until this has gone through, so a failure here is picked up
+    /// when the create is tried again.
+    private func catchUp(key: String, serverID: String, sent: BookList?, database: LibraryDatabase) async throws {
+        guard let now = try database.list(key: key) else { return }
+        if let sent, now.name == sent.name, now.bookIDs == sent.bookIDs { return }
+        try database.setListState(key: key, .catchingUp)
+        if sent?.name != now.name { try await service.updateList(now.kind, id: serverID, name: now.name, bookIDs: nil) }
+        if sent?.bookIDs != now.bookIDs { try await service.setBooks(of: now.kind, id: serverID, libraryID: now.libraryID, to: now.bookIDs) }
+        // Edited again while those were away: once more.
+        if let after = try database.list(key: key), after.name != now.name || after.bookIDs != now.bookIDs {
+            return try await catchUp(key: key, serverID: serverID, sent: now, database: database)
+        }
+        try database.setListState(key: key, .saved)
     }
 }
 
@@ -314,6 +363,12 @@ extension LibraryDatabase {
             try writer.run("DELETE FROM list_books WHERE listKey = ?", [.text(key)])
             try writer.run("DELETE FROM lists WHERE key = ?", [.text(key)])
         }
+    }
+
+    /// The server ids already tied to a list made on this device. (A row
+    /// a sync brought in is keyed by its server id and is not one.)
+    func linkedServerListIDs() throws -> [String] {
+        try writer.query("SELECT serverId FROM lists WHERE serverId IS NOT NULL AND key != serverId") { $0.text(0) }
     }
 
     func setListState(key: String, _ state: BookList.State) throws {
