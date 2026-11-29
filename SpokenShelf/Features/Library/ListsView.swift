@@ -108,7 +108,9 @@ struct BookListView: View {
                     } label: {
                         Label("Play", systemImage: "play.fill").frame(maxWidth: .infinity).onAccentLabel()
                     }
-                    .buttonStyle(.glassProminent)
+                    // The same filled button as a book's Play: readable
+                    // on the accent in every theme.
+                    .buttonStyle(.borderedProminent)
                     .disabled(books.isEmpty)
                     .accessibilityIdentifier("list.play")
                 }

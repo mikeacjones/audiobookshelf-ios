@@ -54,7 +54,9 @@ struct AppShell: View {
         }
         .sheet(item: $model.addingToList) { item in
             AddToListSheet(item: item)
-                .presentationDetents([.medium, .large])
+                // Full height: at half height the library's titles show
+                // above the sheet, visible but out of reach of VoiceOver,
+                // which the accessibility audit rightly objects to.
                 .presentationDragIndicator(.visible)
                 .themed()
         }
