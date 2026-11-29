@@ -4,10 +4,14 @@ import SwiftUI
 @main
 struct SpokenShelfApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
-    @State private var accounts: Accounts
-    @State private var model: AppModel?
+    @State private var accounts = SpokenShelfApp.launch.accounts
+    @State private var model: AppModel? = SpokenShelfApp.launch.model
 
-    init() {
+    /// What the app starts with, built exactly once. SwiftUI may create
+    /// this struct more than once, and building the model in its `init`
+    /// did the whole of launch twice (launch to Home went from 0.26 s to
+    /// 0.50 s).
+    @MainActor private static let launch: (accounts: Accounts, model: AppModel?) = {
         #if DEBUG
         // UI tests that sign in to real servers start from no accounts.
         // Before anything reads the saved list.
@@ -18,11 +22,11 @@ struct SpokenShelfApp: App {
         }
         #endif
         let accounts = Accounts()
-        _accounts = State(initialValue: accounts)
         // The demo when it was asked for, else the account last on screen.
-        _model = State(initialValue: Self.isHostingUnitTests ? nil
-            : AppModel(environment: DemoMode.isActive ? .demo : accounts.activeEnvironment))
-    }
+        let model = isHostingUnitTests ? nil
+            : AppModel(environment: DemoMode.isActive ? .demo : accounts.activeEnvironment)
+        return (accounts, model)
+    }()
 
     /// True when this process was launched only to host the unit tests.
     /// (UI tests launch the app as its own process, without this variable,
