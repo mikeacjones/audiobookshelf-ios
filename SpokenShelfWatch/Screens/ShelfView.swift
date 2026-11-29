@@ -107,13 +107,13 @@ private struct ShelfRow: View {
     static func detail(_ book: WatchShelfBook) -> String {
         if book.isFinished { return "\(book.author) · Finished" }
         guard book.position > 0, book.duration > book.position else { return book.author }
-        return "\(book.author) · \(TimeFormat.left(book.duration - book.position))"
+        return "\(book.author) · \(TimeFormat.left(book.timeLeft))"
     }
 
     static func spokenDetail(_ book: WatchShelfBook) -> String {
         if book.isFinished { return "Finished" }
         guard book.position > 0, book.duration > book.position else { return "Not started" }
-        return "\(TimeFormat.spoken(book.duration - book.position)) left"
+        return "\(TimeFormat.spoken(book.timeLeft)) left"
     }
 }
 

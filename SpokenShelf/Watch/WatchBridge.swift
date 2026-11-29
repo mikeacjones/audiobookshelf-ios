@@ -49,7 +49,8 @@ final class WatchBridge {
                 loaded: model.player.loadedItem,
                 loadedChapters: model.player.chapters,
                 progress: model.cache.progress,
-                chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] }
+                chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] },
+                timeRate: { model.watchTimeRate(for: $0) }
             )
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishShelf() }
@@ -83,7 +84,8 @@ final class WatchBridge {
         guard let model else { return }
         let state = withObservationTracking {
             PhonePlayerState.make(player: model.player, sleepTimer: model.sleepTimer, history: model.history,
-                                  scope: model.settings.scrubberScope, now: .now)
+                                  scope: model.settings.scrubberScope,
+                                  timeRate: model.watchTimeRate(for: model.player.loadedItem?.id), now: .now)
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishPlayer() }
         }
@@ -136,6 +138,15 @@ final class WatchBridge {
     }
 }
 
+extension AppModel {
+    /// The speed the watch should show a book's time left at, or nil for
+    /// book time: the phone's time setting and that book's speed.
+    func watchTimeRate(for itemID: String?) -> Double? {
+        let rate = Double(listeningTime.rate(for: itemID))
+        return abs(rate - 1) < 0.005 ? nil : rate
+    }
+}
+
 extension WatchShelf {
     /// The most books the watch shelf holds.
     static let bookLimit = 12
@@ -153,7 +164,8 @@ extension WatchShelf {
         loaded: LibraryItem?,
         loadedChapters: [BookChapter],
         progress: [String: MediaProgress],
-        chapters: (String) -> [BookChapter]
+        chapters: (String) -> [BookChapter],
+        timeRate: (String) -> Double? = { _ in nil }
     ) -> WatchShelf {
         var seen = Set<String>()
         var books: [WatchShelfBook] = []
@@ -168,7 +180,8 @@ extension WatchShelf {
                 position: ((saved?.currentTime ?? 0) / 60).rounded(.down) * 60,
                 isFinished: saved?.isFinished ?? false,
                 place: place,
-                chapters: place == .current && !loadedChapters.isEmpty ? loadedChapters : chapters(item.id)
+                chapters: place == .current && !loadedChapters.isEmpty ? loadedChapters : chapters(item.id),
+                timeRate: timeRate(item.id)
             ))
         }
         if let loaded { add(loaded, .current) }
@@ -182,7 +195,7 @@ extension PhonePlayerState {
     /// The player as the watch should see it at `now`.
     @MainActor
     static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory,
-                     scope: ScrubberScope = .chapter, now: Date) -> PhonePlayerState {
+                     scope: ScrubberScope = .chapter, timeRate: Double? = nil, now: Date) -> PhonePlayerState {
         guard let item = player.loadedItem else { return PhonePlayerState(asOf: now) }
         let timer: PhonePlayerState.SleepTimer = switch sleepTimer.mode {
         case .off: .off
@@ -211,6 +224,7 @@ extension PhonePlayerState {
             sleepTimer: timer,
             sleepChaptersLeft: chaptersLeft,
             progressScope: scope,
+            timeRate: timeRate,
             undo: undo
         )
     }

@@ -377,6 +377,33 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(older.sleepTimer, .endOfChapter)
     }
 
+    /// The phone decides whether time left is shown at the playback speed
+    /// and sends the speed to use; the watch only divides.
+    func test_timeLeftFollowsTheRateThePhoneGivesAndOlderStatesStillDecode() throws {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0,
+                                     progressScope: .book, timeRate: 2)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 100, accuracy: 0.01, "200 s of book at 2x")
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.remaining(at: t0) ?? 0, 200, accuracy: 0.01, "the bar itself stays in book time")
+        state.timeRate = nil
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 200, accuracy: 0.01)
+        state.timeRate = 0
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 200, accuracy: 0.01, "a rate that is no speed is ignored")
+
+        var onShelf = WatchShelfBook(id: "2", title: "B", author: "A", duration: 3600, position: 600, isFinished: false, place: .inProgress, chapters: [], timeRate: 1.5)
+        XCTAssertEqual(onShelf.timeLeft, 2000, accuracy: 0.01)
+        onShelf.timeRate = nil
+        XCTAssertEqual(onShelf.timeLeft, 3000, accuracy: 0.01)
+
+        // A phone app from before the field sends neither.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(onShelf)) as? [String: Any])
+        object.removeValue(forKey: "timeRate")
+        XCTAssertNil(try JSONDecoder().decode(WatchShelfBook.self, from: JSONSerialization.data(withJSONObject: object)).timeRate)
+        state.timeRate = 2
+        XCTAssertFalse(state.tellsTheSame(as: PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0, progressScope: .book)),
+                       "a change of rate is news to the watch")
+    }
+
     func test_anUndoIsOfferedOnlyUntilItExpires() {
         let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
         XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)

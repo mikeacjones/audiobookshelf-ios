@@ -67,6 +67,12 @@ public struct RemoteNowPlaying: Equatable, Sendable {
         max(span(at: now).end - position(at: now), 0)
     }
 
+    /// What is left as the watch shows it: at the speed the phone gave
+    /// when its Show Time at Playback Speed is on.
+    public func timeLeft(at now: Date) -> Double {
+        PhonePlayerState.shown(remaining(at: now), at: state.timeRate)
+    }
+
     /// "Sleep in 12 min", "Sleep at end of chapter", or nil when off.
     public func sleepTimerLabel(at now: Date) -> String? {
         switch state.sleepTimer {

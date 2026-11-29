@@ -46,7 +46,7 @@ struct NowPlayingView: View {
                 hasChapters: playing.coversChapter(at: now),
                 progress: playing.progress(at: now),
                 elapsed: playing.elapsed(at: now),
-                remaining: playing.remaining(at: now),
+                remaining: playing.timeLeft(at: now),
                 isPlaying: playing.state.isPlaying,
                 skipBack: playing.state.skipBack,
                 skipForward: playing.state.skipForward,
@@ -197,7 +197,7 @@ private struct NowPlayingLayout<Status: View>: View {
             ProgressView(value: progress)
                 .tint(.accentColor)
                 .accessibilityLabel(hasChapters ? "Chapter progress" : "Book progress")
-                .accessibilityValue("\(TimeFormat.spoken(elapsed)) of \(TimeFormat.spoken(elapsed + remaining))")
+                .accessibilityValue("\(TimeFormat.spoken(elapsed)) in, \(TimeFormat.spoken(remaining)) left")
             HStack {
                 Text(TimeFormat.clock(elapsed))
                 Spacer()

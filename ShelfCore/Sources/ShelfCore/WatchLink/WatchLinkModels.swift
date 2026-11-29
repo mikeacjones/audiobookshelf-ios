@@ -21,6 +21,11 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
     /// Empty when the phone had to leave them out to keep the shelf small;
     /// see `WatchShelf.fitting(bytes:)`.
     public var chapters: [BookChapter]
+    /// The speed to show this book's time left at, when the phone's
+    /// Show Time at Playback Speed is on and the speed is not 1; nil
+    /// means book time. The phone decides, so the watch needs neither
+    /// the setting nor the per-book speeds.
+    public var timeRate: Double?
 
     public init(
         id: String,
@@ -30,8 +35,10 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
         position: Double,
         isFinished: Bool,
         place: Place,
-        chapters: [BookChapter]
+        chapters: [BookChapter],
+        timeRate: Double? = nil
     ) {
+        self.timeRate = timeRate
         self.id = id
         self.title = title
         self.author = author
@@ -46,6 +53,11 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
     public var progress: Double {
         guard duration > 0 else { return 0 }
         return min(max(position / duration, 0), 1)
+    }
+
+    /// Seconds left to listen, at `timeRate` when the phone gave one.
+    public var timeLeft: Double {
+        PhonePlayerState.shown(max(duration - position, 0), at: timeRate)
     }
 }
 
@@ -133,7 +145,16 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     /// added later then reads one it does not know as "not said" instead
     /// of failing to read the whole state.
     public var progressScopeName: String?
+    /// As `WatchShelfBook.timeRate`, for the loaded book.
+    public var timeRate: Double?
     public var undo: Undo?
+
+    /// `bookSeconds` as listening time at `timeRate`; book time when the
+    /// rate is missing or not a usable speed.
+    public static func shown(_ bookSeconds: Double, at timeRate: Double?) -> Double {
+        guard let timeRate, timeRate.isFinite, timeRate > 0.1 else { return bookSeconds }
+        return bookSeconds / timeRate
+    }
 
     public init(
         bookID: String? = nil,
@@ -149,8 +170,10 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         sleepTimer: SleepTimer = .off,
         sleepChaptersLeft: Int? = nil,
         progressScope: ScrubberScope? = nil,
+        timeRate: Double? = nil,
         undo: Undo? = nil
     ) {
+        self.timeRate = timeRate
         self.bookID = bookID
         self.title = title
         self.author = author
