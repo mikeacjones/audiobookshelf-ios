@@ -414,6 +414,38 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("player.scrubber").exists)
     }
 
+    /// At the largest text size the undo showed only "…": the bar does not
+    /// grow, so its text stops growing and the time is kept whole.
+    func testMiniPlayerUndoShowsItsTimeAtTheLargestTextSize() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        app.playFromHome()
+        let mini = app.element("mini.player")
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        mini.tap()
+        let chapters = app.element("player.chapters")
+        for _ in 0..<4 where !chapters.waitForExistence(timeout: 2) || !chapters.isHittable { app.swipeUp() }
+        chapters.tap()
+        // The demo's book stands in its second chapter: back to the first
+        // is a jump of more than a minute, which is offered back.
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        app.buttons["Close player"].firstMatch.tap()
+        let undo = app.element("mini.undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.label.hasPrefix("Back to "))
+        XCTAssertGreaterThan(undo.frame.width, 80, "wide enough for the arrow and a time")
+        XCTAssertTrue(mini.frame.contains(undo.frame), "inside the bar")
+        XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+        // Taking a jump back is a jump too, so the capsule then offers
+        // the way forward again, with another time.
+        let before = undo.label
+        undo.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !undo.exists || undo.label != before }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed, "a tap on it takes the jump back")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

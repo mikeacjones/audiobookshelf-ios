@@ -44,8 +44,15 @@ struct MiniPlayer: View {
                         .background(Capsule().fill(Color.secondary.opacity(0.18)))
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        // The time is the point of it: the title gives
+                        // way, never this.
+                        .fixedSize()
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(1)
+                .accessibilityShowsLargeContentViewer {
+                    Label("Back to \(TimeFormat.clock(offer.from))", systemImage: "arrow.uturn.backward")
+                }
                 .accessibilityLabel("Back to \(TimeFormat.clock(offer.from))")
                 .accessibilityIdentifier("mini.undo")
             }
@@ -53,6 +60,10 @@ struct MiniPlayer: View {
             PlayPauseButton(size: .mini)
         }
         .padding(.horizontal, Spacing.m)
+        // The bar is the system's and does not grow, as a tab bar does
+        // not: its text stops growing where it would no longer fit, and
+        // the largest sizes get the large content viewer on a long press.
+        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .overlay(alignment: .bottom) {
             if placement != .inline {
                 MiniProgressLine().padding(.horizontal, Spacing.l)

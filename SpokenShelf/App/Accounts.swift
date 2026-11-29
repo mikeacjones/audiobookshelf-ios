@@ -14,6 +14,9 @@ final class Accounts {
         let id: String
         /// "user · server", once it has signed in; empty until then.
         var label: String
+        /// The server's address and the user, once it has signed in: two
+        /// saved accounts with the same one are the same account.
+        var identity: String?
     }
 
     private(set) var saved: [Saved]
@@ -39,24 +42,43 @@ final class Accounts {
     var others: [Saved] { saved.filter { $0.id != activeID } }
 
     /// Adds an account with nothing in it yet, ready to be signed in to.
+    /// One that was added before and never signed in to is used again,
+    /// so backing out of adding does not leave a row behind each time.
     @discardableResult
     func add() -> Saved {
+        if let unused = saved.first(where: { $0.label.isEmpty && $0.id != activeID && $0.id != AccountEnvironment.primaryID }) { return unused }
         let account = Saved(id: UUID().uuidString.lowercased(), label: "")
         saved.append(account)
         persist()
         return account
     }
 
+    /// Leaving an account that was added and never signed in to takes
+    /// it off the list: it has nothing, and "Not signed in" rows would
+    /// otherwise pile up. Never the primary: an install from before
+    /// accounts had names can be signed in there with no label yet.
     func activate(_ id: String) {
         guard saved.contains(where: { $0.id == id }) else { return }
+        let left = activeID
         activeID = id
+        if left != id, left != AccountEnvironment.primaryID, saved.first(where: { $0.id == left })?.label.isEmpty == true {
+            AccountEnvironment.live(id: left).eraseEverything()
+            saved.removeAll { $0.id == left }
+        }
         persist()
     }
 
-    func setLabel(_ label: String, for id: String) {
-        guard let index = saved.firstIndex(where: { $0.id == id }), saved[index].label != label else { return }
+    func setLabel(_ label: String, identity: String? = nil, for id: String) {
+        guard let index = saved.firstIndex(where: { $0.id == id }),
+              saved[index].label != label || saved[index].identity != identity else { return }
         saved[index].label = label
+        saved[index].identity = identity
         persist()
+    }
+
+    /// Another saved account that is this same server and user.
+    func twin(of id: String, identity: String) -> Saved? {
+        saved.first { $0.id != id && $0.identity == identity }
     }
 
     /// Removes an account and everything it has on this device. If it was

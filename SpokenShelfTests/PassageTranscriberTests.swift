@@ -116,6 +116,9 @@ final class PassageTranscriberTests: XCTestCase {
     func test_aTranscriptReplacesANoteTheAppWroteAndJoinsOneSomeoneWrote() {
         XCTAssertEqual(BookmarkNote.adding(transcript: " A truth. ", to: "Chapter 2 · 1:47", automatic: true), "“A truth.”")
         XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "My favourite line", automatic: false), "My favourite line\n“A truth.”")
+        // A quotation inside the listener's own line is not a transcript.
+        XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "Mine: “Elementary”", automatic: false), "Mine: “Elementary”\n“A truth.”")
+        XCTAssertEqual(BookmarkNote.adding(transcript: "Again.", to: "Mine: “Elementary”\n“A truth.”", automatic: false), "Mine: “Elementary”\n“Again.”")
         XCTAssertEqual(BookmarkNote.adding(transcript: "Heard better.", to: "My favourite line\n“A truth.”", automatic: false),
                        "My favourite line\n“Heard better.”", "transcribing again replaces the transcript, not the note")
         XCTAssertEqual(BookmarkNote.adding(transcript: "Again.", to: "“A truth.”", automatic: false), "“Again.”")

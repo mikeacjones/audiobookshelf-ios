@@ -395,9 +395,20 @@ final class AppModel {
         return host.isEmpty ? user.username : "\(user.username) · \(host)"
     }
 
+    /// The server's address and the user, lowercased: what makes two
+    /// saved accounts the same account. Nil while signed out.
+    var accountIdentity: String? {
+        guard case .signedIn(let user) = auth.state, user.id != "offline" else { return nil }
+        let address = auth.serverStore.config.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).lowercased()
+        return address.isEmpty ? nil : "\(address)\n\(user.username.lowercased())"
+    }
+
     /// Another account is about to take this one's place on screen: save
     /// where playback is and let go of what only one model may hold.
     func prepareToBeReplaced() {
+        // Spotlight shows the books of the account on screen; the next
+        // account indexes its own at its first sync.
+        if systemSearch.isEnabled { systemSearch.forget() }
         liveUpdates.stop()
         player.saveNow()
         player.teardown()

@@ -40,7 +40,7 @@ private struct ListRow: View {
                 CoverStack(items: list.bookIDs.prefix(3).compactMap { model.knownBook(id: $0) })
                     .frame(width: 72, height: 64)
                 VStack(alignment: .leading) {
-                    Text(list.name).font(.body.weight(.medium))
+                    Text(list.name).font(.body.weight(.medium)).lineLimit(3)
                     Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books")
                         .font(.subheadline).foregroundStyle(.secondary)
                     ListStateLine(list: list)
@@ -208,7 +208,8 @@ struct AddToListSheet: View {
 
     @Environment(BookLists.self) private var lists
     @Environment(\.dismiss) private var dismiss
-    @State private var naming = false
+    /// The kind of list being named, while the name is asked for.
+    @State private var naming: BookList.Kind?
     @State private var name = ""
 
     var body: some View {
@@ -216,8 +217,14 @@ struct AddToListSheet: View {
             let all = lists.lists(libraryID: item.libraryId).filter { lists.canEdit($0) }
             ThemedList {
                 Section {
-                    Button("New Playlist", systemImage: "plus") { name = ""; naming = true }
+                    Button("New Playlist", systemImage: "plus") { name = ""; naming = .playlist }
                         .accessibilityIdentifier("addToList.new")
+                    // Collections are shared with everyone on the server,
+                    // and only those the server lets edit them may make one.
+                    if lists.canEditCollections {
+                        Button("New Collection", systemImage: "plus") { name = ""; naming = .collection }
+                            .accessibilityIdentifier("addToList.newCollection")
+                    }
                 }
                 ForEach(BookList.Kind.allCases, id: \.self) { kind in
                     let ofKind = all.filter { $0.kind == kind }
@@ -235,14 +242,17 @@ struct AddToListSheet: View {
                     Button(role: .close) { dismiss() }.accessibilityIdentifier("addToList.close")
                 }
             }
-            .alert("New Playlist", isPresented: $naming) {
+            .alert(naming == .collection ? "New Collection" : "New Playlist",
+                   isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } }), presenting: naming) { kind in
                 TextField("Name", text: $name)
                 Button("Create") {
-                    if lists.create(kind: .playlist, name: name, libraryID: item.libraryId, bookIDs: [item.id]) != nil { dismiss() }
+                    if lists.create(kind: kind, name: name, libraryID: item.libraryId, bookIDs: [item.id]) != nil { dismiss() }
                 }
                 Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("It starts with “\(item.title)”.")
+            } message: { kind in
+                Text(kind == .collection
+                     ? "It starts with “\(item.title)”. Everyone on the server can see a collection."
+                     : "It starts with “\(item.title)”.")
             }
         }
     }
@@ -260,7 +270,7 @@ struct AddToListSheet: View {
         } label: {
             HStack {
                 VStack(alignment: .leading) {
-                    Text(list.name)
+                    Text(list.name).lineLimit(3)
                     Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books").font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()

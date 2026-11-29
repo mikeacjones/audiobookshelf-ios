@@ -48,7 +48,18 @@ struct SpokenShelfApp: App {
                     .environment(accounts)
                     .environment(\.accountActions, AccountActions(switchTo: switchAccount, add: addAccount, remove: removeAccount))
                     .onChange(of: model.accountLabel, initial: true) { _, label in
-                        if let label, !model.isDemo { accounts.setLabel(label, for: model.environment.id) }
+                        guard let label, !model.isDemo else { return }
+                        let id = model.environment.id
+                        // Signed in to a server and user that are already
+                        // saved: go to that account, with its downloads and
+                        // places, and drop this second copy of it.
+                        if let identity = model.accountIdentity, let twin = accounts.twin(of: id, identity: identity) {
+                            switchAccount(twin.id)
+                            accounts.remove(id)
+                            self.model?.showToast("Already signed in: switched to that account")
+                            return
+                        }
+                        accounts.setLabel(label, identity: model.accountIdentity, for: id)
                     }
             } else {
                 Text("Running unit tests")

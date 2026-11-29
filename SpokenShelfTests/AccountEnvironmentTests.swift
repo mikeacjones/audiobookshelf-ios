@@ -254,4 +254,44 @@ final class UnifiedLibraryTests: XCTestCase {
         XCTAssertTrue(library.sources[1].books.isEmpty)
         XCTAssertFalse(library.sources[1].isSignedIn)
     }
+
+    // MARK: Empty and duplicate accounts
+
+    func test_backingOutOfAddingAnAccountLeavesNoRowBehind() {
+        let defaults = UserDefaults(suiteName: "accounts-tests-\(UUID().uuidString)")!
+        let accounts = Accounts(defaults: defaults)
+        accounts.setLabel("root · a", identity: "http://a\nroot", for: AccountEnvironment.primaryID)
+        let added = accounts.add()
+        accounts.activate(added.id)
+        XCTAssertEqual(accounts.saved.count, 2)
+        // Back to the first without signing in.
+        accounts.activate(AccountEnvironment.primaryID)
+        XCTAssertEqual(accounts.saved.map(\.id), [AccountEnvironment.primaryID], "the unused account is gone")
+        // An unused one that is still listed is used again, not joined by another.
+        let first = accounts.add()
+        XCTAssertEqual(accounts.add().id, first.id)
+        XCTAssertEqual(accounts.saved.count, 2)
+    }
+
+    func test_thePrimaryIsNeverPrunedForHavingNoLabel() {
+        let defaults = UserDefaults(suiteName: "accounts-tests-\(UUID().uuidString)")!
+        let accounts = Accounts(defaults: defaults)
+        // An install from before accounts had labels, launched offline.
+        XCTAssertEqual(accounts.saved.first?.label, "")
+        let added = accounts.add()
+        accounts.activate(added.id)
+        XCTAssertTrue(accounts.saved.contains { $0.id == AccountEnvironment.primaryID })
+    }
+
+    func test_twoSavedAccountsWithTheSameServerAndUserAreRecognised() {
+        let defaults = UserDefaults(suiteName: "accounts-tests-\(UUID().uuidString)")!
+        let accounts = Accounts(defaults: defaults)
+        accounts.setLabel("root · a", identity: "http://a\nroot", for: AccountEnvironment.primaryID)
+        let added = accounts.add()
+        XCTAssertEqual(accounts.twin(of: added.id, identity: "http://a\nroot")?.id, AccountEnvironment.primaryID)
+        XCTAssertNil(accounts.twin(of: added.id, identity: "http://a\nreader"), "another user of the same server is another account")
+        XCTAssertNil(accounts.twin(of: AccountEnvironment.primaryID, identity: "http://a\nroot"), "an account is not its own twin")
+        // And the identity survives a relaunch.
+        XCTAssertEqual(Accounts(defaults: defaults).saved.first?.identity, "http://a\nroot")
+    }
 }

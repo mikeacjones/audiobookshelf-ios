@@ -160,8 +160,13 @@ enum BookmarkNote {
         if passage.count > longestTranscript { passage = String(passage.prefix(longestTranscript)).trimmingCharacters(in: .whitespaces) + "…" }
         let quoted = "“\(passage)”"
         var own = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if own.hasSuffix("”"), let open = own.lastIndex(of: "“") {
-            own = String(own[..<open]).trimmingCharacters(in: .whitespacesAndNewlines)
+        // An earlier transcript is the note's last line, and the whole of
+        // that line, in curly quotes: that is how it is written below.
+        // Quotation marks inside a line someone wrote ("Mine: “Elementary”")
+        // are theirs and stay.
+        let lastLine = own.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        if lastLine.hasPrefix("“"), lastLine.hasSuffix("”"), lastLine.count >= 2 {
+            own = String(own.dropLast(lastLine.count)).trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return automatic || own.isEmpty ? quoted : "\(own)\n\(quoted)"
     }
