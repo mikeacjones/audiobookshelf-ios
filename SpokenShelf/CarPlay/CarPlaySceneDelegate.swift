@@ -177,7 +177,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func addBookmark() {
-        model?.addBookmarkHere()
+        guard let model, !model.isPlayerLocked, !model.settings.limitLockScreenControls else { return }
+        model.addBookmarkHere()
     }
 
     nonisolated func nowPlayingTemplateUpNextButtonTapped(_ nowPlayingTemplate: CPNowPlayingTemplate) {

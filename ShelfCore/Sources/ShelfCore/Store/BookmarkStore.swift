@@ -1,9 +1,6 @@
 import Foundation
 import Observation
 
-/// Bookmarks stored locally first. Every create, edit and delete applies
-/// to the local store at once and is handed to the `Outbox`, which sends
-/// it or keeps it until it can.
 /// A bookmark with what a list across books needs to show beside it.
 public struct BookmarkEntry: Identifiable, Hashable, Sendable {
     public let bookmark: Bookmark
@@ -38,6 +35,9 @@ public struct BookmarkEntry: Identifiable, Hashable, Sendable {
     }
 }
 
+/// Bookmarks stored locally first. Every create, edit and delete applies
+/// to the local store at once and is handed to the `Outbox`, which sends
+/// it or keeps it until it can.
 @Observable
 @MainActor
 public final class BookmarkStore {

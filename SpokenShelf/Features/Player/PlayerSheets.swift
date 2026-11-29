@@ -171,19 +171,30 @@ struct BookmarksSheet: View {
                     BookmarkEntry(bookmark: $0, bookTitle: item.title, bookAuthor: item.authorName, libraryID: item.libraryId)
                 }
             } ?? []
-            BookmarkList(groups: [BookmarkGroup(id: "book", title: nil, entries: entries)]) { entry in
-                player.seek(to: entry.bookmark.time, cause: .bookmark)
-                dismiss()
-            }
-            .overlay {
+            Group {
                 if entries.isEmpty {
-                    ContentUnavailableView {
-                        Label("No Bookmarks", systemImage: "bookmark")
-                    } description: {
-                        Text("Add one to come back to this moment.")
-                    } actions: {
-                        Button("Add Bookmark") { model.addBookmarkHere() }
-                            .accessibilityIdentifier("bookmarks.addFirst")
+                    // On a row, not laid over the sheet: a sheet at half
+                    // height is translucent, and text straight on it has
+                    // whatever is behind for a background.
+                    ThemedList {
+                        Section {
+                            Text("No bookmarks in this book yet. Add one to come back to this moment.")
+                                .accessibilityIdentifier("bookmarks.empty")
+                            Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
+                                .accessibilityIdentifier("bookmarks.addFirst")
+                        }
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
+                                .buttonStyle(.glassProminent)
+                                .accessibilityIdentifier("bookmarks.add")
+                        }
+                    }
+                } else {
+                    BookmarkList(groups: [BookmarkGroup(id: "book", title: nil, entries: entries)], onAdd: { model.addBookmarkHere() }) { entry in
+                        player.seek(to: entry.bookmark.time, cause: .bookmark)
+                        dismiss()
                     }
                 }
             }
@@ -193,12 +204,6 @@ struct BookmarksSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(role: .close) { dismiss() }
                         .accessibilityIdentifier("bookmarks.close")
-                }
-                // The sheet's one primary action, at the trailing edge.
-                ToolbarItem(placement: .primaryAction) {
-                    Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
-                        .buttonStyle(.glassProminent)
-                        .accessibilityIdentifier("bookmarks.add")
                 }
             }
         }

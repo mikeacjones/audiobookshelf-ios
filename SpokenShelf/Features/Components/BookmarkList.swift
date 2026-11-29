@@ -24,22 +24,41 @@ struct BookmarkGroup: Identifiable {
     }
 }
 
+extension Bookmark {
+    /// The note as a row shows it. A note the app wrote ends with the
+    /// bookmark's own time ("Chapter 2 · 1:47"), which the row shows
+    /// beneath anyway, so it is left off here and not said twice.
+    var displayTitle: String {
+        let clock = TimeFormat.clock(time)
+        if title == clock { return "Bookmark" }
+        for separator in [" · ", " - "] where title.hasSuffix(separator + clock) {
+            return String(title.dropLast(separator.count + clock.count))
+        }
+        return title
+    }
+}
+
 /// The one list of bookmarks: in the player's sheet, in Library and
 /// anywhere else they are listed. Tap to go there; swipe, the context menu
-/// or Edit to change the note or delete. It brings its own Edit button;
-/// callers supply what a tap does, any other toolbar items and the empty
-/// state.
+/// or Edit to change the note or delete. It brings its own Edit button,
+/// and the Add button when the caller can add; callers supply what a tap
+/// does, any other toolbar items and the empty state.
 struct BookmarkList: View {
     let groups: [BookmarkGroup]
+    /// Adds a bookmark, where that makes sense (the player's sheet). The
+    /// list places the button, so it can step aside while editing.
+    var onAdd: (() -> Void)?
     let onSelect: (BookmarkEntry) -> Void
 
     @Environment(BookmarkStore.self) private var bookmarks
+    @Environment(\.theme) private var theme
     /// Owned here and handed to both the list and its Edit button, so a
     /// row can tell whether a tap means "go there" or "edit the note".
     @State private var editMode = EditMode.inactive
-    @Environment(\.theme) private var theme
     @State private var editing: Bookmark?
     @State private var note = ""
+
+    private var isEmpty: Bool { groups.allSatisfy(\.entries.isEmpty) }
 
     var body: some View {
         ThemedList {
@@ -52,11 +71,25 @@ struct BookmarkList: View {
             }
         }
         .toolbar {
-            if groups.contains(where: { !$0.entries.isEmpty }) {
+            if !isEmpty {
                 ToolbarItem(placement: .topBarTrailing) { EditButton() }
+            }
+            // The one primary action, at the trailing edge. While editing,
+            // Done is the action that matters and this steps aside.
+            if let onAdd, !editMode.isEditing {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Add Bookmark", systemImage: "plus", action: onAdd)
+                        .buttonStyle(.glassProminent)
+                        .accessibilityIdentifier("bookmarks.add")
+                }
             }
         }
         .environment(\.editMode, $editMode)
+        // Deleting the last row leaves nothing to edit, and no Done button
+        // to leave edit mode with.
+        .onChange(of: isEmpty) { _, empty in
+            if empty { editMode = .inactive }
+        }
         .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("Note", text: $note)
             Button("Save") {
@@ -76,7 +109,7 @@ struct BookmarkList: View {
             } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(entry.bookmark.title).lineLimit(3)
+                        Text(entry.bookmark.displayTitle).lineLimit(3)
                         Text(TimeFormat.clock(entry.bookmark.time))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
@@ -96,7 +129,8 @@ struct BookmarkList: View {
                 ShareLink(item: shareText(entry)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
-            .accessibilityHint("Plays from this bookmark")
+            .accessibilityLabel("\(entry.bookmark.displayTitle), \(TimeFormat.spoken(entry.bookmark.time)) in")
+            .accessibilityHint(editMode.isEditing ? "Edits the note" : "Plays from this bookmark")
             .accessibilityAction(named: "Edit note") { edit(entry.bookmark) }
             .accessibilityAction(named: "Delete") { delete(entry.bookmark) }
             .accessibilityIdentifier("bookmark.row")
@@ -117,6 +151,6 @@ struct BookmarkList: View {
 
     private func shareText(_ entry: BookmarkEntry) -> String {
         let place = [entry.bookTitle, TimeFormat.clock(entry.bookmark.time)].compactMap { $0 }.joined(separator: ", ")
-        return "\(entry.bookmark.title)\n\(place)"
+        return "\(entry.bookmark.displayTitle)\n\(place)"
     }
 }

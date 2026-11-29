@@ -234,7 +234,7 @@ struct BookmarksView: View {
     @AppStorage("bookmarks.sort") private var sort = BookmarkSort.newest
 
     var body: some View {
-        let entries = Self.entries(bookmarks.all(), libraryID: cache.selectedLibraryID, sort: sort)
+        let entries = Self.entries(bookmarks.all(), sort: sort) { model.knownBook(id: $0) != nil }
         Group {
             if entries.isEmpty {
                 ContentUnavailableView("No Bookmarks", systemImage: "bookmark",
@@ -264,16 +264,20 @@ struct BookmarksView: View {
         }
     }
 
-    /// This library's bookmarks: newest first with each book's kept
-    /// together, or by book title and then by time.
-    static func entries(_ all: [BookmarkEntry], libraryID: String?, sort: BookmarkSort) -> [BookmarkEntry] {
-        let mine = all.filter { $0.libraryID == nil || libraryID == nil || $0.libraryID == libraryID }
+    /// The bookmarks of books this device has (the library on screen, and
+    /// downloads): newest first with each book's kept together, or by
+    /// book title and then by time. A bookmark in another library, or in
+    /// a book that has gone, is left out: it could not be played.
+    static func entries(_ all: [BookmarkEntry], sort: BookmarkSort, isKnown: (String) -> Bool) -> [BookmarkEntry] {
+        let mine = all.filter { isKnown($0.bookmark.libraryItemId) }
         switch sort {
         case .newest:
             return mine
         case .book:
             return mine.sorted { a, b in
                 let ta = SortKey.ignoringArticle(a.bookTitle ?? ""), tb = SortKey.ignoringArticle(b.bookTitle ?? "")
+                // A book with no title goes last, not first.
+                if ta.isEmpty != tb.isEmpty { return tb.isEmpty }
                 let order = ta.localizedCaseInsensitiveCompare(tb)
                 if order != .orderedSame { return order == .orderedAscending }
                 if a.bookmark.libraryItemId != b.bookmark.libraryItemId { return a.bookmark.libraryItemId < b.bookmark.libraryItemId }

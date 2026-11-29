@@ -62,24 +62,35 @@ final class BookmarkListTests: XCTestCase {
         XCTAssertEqual(BookmarkEntry.matching("e", in: entries, limit: 1).count, 1)
     }
 
-    func test_libraryListKeepsToTheLibraryAndSorts() {
-        func entry(_ note: String, id: String, book: String?, library: String?, time: Double) -> BookmarkEntry {
+    func test_bookmarksScreenKeepsToBooksThisDeviceHasAndSorts() {
+        func entry(_ note: String, id: String, book: String?, time: Double) -> BookmarkEntry {
             BookmarkEntry(bookmark: Bookmark(libraryItemId: id, title: note, time: time, createdAt: 0),
-                          bookTitle: book, bookAuthor: nil, libraryID: library)
+                          bookTitle: book, bookAuthor: nil, libraryID: nil)
         }
         let all = [
-            entry("z2", id: "z", book: "The Zebra", library: "lib", time: 50),
-            entry("a1", id: "a", book: "An Apple", library: "lib", time: 9),
-            entry("z1", id: "z", book: "The Zebra", library: "lib", time: 5),
-            entry("elsewhere", id: "o", book: "Other", library: "other", time: 1),
-            entry("orphan", id: "gone", book: nil, library: nil, time: 1),
+            entry("z2", id: "z", book: "The Zebra", time: 50),
+            entry("a1", id: "a", book: "An Apple", time: 9),
+            entry("z1", id: "z", book: "The Zebra", time: 5),
+            entry("elsewhere", id: "other-library", book: "Other", time: 1),
+            entry("untitled", id: "downloaded", book: nil, time: 1),
         ]
-        let newest = BookmarksView.entries(all, libraryID: "lib", sort: .newest)
-        XCTAssertEqual(newest.map(\.bookmark.title), ["z2", "a1", "z1", "orphan"], "another library's bookmarks are left out; order kept")
-        let byBook = BookmarksView.entries(all, libraryID: "lib", sort: .book)
-        XCTAssertEqual(byBook.map(\.bookmark.title), ["orphan", "a1", "z1", "z2"], "by title ignoring the article, then by time")
+        let known: Set<String> = ["z", "a", "downloaded"]
+        let newest = BookmarksView.entries(all, sort: .newest) { known.contains($0) }
+        XCTAssertEqual(newest.map(\.bookmark.title), ["z2", "a1", "z1", "untitled"], "a book this device does not have is left out; order kept")
+        let byBook = BookmarksView.entries(all, sort: .book) { known.contains($0) }
+        XCTAssertEqual(byBook.map(\.bookmark.title), ["a1", "z1", "z2", "untitled"], "by title ignoring the article, then by time; no title last")
         XCTAssertEqual(BookmarkGroup.byBook(newest).map(\.title), ["The Zebra", "An Apple", "Unknown Book"], "one group per book")
         XCTAssertEqual(BookmarkGroup.byBook(newest).first?.entries.count, 2)
+    }
+
+    func test_aNoteTheAppWroteIsShownWithoutRepeatingTheTime() {
+        func shown(_ title: String, at time: Double) -> String {
+            Bookmark(libraryItemId: "b", title: title, time: time, createdAt: 0).displayTitle
+        }
+        XCTAssertEqual(shown("Chapter 2 · 1:47", at: 107), "Chapter 2")
+        XCTAssertEqual(shown("1:47", at: 107), "Bookmark", "a book with no chapters")
+        XCTAssertEqual(shown("Chapter 2 · 1:47", at: 300), "Chapter 2 · 1:47", "not this bookmark's time: left alone")
+        XCTAssertEqual(shown("Meet at 1:47", at: 107), "Meet at 1:47", "a note someone wrote is never trimmed")
     }
 
     func test_libraryOptionsMissingAFieldStillLoad() throws {

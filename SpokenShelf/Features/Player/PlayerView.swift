@@ -55,9 +55,13 @@ struct PlayerView: View {
                 case .sleep: SleepTimerSheet().presentationDetents([.medium, .large])
                 case .chapters: ChaptersSheet()
                 case .bookmarks:
+                    // At half height a sheet is glass, and this one sits over
+                    // the cover: a thicker material keeps a list of notes
+                    // readable whatever the cover's colours.
                     BookmarksSheet()
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
+                        .presentationBackground(.thickMaterial)
                 case .history: PositionHistorySheet()
                 }
             }
@@ -331,26 +335,32 @@ private struct ActionRow: View {
 }
 
 /// Tap shows the bookmarks, where Add Bookmark is; a long press adds one
-/// at once, as a shortcut for something the sheet always offers.
+/// at once, as a shortcut for something the sheet always offers. Not a
+/// `Button`: a button also fires when a long press is let go, however long
+/// it was held, so the two gestures are declared together and the system
+/// picks one.
 private struct BookmarksButton: View {
     let show: () -> Void
     @Environment(AppModel.self) private var model
-    /// Set by the long press, so the touch that ends it does not also
-    /// count as a tap.
-    @State private var addedByLongPress = false
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        ActionButton(title: "Bookmarks", systemImage: "bookmark", identifier: "player.bookmark") {
-            if addedByLongPress { addedByLongPress = false } else { show() }
+        VStack(spacing: Spacing.xs) {
+            Image(systemName: "bookmark").font(.title3)
+            Text("Bookmarks").font(.caption.monospacedDigit()).multilineTextAlignment(.center)
         }
-        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
-            addedByLongPress = model.addBookmarkHere()
-            // If the system delivers no tap for that touch, forget it, so
-            // the next real tap is not swallowed.
-            Task { try? await Task.sleep(for: .milliseconds(700)); addedByLongPress = false }
-        })
+        .frame(maxWidth: .infinity, minHeight: 56)
+        .contentShape(Rectangle())
+        .opacity(isEnabled ? 1 : 0.4)
+        .onTapGesture { if isEnabled { show() } }
+        .onLongPressGesture(minimumDuration: 0.5) { if isEnabled { model.addBookmarkHere() } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bookmarks")
+        .accessibilityAddTraits(.isButton)
         .accessibilityHint("Shows this book's bookmarks. Touch and hold to add one now.")
-        .accessibilityAction(named: "Add bookmark now") { model.addBookmarkHere() }
+        .accessibilityAction { if isEnabled { show() } }
+        .accessibilityAction(named: "Add bookmark now") { if isEnabled { model.addBookmarkHere() } }
+        .accessibilityIdentifier("player.bookmark")
     }
 }
 

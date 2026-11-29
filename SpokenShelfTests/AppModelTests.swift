@@ -482,3 +482,56 @@ final class LiveUpdatesTests: XCTestCase {
         XCTAssertFalse(model.liveUpdates.isRunning, "the demo has no server to listen to")
     }
 }
+
+
+@MainActor
+final class BookmarkActionTests: XCTestCase {
+    private var model: AppModel!
+
+    override func setUp() async throws {
+        model = AppModel(isDemo: true)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        model = nil
+    }
+
+    private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+    func test_addingWhereOneAlreadyIsKeepsItsNote() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.bookmarks.bookmarks(for: $0.id).isEmpty })
+        await model.player.load(item: book)
+        XCTAssertTrue(model.addBookmarkHere())
+        await settle()
+        let added = try XCTUnwrap(model.bookmarks.bookmarks(for: book.id).first)
+        await model.bookmarks.rename(added, to: "My precious note")
+
+        XCTAssertTrue(model.addBookmarkHere(), "the same second again")
+        await settle()
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["My precious note"], "the note someone wrote is kept")
+        XCTAssertEqual(model.toast, "Already bookmarked here")
+
+        XCTAssertTrue(model.addBookmarkHere(note: "A new note, asked for"))
+        await settle()
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["A new note, asked for"], "a note given on purpose replaces it")
+    }
+
+    func test_playingADeletedBookmarkSaysSoAndPlaysNothing() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let bookmark = await model.bookmarks.add(itemID: book.id, time: 40, title: "soon gone")
+        await model.bookmarks.delete(bookmark)
+        XCTAssertFalse(model.play(bookmark: bookmark))
+        XCTAssertEqual(model.toast, "That bookmark was removed")
+        XCTAssertNil(model.player.loadedItem)
+    }
+
+    func test_playingABookmarkOfABookThisDeviceDoesNotHaveSaysSo() async {
+        let bookmark = await model.bookmarks.add(itemID: "a-book-in-another-library", time: 5, title: "elsewhere")
+        XCTAssertFalse(model.play(bookmark: bookmark))
+        XCTAssertEqual(model.toast, "That book is no longer in your library")
+    }
+}

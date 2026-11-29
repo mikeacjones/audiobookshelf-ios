@@ -78,7 +78,9 @@ struct SearchView: View {
         .listStyle(.insetGrouped)
         .themedScreen()
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Titles, authors, narrators, series, bookmarks")
+        // A bookmark edited or deleted elsewhere must not linger here.
+        .onChange(of: bookmarks.revision) { _, _ in searchBookmarks(query) }
+        .searchable(text: $query, prompt: "Books, people, series, bookmarks")
         .searchFocused($searchFocused)
         .onChange(of: model.searchFocusRequests, initial: true) { old, new in
             // A request made before this tab was first shown still counts.
@@ -90,7 +92,7 @@ struct SearchView: View {
             // Same run loop turn as the keystroke: no timer to feel.
             let signpost = PerfSignpost.begin("Search query")
             results = cache.searchIndex.search(new)
-            bookmarkResults = BookmarkEntry.matching(new, in: bookmarks.all())
+            searchBookmarks(new)
             PerfSignpost.end("Search query", signpost)
             serverBooks = serverBooks.filter { book in !results.bookIDs.contains(book.id) && matchesStill(book, new) }
         }
@@ -108,6 +110,8 @@ struct SearchView: View {
                 }
             }
         }
+        // After Books: a note that matches is the listener's own words.
+        bookmarkSection
         if !results.seriesNames.isEmpty {
             Section("Series") {
                 ForEach(results.seriesNames, id: \.self) { name in
@@ -135,7 +139,6 @@ struct SearchView: View {
                 }
             }
         }
-        bookmarkSection
     }
 
     /// Bookmarks whose note or book matches: the one place to search them.
@@ -149,7 +152,7 @@ struct SearchView: View {
                     } label: {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(entry.bookmark.title).lineLimit(2)
+                                Text(entry.bookmark.displayTitle).lineLimit(2)
                                 Text([entry.bookTitle, TimeFormat.clock(entry.bookmark.time)].compactMap { $0 }.joined(separator: " · "))
                                     .font(.footnote.monospacedDigit())
                                     .foregroundStyle(.secondary)
@@ -165,6 +168,10 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    private func searchBookmarks(_ text: String) {
+        bookmarkResults = BookmarkEntry.matching(text, in: bookmarks.all().filter { model.knownBook(id: $0.bookmark.libraryItemId) != nil })
     }
 
     private func remember() {

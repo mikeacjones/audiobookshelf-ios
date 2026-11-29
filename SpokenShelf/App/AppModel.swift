@@ -470,26 +470,44 @@ final class AppModel {
 
     /// Bookmarks the position of the loaded book, noted with the chapter
     /// and the time unless a note is given. The one way to add a bookmark:
-    /// the player, CarPlay and Shortcuts all call it.
+    /// the player, CarPlay and Shortcuts all call it. A second already
+    /// bookmarked keeps its note unless a new one is given: the server
+    /// holds one bookmark per second, and adding must never cost a note
+    /// someone wrote.
     @discardableResult
     func addBookmarkHere(note: String? = nil) -> Bool {
         guard let item = player.loadedItem else { return false }
         let time = player.currentTime
+        let given = note.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        if given == nil, bookmarks.bookmarks(for: item.id).contains(where: { $0.time == BookmarkStore.key(time) }) {
+            showToast("Already bookmarked here")
+            return true
+        }
         let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        let title = note.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 } ?? automatic
         Task {
-            await bookmarks.add(itemID: item.id, time: time, title: title)
+            await bookmarks.add(itemID: item.id, time: time, title: given ?? automatic)
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             showToast("Bookmark added")
         }
         return true
     }
 
+    /// A book this device can show and play: in the library on screen, or
+    /// downloaded.
+    func knownBook(id: String) -> LibraryItem? {
+        cache.book(id: id) ?? downloads.cachedItem(for: id)
+    }
+
     /// Plays a book from one of its bookmarks, wherever the bookmark was
-    /// listed. False when the book is no longer known on this device.
+    /// listed. False, saying why, when the bookmark has since been deleted
+    /// or its book is not one this device has.
     @discardableResult
     func play(bookmark: Bookmark) -> Bool {
-        guard let item = cache.book(id: bookmark.libraryItemId) ?? downloads.cachedItem(for: bookmark.libraryItemId) else {
+        guard bookmarks.bookmarks(for: bookmark.libraryItemId).contains(where: { $0.time == bookmark.time }) else {
+            showToast("That bookmark was removed")
+            return false
+        }
+        guard let item = knownBook(id: bookmark.libraryItemId) else {
             showToast("That book is no longer in your library")
             return false
         }

@@ -167,10 +167,48 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(noted.waitForExistence(timeout: 5), "the note was saved")
         app.element("bookmarks.close").tap()
 
-        // A long press adds one at once and does not open the sheet.
-        button.press(forDuration: 1.0)
+        // A long press adds one at once and does not open the sheet,
+        // however long it is held.
+        button.press(forDuration: 2.5)
         XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.element("bookmarks.add").exists, "the long press is not also a tap")
+        // And the next tap is a tap.
+        button.tap()
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "a tap after a long press opens the sheet")
+
+        // Deleting every bookmark while editing leaves edit mode, so a
+        // bookmark added next is a row to tap, not one stuck with a
+        // delete control.
+        while rows.count > 1 {
+            rows.firstMatch.swipeLeft()
+            let delete = app.buttons["Delete"].firstMatch
+            guard delete.waitForExistence(timeout: 3) else { break }
+            delete.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !delete.exists }, object: nil)], timeout: 3)
+        }
+        app.buttons["Edit"].firstMatch.tap()
+        // The list's own delete control at the row's leading edge, then
+        // its confirmation.
+        rows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 22, dy: 0)).tap()
+        let confirm = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3), "the delete control asks to confirm")
+        confirm.tap()
+        XCTAssertTrue(app.element("bookmarks.empty").waitForExistence(timeout: 5), "every bookmark deleted")
+        app.element("bookmarks.addFirst").tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.exists, "edit mode ended with the last row: the button says Edit, not Done")
+        // Put the noted bookmark back for the rest of the test.
+        app.buttons["Edit"].firstMatch.tap()
+        rows.firstMatch.tap()
+        let again = app.textFields["Note"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
+        let old = (again.value as? String) ?? ""
+        again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Zanzibar passage")
+        app.buttons["Save"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(noted.waitForExistence(timeout: 5))
+        app.element("bookmarks.close").tap()
         // Paused, so that playing from a bookmark later is visible.
         app.element("player.playPause").tap()
         XCTAssertTrue(app.element("player.playPause").waitForLabel("Play", timeout: 10))
