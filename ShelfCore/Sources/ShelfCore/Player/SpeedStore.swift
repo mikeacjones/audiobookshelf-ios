@@ -4,13 +4,20 @@ import Foundation
 @MainActor
 public final class SpeedStore {
     private let defaults: UserDefaults
-    private static let speedKey = "player.speedByBook"
-    private static let boostKey = "player.voiceBoostBooks"
+    public static let speedKey = "player.speedByBook"
+    public static let boostKey = "player.voiceBoostBooks"
     private var speeds: [String: Double]
     private var boosted: Set<String>
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        speeds = defaults.dictionary(forKey: Self.speedKey) as? [String: Double] ?? [:]
+        boosted = Set(defaults.stringArray(forKey: Self.boostKey) ?? [])
+    }
+
+    /// Re-reads both from the defaults, after something else changed them
+    /// (speeds arriving from another device).
+    public func reload() {
         speeds = defaults.dictionary(forKey: Self.speedKey) as? [String: Double] ?? [:]
         boosted = Set(defaults.stringArray(forKey: Self.boostKey) ?? [])
     }

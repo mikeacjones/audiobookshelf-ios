@@ -154,6 +154,22 @@ final class AppModel {
 
     var service: LibraryService { LibraryService(client: auth.client) }
 
+    /// Settings kept in step across the listener's devices through
+    /// iCloud. Nil in the demo, which has no settings of its own to keep.
+    @ObservationIgnored private(set) lazy var settingsSync: SettingsSync? = {
+        guard !isDemo else { return nil }
+        let sync = SettingsSync(
+            defaults: .standard, cloud: UbiquitousCloudStore(),
+            keys: SettingsStore.syncedKeys + [SpeedStore.speedKey, SpeedStore.boostKey, "bookmarks.sort"],
+            prefixes: ["library.options."]
+        )
+        sync.onPulled = { [weak self] _ in
+            self?.settings.reload()
+            self?.player.speeds?.reload()
+        }
+        return sync
+    }()
+
     /// Changes pushed by the server while the app is open.
     @ObservationIgnored private(set) lazy var liveUpdates = LiveUpdates(model: self)
 
@@ -292,6 +308,7 @@ final class AppModel {
         // Only now, with the first sync done: never on the way to the
         // first frame.
         liveUpdates.start()
+        settingsSync?.start()
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?

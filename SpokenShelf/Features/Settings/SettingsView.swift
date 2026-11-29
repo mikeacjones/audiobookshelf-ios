@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    /// Redraws the iCloud switch: its value lives in SettingsSync.
+    @State private var syncToggled = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -105,6 +107,15 @@ struct SettingsView: View {
                     if settings.autoSleepTimer {
                         DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
                         DatePicker("Until", selection: minuteBinding($settings.autoSleepEnd), displayedComponents: .hourAndMinute)
+                    }
+                }
+
+                if let sync = model.settingsSync {
+                    Section {
+                        Toggle("Sync Settings with iCloud", isOn: Binding(get: { sync.isEnabled }, set: { sync.isEnabled = $0; syncToggled.toggle() }))
+                            .id(syncToggled)
+                    } footer: {
+                        Text("Keeps these settings, your themes and each book's speed the same on your devices. Sign-in details and downloads stay on this device.")
                     }
                 }
 

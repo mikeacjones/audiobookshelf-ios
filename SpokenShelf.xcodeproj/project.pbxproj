@@ -40,6 +40,7 @@
 		307524409ADAE771742587E6 /* AdversarialTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */; };
 		316A414343131A6B714EFF6D /* ShelfCore in Frameworks */ = {isa = PBXBuildFile; productRef = 54F468A1EACDE72C61390A33 /* ShelfCore */; };
 		31DF5FA191A6B6312C39BE48 /* demo-cover-li-pride-and-prejudice.jpg in Resources */ = {isa = PBXBuildFile; fileRef = B5897F8FC99E41CF33608890 /* demo-cover-li-pride-and-prejudice.jpg */; };
+		3299A4E64DBBB8B7A2EBFF7B /* SettingsSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */; };
 		33F27805B674F3B1599FFB90 /* AutomaticDownloadsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEF77D3D98ACABC05748C6E9 /* AutomaticDownloadsTests.swift */; };
 		35AD8CC1662C4A69044310D2 /* HTMLText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 342F8148D1B7EFE2599B08B2 /* HTMLText.swift */; };
 		35F1C53A636FF602A08B02D6 /* demo-cover-li-the-marvelous-land-of-oz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = CC206504CFF1CB52CE347784 /* demo-cover-li-the-marvelous-land-of-oz.jpg */; };
@@ -161,6 +162,7 @@
 		D7C09AB81CAB789DB1AEADDE /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3E32248E9D231758686EF4F9 /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg */; };
 		D9331665BE328B89594E45A3 /* OpenIDSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */; };
 		D958AF1AE1FD57B03F0C7CD5 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AB5C1D78139BA8501B1494E /* SettingsView.swift */; };
+		D9B5DBC35B023A22D94D23FD /* SettingsSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6CE28D2372B0649045A20047 /* SettingsSync.swift */; };
 		DBAF9BD209A81F45BD70F66D /* DemoServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 860B51019C8D78831DAEE184 /* DemoServer.swift */; };
 		E1B43BCA136C11BE16F8C1DD /* WatchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0BCC9C9E4BB4FD3CA399C381 /* WatchModel.swift */; };
 		E9B3D59C8F1B28C5189876D8 /* ThemeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF542FDE4CBCF37163D7339D /* ThemeTests.swift */; };
@@ -323,6 +325,7 @@
 		6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PerformanceTests.swift; sourceTree = "<group>"; };
 		6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OpenIDSignIn.swift; sourceTree = "<group>"; };
 		6CA447FAFA12B9C77CA4DFF1 /* QuickAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickAction.swift; sourceTree = "<group>"; };
+		6CE28D2372B0649045A20047 /* SettingsSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSync.swift; sourceTree = "<group>"; };
 		6E22CF7E8D3C1887DEB39778 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		6EC549A105C9249EAC7EA588 /* demo-cover-li-the-adventures-of-tom-sawyer.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-adventures-of-tom-sawyer.jpg"; sourceTree = "<group>"; };
 		722BA1FBAAD89FBF0B9505C5 /* ShelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfView.swift; sourceTree = "<group>"; };
@@ -411,6 +414,7 @@
 		E03C7B83E586C0DD74BC3EDB /* AtkinsonHyperlegibleNext-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "AtkinsonHyperlegibleNext-Regular.ttf"; sourceTree = "<group>"; };
 		E25CD3F9F1A087B70B781F3F /* SOURCES.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = SOURCES.md; sourceTree = "<group>"; };
 		E467675998E88CBA85762968 /* OFL-Manrope.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Manrope.txt"; sourceTree = "<group>"; };
+		E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSyncTests.swift; sourceTree = "<group>"; };
 		EB1BFAC06A7F721381169163 /* demo-cover-li-treasure-island.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-treasure-island.jpg"; sourceTree = "<group>"; };
 		EB48635D0BCBE6D84D16A6D5 /* WatchRemoteUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchRemoteUITests.swift; sourceTree = "<group>"; };
 		EBB1B4308D9E30EFCD67AF5B /* demo-cover-li-around-the-world-in-eighty-days.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-around-the-world-in-eighty-days.jpg"; sourceTree = "<group>"; };
@@ -473,6 +477,7 @@
 				83DE4A402CC9294B546486D6 /* PlaybackTests.swift */,
 				D0B02B237D9462F03D97E7A3 /* ServerAddressTests.swift */,
 				80C321FBDD8F22E97E4D4909 /* ServerEventsTests.swift */,
+				E6A5E59332551FD033A737FA /* SettingsSyncTests.swift */,
 				FA8F887A2BE208AB05003650 /* SettingsTests.swift */,
 				AF542FDE4CBCF37163D7339D /* ThemeTests.swift */,
 				4580CB08840658C9B33B6977 /* UpNextQueueMoveTests.swift */,
@@ -711,6 +716,7 @@
 				9E86CBEE4FB0338CA06726A8 /* MetricKitReporter.swift */,
 				6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */,
 				82478FE7E5F716DF46B002F2 /* SettingsStore.swift */,
+				6CE28D2372B0649045A20047 /* SettingsSync.swift */,
 			);
 			path = Core;
 			sourceTree = "<group>";
@@ -1245,6 +1251,7 @@
 				3B66C5C758D0021AFBB4FECD /* SearchView.swift in Sources */,
 				3D45C4BAFE4365516F8721B2 /* SeriesDetailView.swift in Sources */,
 				A145BF503044AD9C49F73736 /* SettingsStore.swift in Sources */,
+				D9B5DBC35B023A22D94D23FD /* SettingsSync.swift in Sources */,
 				D958AF1AE1FD57B03F0C7CD5 /* SettingsView.swift in Sources */,
 				8B0CC3C4977054D9A51C3DDD /* ShelfCoreNames.swift in Sources */,
 				8AD01468C7BCF864033F0522 /* SpokenShelfApp.swift in Sources */,
@@ -1279,6 +1286,7 @@
 				83061DF904602D1765BDC7F7 /* PlaybackTests.swift in Sources */,
 				C6DD2ACD46382204669EF5B9 /* ServerAddressTests.swift in Sources */,
 				BED1483DCF1388BE1A9F2198 /* ServerEventsTests.swift in Sources */,
+				3299A4E64DBBB8B7A2EBFF7B /* SettingsSyncTests.swift in Sources */,
 				194778C76309337BF460126B /* SettingsTests.swift in Sources */,
 				E9B3D59C8F1B28C5189876D8 /* ThemeTests.swift in Sources */,
 				8B14024135EAA38BCBA6CE94 /* UpNextQueueMoveTests.swift in Sources */,
