@@ -118,6 +118,10 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     public var skipBack: Double
     public var skipForward: Double
     public var sleepTimer: SleepTimer
+    /// With `sleepTimer == .endOfChapter`: how many chapter ends are left,
+    /// when more than one. A field of its own, not a new case, so a watch
+    /// app from before it still reads the state (as "end of chapter").
+    public var sleepChaptersLeft: Int?
     public var undo: Undo?
 
     public init(
@@ -132,6 +136,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         skipBack: Double = 15,
         skipForward: Double = 30,
         sleepTimer: SleepTimer = .off,
+        sleepChaptersLeft: Int? = nil,
         undo: Undo? = nil
     ) {
         self.bookID = bookID
@@ -145,6 +150,7 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         self.skipBack = skipBack
         self.skipForward = skipForward
         self.sleepTimer = sleepTimer
+        self.sleepChaptersLeft = sleepChaptersLeft
         self.undo = undo
     }
 

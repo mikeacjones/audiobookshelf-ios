@@ -70,6 +70,7 @@
 		5A39E1116E4B1AC0D1B16DBE /* AppearanceUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB7559ACD97EF227995F4295 /* AppearanceUITests.swift */; };
 		5CD389C69EC3503E396F18D1 /* demo-cover-li-the-murder-on-the-links.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D302C8812848A3B9F8CD4DF8 /* demo-cover-li-the-murder-on-the-links.jpg */; };
 		5DCE10F1689B1A5970845505 /* AppLifecycle+iPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */; };
+		5E2C848591A405513FCC406B /* sleep-chime.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 4414957EC8107A3F67F1FBCD /* sleep-chime.m4a */; };
 		6116342C32E5A6C8986CEB7F /* demo-cover-li-the-memoirs-of-sherlock-holmes.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 257521F46C79C7B67B210E39 /* demo-cover-li-the-memoirs-of-sherlock-holmes.jpg */; };
 		611A8D676D8EB7A83BA2A247 /* DemoPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = B839C7304FE16837B13A95F0 /* DemoPhone.swift */; };
 		62609BA221E7DDAC2D293053 /* JetBrainsMono-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6235F19B99393C87FC2A0604 /* JetBrainsMono-Medium.ttf */; };
@@ -293,6 +294,7 @@
 		3F2E1B06EAAE1406B12C2D37 /* demo-cover-li-the-invisible-man.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-invisible-man.jpg"; sourceTree = "<group>"; };
 		3FF2C83FB4C95C2224253A89 /* OFL-Literata.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-Literata.txt"; sourceTree = "<group>"; };
 		4089A79426D49299AEB1286F /* PlayerScrubber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerScrubber.swift; sourceTree = "<group>"; };
+		4414957EC8107A3F67F1FBCD /* sleep-chime.m4a */ = {isa = PBXFileReference; path = "sleep-chime.m4a"; sourceTree = "<group>"; };
 		4580CB08840658C9B33B6977 /* UpNextQueueMoveTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextQueueMoveTests.swift; sourceTree = "<group>"; };
 		458AA813E2BE55B220561733 /* OfflineModeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfflineModeTests.swift; sourceTree = "<group>"; };
 		4781360E5D3B503C1CE0AC53 /* demo-audio-scandal-in-bohemia-1.m4a */ = {isa = PBXFileReference; path = "demo-audio-scandal-in-bohemia-1.m4a"; sourceTree = "<group>"; };
@@ -629,6 +631,14 @@
 			path = Login;
 			sourceTree = "<group>";
 		};
+		5C83501514AD545FAC97C972 /* Sounds */ = {
+			isa = PBXGroup;
+			children = (
+				4414957EC8107A3F67F1FBCD /* sleep-chime.m4a */,
+			);
+			path = Sounds;
+			sourceTree = "<group>";
+		};
 		5D6C5558F3FA81EBA972A6C6 /* Fixtures */ = {
 			isa = PBXGroup;
 			children = (
@@ -739,6 +749,7 @@
 			isa = PBXGroup;
 			children = (
 				36A7DB27C0A6A47DE3F7630A /* Fonts */,
+				5C83501514AD545FAC97C972 /* Sounds */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -1157,6 +1168,7 @@
 				6CFEB8C7A34A4A337A6A27BA /* demo-cover-li-the-wonderful-wizard-of-oz.jpg in Resources */,
 				1F2A94019B48D1760DE598A6 /* demo-cover-li-treasure-island.jpg in Resources */,
 				B38477C3D0D326A197699576 /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg in Resources */,
+				5E2C848591A405513FCC406B /* sleep-chime.m4a in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

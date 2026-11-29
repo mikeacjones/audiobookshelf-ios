@@ -55,7 +55,9 @@ public struct RemoteNowPlaying: Equatable, Sendable {
             let left = deadline.timeIntervalSince(now)
             guard left > 0 else { return nil }
             return left < 60 ? "Sleep in under a minute" : "Sleep in \(Int((left / 60).rounded(.up))) min"
-        case .endOfChapter: return "Sleep at end of chapter"
+        case .endOfChapter:
+            guard let left = state.sleepChaptersLeft, left > 1 else { return "Sleep at end of chapter" }
+            return "Sleep after \(left) chapters"
         case .endOfBook: return "Sleep at end of book"
         }
     }

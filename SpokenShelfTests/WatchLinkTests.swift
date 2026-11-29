@@ -312,6 +312,24 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertTrue(timed.isSleepTimerOn)
     }
 
+    /// The chapter count travels in a field of its own, so a watch app
+    /// from before it still decodes the state and shows "end of chapter".
+    func test_sleepAfterSeveralChaptersIsLabelledAndOlderStatesStillDecode() throws {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", duration: 300, asOf: t0,
+                                     sleepTimer: .endOfChapter, sleepChaptersLeft: 3)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep after 3 chapters")
+        state.sleepChaptersLeft = 1
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep at end of chapter")
+
+        // What an older phone sends has no such field.
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+        object.removeValue(forKey: "sleepChaptersLeft")
+        let older = try JSONDecoder().decode(PhonePlayerState.self, from: JSONSerialization.data(withJSONObject: object))
+        XCTAssertNil(older.sleepChaptersLeft)
+        XCTAssertEqual(older.sleepTimer, .endOfChapter)
+    }
+
     func test_anUndoIsOfferedOnlyUntilItExpires() {
         let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
         XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)

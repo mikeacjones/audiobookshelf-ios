@@ -62,6 +62,7 @@ struct SleepTimerSheet: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var minutes = 30
+    @AppStorage("sleep.chapterCount") private var chapters = 1
 
     var body: some View {
         NavigationStack {
@@ -71,6 +72,9 @@ struct SleepTimerSheet: View {
                         let _ = timer.tickCount
                         LabeledContent("Remaining", value: timer.remaining.map { TimeFormat.clock($0) } ?? "")
                             .font(.body.monospacedDigit())
+                        if let left = timer.chaptersLeft, left > 1 {
+                            LabeledContent("Stops After", value: "\(left) Chapters")
+                        }
                         Button("Turn Off Timer", role: .destructive) { timer.cancel(); dismiss() }
                     }
                 }
@@ -86,8 +90,17 @@ struct SleepTimerSheet: View {
                     .accessibilityIdentifier("sleep.start")
                 }
                 Section {
-                    Button("End of Chapter") { timer.startEndOfChapter(); dismiss() }
-                        .disabled(player.chapters.isEmpty)
+                    // The stepper sits beside the label that shows its value.
+                    Stepper(value: $chapters, in: SleepTimer.chapterCountRange) {
+                        Button(chapters == 1 ? "End of Chapter" : "After \(chapters) Chapters") {
+                            timer.start(chapters: chapters)
+                            dismiss()
+                        }
+                        .accessibilityIdentifier("sleep.chapters")
+                    }
+                    .accessibilityLabel("Chapters before sleeping")
+                    .accessibilityValue("\(chapters)")
+                    .disabled(player.chapters.isEmpty)
                     Button("End of Book") { timer.startEndOfBook(); dismiss() }
                 } footer: {
                     Text(settings.shakeToExtend ? "Audio fades out over the last 30 seconds. Shake your phone near the end to add more time." : "Audio fades out over the last 30 seconds.")

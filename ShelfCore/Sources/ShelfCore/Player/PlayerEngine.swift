@@ -76,6 +76,10 @@ public final class PlayerEngine {
     /// predates chapter caching.
     @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
+    /// The sound `playSleepChime` plays; the app supplies it from its
+    /// bundle. Nil (as on the watch) means no chime.
+    @ObservationIgnored public var sleepChimeURL: URL?
+    @ObservationIgnored private var sleepChime: AVAudioPlayer?
     @ObservationIgnored public var smartRewindEnabled = true
     @ObservationIgnored public var defaultSpeed: Float = 1.0
     @ObservationIgnored public var rememberSpeedPerBook = true
@@ -254,6 +258,8 @@ public final class PlayerEngine {
     /// opens the server session in the background; a streamed one waits
     /// for the session.
     public func load(item: LibraryItem) async {
+        // A position the sleep timer remembered belongs to the last book.
+        sleepTimer?.playerDidSeek()
         if loadedItem?.id == item.id, !needsLoadOnPlay {
             switch state {
             case .idle, .failed: break
@@ -658,7 +664,10 @@ public final class PlayerEngine {
             return play(applyingSmartRewind: applyingSmartRewind)
         }
         guard let player, let item = loadedItem else { return }
-        if applyingSmartRewind { applySmartRewind(itemID: item.id) }
+        // After the sleep timer stopped playback it decides where to
+        // resume; the rewind for a long pause is not added to its own.
+        let placedBySleepTimer = sleepTimer?.playerWillResume() ?? false
+        if applyingSmartRewind, !placedBySleepTimer { applySmartRewind(itemID: item.id) }
         pauseMarker.clear()
         suppressNextRewind = false
         AudioSession.configureForPlayback()
@@ -707,6 +716,7 @@ public final class PlayerEngine {
             history?.record(itemID: item.id, from: from, to: clamped, cause: cause)
         }
         if cause != .smartRewind && !isPlaying { suppressNextRewind = true }
+        sleepTimer?.playerDidSeek()
         if !tracks.isEmpty, trackIndex(containing: clamped) != trackIndex {
             loadTrack(containing: clamped, autoplay: isPlaying)
         } else {
@@ -1064,10 +1074,22 @@ public final class PlayerEngine {
 
 extension PlayerEngine: SleepTimerHost {
     public var playbackRate: Float { rate }
-    public var currentChapterEnd: Double? { currentChapter?.end }
+    public func chapterEnd(after count: Int) -> Double? {
+        guard let index = currentChapterIndex, !chapters.isEmpty else { return nil }
+        return chapters[min(index + max(count, 0), chapters.count - 1)].end
+    }
 
     public func sleepTimerPause() { pause() }
     public func sleepTimerResume() { play(applyingSmartRewind: false) }
+
+    public func playSleepChime() {
+        guard let url = sleepChimeURL, let chime = try? AVAudioPlayer(contentsOf: url) else { return }
+        // In the playback session that is already active, at a fixed
+        // level: it never changes the system volume.
+        chime.volume = 0.6
+        chime.play()
+        sleepChime = chime
+    }
 
     public func setFadeVolume(_ volume: Float) {
         fadeVolume = min(max(volume, 0), 1)

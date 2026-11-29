@@ -141,6 +141,7 @@ final class AppModel {
         engine.history = history
         engine.speeds = SpeedStore(defaults: isDemo ? DemoMode.defaults : .standard)
         engine.sleepTimer = sleepTimer
+        engine.sleepChimeURL = Bundle.main.url(forResource: "sleep-chime", withExtension: "m4a")
         if isDemo { engine.localURLResolver = { @Sendable url in DemoServer.localFileURL(for: url) } }
         engine.attach(nowPlaying: nowPlaying)
         wire()
@@ -202,6 +203,8 @@ final class AppModel {
         player.defaultSpeed = Float(settings.defaultSpeed)
         sleepTimer.fadeEnabled = settings.sleepTimerFade
         sleepTimer.shakeEnabled = settings.shakeToExtend
+        sleepTimer.chimeEnabled = settings.sleepChime
+        sleepTimer.rewindAfterSleep = TimeInterval(settings.sleepRewind)
         sleepTimer.setDefaultMinutes(settings.sleepTimerMinutes)
         automaticDownloads.rules = .init(
             onPlay: settings.autoDownload,

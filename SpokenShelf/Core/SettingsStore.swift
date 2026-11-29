@@ -41,6 +41,8 @@ final class SettingsStore {
         static let removeFinished = "settings.v2.removeFinished"
         static let sleepMinutes = "settings.v2.sleepMinutes"
         static let sleepFade = "settings.v2.sleepFade"
+        static let sleepChime = "settings.v2.sleepChime"
+        static let sleepRewind = "settings.v2.sleepRewind"
         static let shakeToExtend = "settings.v2.shakeToExtend"
         static let autoSleep = "settings.v2.autoSleep"
         static let autoSleepStart = "settings.v2.autoSleepStart"
@@ -126,6 +128,11 @@ final class SettingsStore {
     var sleepTimerMinutes: Int { didSet { store(sleepTimerMinutes, Key.sleepMinutes) } }
     var sleepTimerFade: Bool { didSet { store(sleepTimerFade, Key.sleepFade) } }
     var shakeToExtend: Bool { didSet { store(shakeToExtend, Key.shakeToExtend) } }
+    var sleepChime: Bool { didSet { store(sleepChime, Key.sleepChime) } }
+    /// Seconds to go back, beyond where the fade began, when the timer
+    /// stops playback. Zero is "Fade Only".
+    var sleepRewind: Int { didSet { store(sleepRewind, Key.sleepRewind) } }
+    static let sleepRewindOptions: [Int] = [0, 60, 120, 300, 600]
     var autoSleepTimer: Bool { didSet { store(autoSleepTimer, Key.autoSleep) } }
     /// Minutes after midnight.
     var autoSleepStart: Int { didSet { store(autoSleepStart, Key.autoSleepStart) } }
@@ -167,6 +174,8 @@ final class SettingsStore {
         removeFinished = string(Key.removeFinished).flatMap(RemoveFinished.init(rawValue:)) ?? .afterOneDay
         sleepTimerMinutes = int(Key.sleepMinutes, 30)
         sleepTimerFade = bool(Key.sleepFade, true)
+        sleepChime = bool(Key.sleepChime, false)
+        sleepRewind = Self.sleepRewindOptions.contains(int(Key.sleepRewind, 0)) ? int(Key.sleepRewind, 0) : 0
         shakeToExtend = bool(Key.shakeToExtend, true)
         autoSleepTimer = bool(Key.autoSleep, false)
         autoSleepStart = int(Key.autoSleepStart, 22 * 60)
@@ -224,7 +233,7 @@ final class SettingsStore {
             "headphonePresses=\(headphonePresses.rawValue)", "limitLockScreenControls=\(limitLockScreenControls)",
             "autoDownload=\(autoDownload)", "nextInSeriesDownload=\(nextInSeriesDownload.rawValue)",
             "downloadCellular=\(downloadOverCellular)", "removeFinished=\(removeFinished.rawValue)",
-            "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)",
+            "sleepMinutes=\(sleepTimerMinutes)", "sleepFade=\(sleepTimerFade)", "shakeToExtend=\(shakeToExtend)", "sleepChime=\(sleepChime)", "sleepRewind=\(sleepRewind)",
             "autoSleep=\(autoSleepTimer)",
             "appearance=\(appearance.rawValue)", "lightTheme=\(lightThemeID)", "darkTheme=\(darkThemeID)", "font=\(fontChoice.rawValue)", "homeShowsFinished=\(homeShowsFinished)",
             "home=\(homeLayout.shown(offline: false).map(\.rawValue).joined(separator: ","))",

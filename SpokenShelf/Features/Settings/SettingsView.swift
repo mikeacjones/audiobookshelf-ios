@@ -93,6 +93,12 @@ struct SettingsView: View {
                     }
                     Toggle("Fade Out", isOn: $settings.sleepTimerFade)
                     Toggle("Shake to Extend", isOn: $settings.shakeToExtend)
+                    Toggle("Chime When It Stops", isOn: $settings.sleepChime)
+                    Picker("Rewind After Sleep", selection: $settings.sleepRewind) {
+                        ForEach(SettingsStore.sleepRewindOptions, id: \.self) { seconds in
+                            Text(seconds == 0 ? "Fade Only" : "\(seconds / 60) min").tag(seconds)
+                        }
+                    }
                     Toggle("Start Automatically", isOn: $settings.autoSleepTimer)
                     if settings.autoSleepTimer {
                         DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)

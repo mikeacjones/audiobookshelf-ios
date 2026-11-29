@@ -185,9 +185,10 @@ extension PhonePlayerState {
         let timer: PhonePlayerState.SleepTimer = switch sleepTimer.mode {
         case .off: .off
         case .duration(let deadline, _): .until(deadline)
-        case .endOfChapter: .endOfChapter
+        case .chapters: .endOfChapter
         case .endOfBook: .endOfBook
         }
+        let chaptersLeft = sleepTimer.chaptersLeft.flatMap { $0 > 1 ? $0 : nil }
         // An offer for another book is not this book's to undo.
         let undo = history.undoOffer.flatMap { offer in
             offer.itemID == item.id
@@ -206,6 +207,7 @@ extension PhonePlayerState {
             skipBack: player.skipBackInterval,
             skipForward: player.skipForwardInterval,
             sleepTimer: timer,
+            sleepChaptersLeft: chaptersLeft,
             undo: undo
         )
     }
