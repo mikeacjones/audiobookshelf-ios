@@ -37,6 +37,13 @@ final class LiveRedesignTests: XCTestCase {
         return auth
     }
 
+    /// Removes the progress a test made on a book. The server deletes a
+    /// progress entry by its own id, not the book's, so it is looked up.
+    private func removeProgress(of itemID: String, _ auth: AuthStore) async {
+        guard let entry: MediaProgress = try? await auth.client.get("/api/me/progress/\(itemID)") else { return }
+        try? await auth.client.delete("/api/me/progress/\(entry.id)")
+    }
+
     /// A book with no progress on the account, so the test can remove the
     /// progress it creates.
     private func untouchedBook(_ service: LibraryService) async throws -> ShelfCore.LibraryItem {
@@ -94,7 +101,7 @@ final class LiveRedesignTests: XCTestCase {
         defer {
             Task { @MainActor in
                 for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
-                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                await removeProgress(of: book.id, auth)
                 auth.signOut()
             }
         }
@@ -118,8 +125,52 @@ final class LiveRedesignTests: XCTestCase {
         XCTAssertLessThanOrEqual(after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.count, 3)
         createdSessions = after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.map(\.id)
         for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
-        try? await auth.client.delete("/api/me/progress/\(book.id)")
+        await removeProgress(of: book.id, auth)
         createdSessions = []
+    }
+
+    /// The real socket: sign in on it, then see this account's own
+    /// changes come back as events.
+    func test_serverEventsReportABookmarkAndASessionsProgress() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let book = try await untouchedBook(service)
+        let events = ServerEvents()
+        await events.start(address: auth.client.baseURL, token: { rejected in
+            if let rejected { return await auth.recoverToken(rejected: rejected) }
+            return await auth.token
+        })
+        let seen = SeenEvents()
+        let listening = Task { for await event in events.events { await seen.add(event) } }
+        defer { listening.cancel() }
+        func next(_ what: String, where match: @escaping @Sendable (ServerEvent) -> Bool) async throws {
+            for _ in 0..<150 {
+                if await seen.take(match) { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("no event: \(what)")
+        }
+        try await next("signed in on the socket") { if case .connected = $0 { return true } else { return false } }
+
+        try await service.createBookmark(itemID: book.id, time: 12, title: "socket test")
+        try await next("the user event carries the bookmark") { event in
+            if case .userChanged(let user) = event { return user.bookmarks?.contains { $0.title == "socket test" } == true }
+            return false
+        }
+        try await service.deleteBookmark(itemID: book.id, time: 12)
+
+        let session = try await service.startPlaybackSession(itemId: book.id, deviceId: "socket-test")
+        try await service.syncSession(sessionId: session.id, body: SessionSyncBody(currentTime: 33, timeListened: 5, duration: book.duration))
+        try await next("the session's progress arrives with its session id") { event in
+            if case .progressChanged(let progress, let sessionID) = event {
+                return progress.libraryItemId == book.id && sessionID == session.id && abs(progress.currentTime - 33) < 1
+            }
+            return false
+        }
+        try await service.closeSession(sessionId: session.id, body: SessionCloseBody(currentTime: 33, timeListened: 0, duration: book.duration))
+        await events.stop()
+        try? await auth.client.delete("/api/sessions/\(session.id)")
+        await removeProgress(of: book.id, auth)
     }
 
     func test_bookmarkCreateEditDeleteRoundTrip() async throws {
@@ -165,7 +216,7 @@ final class LiveRedesignTests: XCTestCase {
         engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
         defer {
             Task { @MainActor in
-                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                await removeProgress(of: book.id, auth)
                 auth.signOut()
             }
         }
@@ -192,6 +243,18 @@ final class LiveRedesignTests: XCTestCase {
         await engine.waitForPendingServerCalls()
         if let sessionID { try? await auth.client.delete("/api/sessions/\(sessionID)") }
         manager.remove(id: book.id)
-        try? await auth.client.delete("/api/me/progress/\(book.id)")
+        await removeProgress(of: book.id, auth)
+    }
+}
+
+/// Events as they arrive, for a test to look through.
+private actor SeenEvents {
+    private var events: [ServerEvent] = []
+    func add(_ event: ServerEvent) { events.append(event) }
+    /// True, removing everything up to it, when an event matches.
+    func take(_ match: (ServerEvent) -> Bool) -> Bool {
+        guard let index = events.firstIndex(where: match) else { return false }
+        events.removeFirst(index + 1)
+        return true
     }
 }

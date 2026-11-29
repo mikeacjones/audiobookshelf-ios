@@ -139,6 +139,7 @@
 		BE0EA824F5EBC9917F69DF0F /* demo-cover-li-adventures-of-huckleberry-finn.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3499DBCE510A32738C4FD537 /* demo-cover-li-adventures-of-huckleberry-finn.jpg */; };
 		BE2EDBCE4B0579238F185ACA /* OfflineModeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 458AA813E2BE55B220561733 /* OfflineModeTests.swift */; };
 		BEBEFDFA30492E1FA711C286 /* AtkinsonHyperlegibleNext-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 35DD5856796D0DB3B4557D79 /* AtkinsonHyperlegibleNext-Bold.ttf */; };
+		BED1483DCF1388BE1A9F2198 /* ServerEventsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C321FBDD8F22E97E4D4909 /* ServerEventsTests.swift */; };
 		BEDD1347AAF540B5CD1168E4 /* ConnectionTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B637487375BB7439BB92A2 /* ConnectionTest.swift */; };
 		BFDE79DE68EF125AE9E69FCB /* ScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A86AC6EAB27C9210E47AF1D1 /* ScreenshotTests.swift */; };
 		C0A86814557E3BC29359262D /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = C3F4386B62BC94071CB3FFBA /* README.md */; };
@@ -334,6 +335,7 @@
 		80697001B059D15042DEEE55 /* LiveRedesignTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveRedesignTests.swift; sourceTree = "<group>"; };
 		807E85F3DC40D50C1660CF61 /* demo-cover-li-les-miserables.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-les-miserables.jpg"; sourceTree = "<group>"; };
 		80B9623FE3452E56A00C32BF /* demo-cover-li-a-christmas-carol.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-a-christmas-carol.jpg"; sourceTree = "<group>"; };
+		80C321FBDD8F22E97E4D4909 /* ServerEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerEventsTests.swift; sourceTree = "<group>"; };
 		822884F8BA5697ADCA097EA8 /* WatchBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridge.swift; sourceTree = "<group>"; };
 		82478FE7E5F716DF46B002F2 /* SettingsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsStore.swift; sourceTree = "<group>"; };
 		83DE4A402CC9294B546486D6 /* PlaybackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackTests.swift; sourceTree = "<group>"; };
@@ -468,6 +470,7 @@
 				528628497F693858EED1DBC7 /* OutboxTests.swift */,
 				83DE4A402CC9294B546486D6 /* PlaybackTests.swift */,
 				D0B02B237D9462F03D97E7A3 /* ServerAddressTests.swift */,
+				80C321FBDD8F22E97E4D4909 /* ServerEventsTests.swift */,
 				FA8F887A2BE208AB05003650 /* SettingsTests.swift */,
 				AF542FDE4CBCF37163D7339D /* ThemeTests.swift */,
 				4580CB08840658C9B33B6977 /* UpNextQueueMoveTests.swift */,
@@ -1271,6 +1274,7 @@
 				92FF518E7B03171B45AAE439 /* OutboxTests.swift in Sources */,
 				83061DF904602D1765BDC7F7 /* PlaybackTests.swift in Sources */,
 				C6DD2ACD46382204669EF5B9 /* ServerAddressTests.swift in Sources */,
+				BED1483DCF1388BE1A9F2198 /* ServerEventsTests.swift in Sources */,
 				194778C76309337BF460126B /* SettingsTests.swift in Sources */,
 				E9B3D59C8F1B28C5189876D8 /* ThemeTests.swift in Sources */,
 				8B14024135EAA38BCBA6CE94 /* UpNextQueueMoveTests.swift in Sources */,

@@ -1,0 +1,289 @@
+import Foundation
+import os
+
+/// What the server says has changed, as the app needs to hear it. The
+/// server's many event names are folded into these few.
+public enum ServerEvent: Sendable {
+    /// Signed in on the socket; events will follow.
+    case connected
+    /// The connection is gone. It is retried; nothing needs doing.
+    case disconnected
+    /// A playback session moved this progress. `sessionID` is the session
+    /// that did it, so a device can ignore the echo of its own.
+    case progressChanged(MediaProgress, sessionID: String?)
+    /// The user's own data changed: progress, bookmarks, hidden series.
+    /// The whole user comes with it, so no fetch is needed.
+    case userChanged(MeResponse)
+    /// Books, series or authors changed in a library.
+    case libraryChanged
+    /// A playlist or a collection changed.
+    case listsChanged
+}
+
+/// One open socket. The seam between the protocol the server speaks and
+/// the network: `URLSessionWebSocketConnector` in the app, a scripted one
+/// in tests.
+public protocol WebSocketConnection: Sendable {
+    func send(_ text: String) async throws
+    /// The next text message; throws when the socket closes or fails.
+    func receive() async throws -> String
+    func close()
+}
+
+public protocol WebSocketConnecting: Sendable {
+    func connect(to url: URL, headers: [String: String]) -> WebSocketConnection
+}
+
+/// Hears about changes on the server as they happen, over the socket the
+/// server offers its own clients. `start` it and read `events`; everything
+/// about the socket stays in here: the framing, signing in, answering
+/// pings, noticing a dead connection, reconnecting with growing pauses and
+/// getting a fresh token when the server says the old one has expired.
+///
+/// It is an accelerator, never a dependency: the app still syncs on launch,
+/// on returning to the foreground and when the network comes back, so a
+/// server or proxy that refuses the socket costs nothing but immediacy.
+/// No frame is ever logged: one of them carries a token.
+public actor ServerEvents {
+    /// The current token, or with a token the server rejected, a
+    /// replacement for it (nil when there is none to be had).
+    public typealias TokenSource = @Sendable (_ rejected: String?) async -> String?
+
+    public nonisolated let events: AsyncStream<ServerEvent>
+    private let continuation: AsyncStream<ServerEvent>.Continuation
+    private let connector: WebSocketConnecting
+    private let pause: @Sendable (Duration) async throws -> Void
+    /// How long the socket may be silent before it is taken for dead. The
+    /// server pings every 25 seconds and allows 20 for the answer.
+    private let silenceLimit: Duration
+    private var run: Task<Void, Never>?
+    private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "events")
+
+    public init(
+        connector: WebSocketConnecting = URLSessionWebSocketConnector(),
+        silenceLimit: Duration = .seconds(50),
+        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    ) {
+        self.connector = connector
+        self.silenceLimit = silenceLimit
+        self.pause = pause
+        (events, continuation) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(64))
+    }
+
+    /// Connects and stays connected until `stop`. Calling it again starts
+    /// afresh with the new address, headers and token source.
+    public func start(address: URL, headers: [String: String] = [:], token: @escaping TokenSource) {
+        stop()
+        let url = Self.socketURL(for: address)
+        run = Task { [weak self] in
+            var failures = 0
+            while !Task.isCancelled {
+                guard let self else { return }
+                let outcome = await self.connectOnce(url: url, headers: headers, token: token)
+                if Task.isCancelled { return }
+                switch outcome {
+                case .wasConnected: failures = 0
+                case .failed: failures += 1
+                case .refused: failures = max(failures + 1, Self.refusedFailures)
+                }
+                do { try await self.pause(Self.backoff(afterFailures: failures)) } catch { return }
+            }
+        }
+    }
+
+    public func stop() {
+        run?.cancel()
+        run = nil
+    }
+
+    // MARK: One connection
+
+    private enum Outcome {
+        /// Signed in at some point: retry soon.
+        case wasConnected
+        /// Never got as far as signing in.
+        case failed
+        /// The server would not have this account's token: retry rarely.
+        case refused
+    }
+
+    private func connectOnce(url: URL, headers: [String: String], token: TokenSource) async -> Outcome {
+        let socket = connector.connect(to: url, headers: headers)
+        var watchdog: Task<Void, Never>?
+        defer {
+            watchdog?.cancel()
+            socket.close()
+        }
+        var signedIn = false
+        var sentToken: String?
+        var askedForFreshToken = false
+        let limit = silenceLimit
+        func feedWatchdog() {
+            watchdog?.cancel()
+            watchdog = Task {
+                try? await Task.sleep(for: limit)
+                if !Task.isCancelled { socket.close() }
+            }
+        }
+        feedWatchdog()
+        do {
+            while !Task.isCancelled {
+                let frame = try await socket.receive()
+                feedWatchdog()
+                switch SocketFrame(frame) {
+                case .open:
+                    try await socket.send("40")
+                case .namespaceConnected:
+                    guard let current = await token(nil) else { return .refused }
+                    sentToken = current
+                    try await socket.send(SocketFrame.event("auth", current))
+                case .ping:
+                    try await socket.send("3")
+                case .event("init", _):
+                    signedIn = true
+                    askedForFreshToken = false
+                    continuation.yield(.connected)
+                case .event("auth_failed", _):
+                    // The socket stays open: sign in again on it, once,
+                    // with a fresh token.
+                    guard !askedForFreshToken, let fresh = await token(sentToken), fresh != sentToken else {
+                        return signedIn ? .wasConnected : .refused
+                    }
+                    askedForFreshToken = true
+                    sentToken = fresh
+                    try await socket.send(SocketFrame.event("auth", fresh))
+                case .event(let name, let payload):
+                    if signedIn, let event = Self.event(named: name, payload: payload) { continuation.yield(event) }
+                case .namespaceClosed:
+                    throw CancellationError()
+                case .other:
+                    break
+                }
+            }
+        } catch {
+            // Closed, failed, timed out or cancelled: all the same here.
+        }
+        if signedIn {
+            continuation.yield(.disconnected)
+            return .wasConnected
+        }
+        return .failed
+    }
+
+    // MARK: Rules, pure so they are tested directly
+
+    /// The server's socket for an address, keeping any path the server is
+    /// installed under.
+    static func socketURL(for address: URL) -> URL {
+        var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) ?? URLComponents()
+        parts.scheme = parts.scheme?.lowercased() == "https" ? "wss" : "ws"
+        let base = parts.path.hasSuffix("/") ? String(parts.path.dropLast()) : parts.path
+        parts.path = base + "/socket.io/"
+        parts.queryItems = [URLQueryItem(name: "EIO", value: "4"), URLQueryItem(name: "transport", value: "websocket")]
+        return parts.url ?? address
+    }
+
+    /// A refusal counts as this many failures, so it waits minutes.
+    static let refusedFailures = 8
+
+    /// 1, 2, 4, 8 … seconds, at most five minutes, with a little
+    /// randomness so many devices do not return in step.
+    static func backoff(afterFailures failures: Int, jitter: Double = Double.random(in: 0...0.25)) -> Duration {
+        let base = min(pow(2, Double(max(failures - 1, 0))), 300)
+        return .seconds(max(base, 1) * (1 + jitter))
+    }
+
+    /// The server's event names folded into `ServerEvent`; nil for the
+    /// ones the app has no use for.
+    static func event(named name: String, payload: Data?) -> ServerEvent? {
+        switch name {
+        case "user_item_progress_updated":
+            guard let payload, let change = try? JSONDecoder().decode(ProgressPayload.self, from: payload) else { return nil }
+            return .progressChanged(change.data, sessionID: change.sessionId)
+        case "user_updated":
+            guard let payload, let user = try? JSONDecoder().decode(MeResponse.self, from: payload) else { return nil }
+            return .userChanged(user)
+        case let name where name.hasPrefix("item_") || name.hasPrefix("items_") || name.hasPrefix("series_")
+            || name.hasPrefix("author_") || name.hasPrefix("authors_") || name.hasPrefix("library_"):
+            return .libraryChanged
+        case let name where name.hasPrefix("playlist_") || name.hasPrefix("collection_"):
+            return .listsChanged
+        default:
+            return nil
+        }
+    }
+
+    private struct ProgressPayload: Decodable {
+        let sessionId: String?
+        let data: MediaProgress
+    }
+}
+
+/// One message of the server's socket protocol (Engine.IO 4 carrying
+/// Socket.IO): a digit or two of type, then JSON.
+enum SocketFrame {
+    case open
+    case namespaceConnected
+    case namespaceClosed
+    case ping
+    /// An event's name and its first argument as JSON.
+    case event(String, Data?)
+    case other
+
+    init(_ text: String) {
+        if text == "2" { self = .ping; return }
+        if text.hasPrefix("42") {
+            let body = Data(text.dropFirst(2).utf8)
+            if let array = try? JSONSerialization.jsonObject(with: body) as? [Any], let name = array.first as? String {
+                let payload = array.count > 1 ? try? JSONSerialization.data(withJSONObject: array[1], options: [.fragmentsAllowed]) : nil
+                self = .event(name, payload)
+                return
+            }
+            self = .other
+            return
+        }
+        if text.hasPrefix("40") { self = .namespaceConnected; return }
+        if text.hasPrefix("41") || text.hasPrefix("44") { self = .namespaceClosed; return }
+        if text.hasPrefix("0") { self = .open; return }
+        self = .other
+    }
+
+    /// An event with one string argument, as the client sends it.
+    static func event(_ name: String, _ argument: String) -> String {
+        let body = (try? JSONSerialization.data(withJSONObject: [name, argument])).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
+        return "42" + body
+    }
+}
+
+/// The app's sockets: `URLSessionWebSocketTask`, with the server's custom
+/// headers on the opening request.
+public struct URLSessionWebSocketConnector: WebSocketConnecting {
+    private let session: URLSession
+
+    public init(session: URLSession = .shared) { self.session = session }
+
+    public func connect(to url: URL, headers: [String: String]) -> WebSocketConnection {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        let task = session.webSocketTask(with: request)
+        // The user event carries every progress entry and bookmark.
+        task.maximumMessageSize = 8 * 1024 * 1024
+        task.resume()
+        return Connection(task: task)
+    }
+
+    private struct Connection: WebSocketConnection {
+        let task: URLSessionWebSocketTask
+
+        func send(_ text: String) async throws { try await task.send(.string(text)) }
+
+        func receive() async throws -> String {
+            while true {
+                if case .string(let text) = try await task.receive() { return text }
+            }
+        }
+
+        func close() { task.cancel(with: .goingAway, reason: nil) }
+    }
+}
