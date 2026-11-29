@@ -96,10 +96,12 @@ struct SleepTimerSheet: View {
                             timer.start(chapters: chapters)
                             dismiss()
                         }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
                         .accessibilityIdentifier("sleep.chapters")
                     }
-                    .accessibilityLabel("Chapters before sleeping")
-                    .accessibilityValue("\(chapters)")
+                    .accessibilityLabel("Stop after chapters")
+                    .accessibilityValue(chapters == 1 ? "This chapter" : "\(chapters) chapters")
                     .disabled(player.chapters.isEmpty)
                     Button("End of Book") { timer.startEndOfBook(); dismiss() }
                 } footer: {

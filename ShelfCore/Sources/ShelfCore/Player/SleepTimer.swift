@@ -72,6 +72,12 @@ public final class SleepTimer {
     /// chapters. A different end at the next tick means playback crossed
     /// into another chapter; a seek clears it, so a jump is never counted.
     @ObservationIgnored private var trackedChapterEnd: Double?
+    /// Where playback was at the last check, to tell running into the
+    /// next chapter from landing in it by a jump.
+    @ObservationIgnored private var trackedPosition: Double?
+    /// The furthest playback can run between two checks and still count
+    /// as having played through a chapter's end.
+    static let longestStepBetweenChecks: Double = 15
     @ObservationIgnored private var lastMinutes = 30
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored public var fadeEnabled = true
@@ -131,8 +137,19 @@ public final class SleepTimer {
     /// one: 1 is the end of the current chapter.
     public func start(chapters: Int) {
         let range = Self.chapterCountRange
-        begin(.chapters(left: min(max(chapters, range.lowerBound), range.upperBound)))
+        var count = min(max(chapters, range.lowerBound), range.upperBound)
+        // No more than the book has left: asking for five in the last
+        // chapter is the end of this chapter, and is shown as that.
+        if let host {
+            var available = 1
+            while available < count, let next = host.chapterEnd(after: available), let before = host.chapterEnd(after: available - 1), next > before {
+                available += 1
+            }
+            count = min(count, available)
+        }
+        begin(.chapters(left: count))
         trackedChapterEnd = host?.chapterEnd(after: 0)
+        trackedPosition = host?.currentTime
     }
 
     /// How many chapter ends are left before the timer stops playback, or
@@ -148,6 +165,7 @@ public final class SleepTimer {
     /// stopped playback, which the timer must not then undo.
     public func playerDidSeek() {
         trackedChapterEnd = nil
+        trackedPosition = nil
         positionBeforeRewind = nil
     }
     public func startEndOfBook() { begin(.endOfBook) }
@@ -227,8 +245,13 @@ public final class SleepTimer {
     private func countOffChapter(_ host: SleepTimerHost) -> Bool {
         guard case .chapters(let left) = mode else { return false }
         let end = host.chapterEnd(after: 0)
-        defer { trackedChapterEnd = end }
-        guard host.isPlaying, let tracked = trackedChapterEnd, let end, end > tracked, host.currentTime >= tracked else { return false }
+        let position = host.currentTime
+        let before = trackedPosition
+        defer { trackedChapterEnd = end; trackedPosition = position }
+        guard host.isPlaying, let tracked = trackedChapterEnd, let end, end > tracked, position >= tracked else { return false }
+        // Played through, not jumped over: the last check was just short
+        // of the chapter's end.
+        guard let before, before < tracked, position - before <= Self.longestStepBetweenChecks else { return false }
         if left <= 1 {
             fire(at: tracked)
             return true

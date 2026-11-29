@@ -213,10 +213,17 @@ final class SleepTimerTests: XCTestCase {
         timer.host = host
     }
 
+    /// Plays for `seconds`, checked every few seconds as a player does
+    /// (the real one ticks twice a second).
     private func advance(_ seconds: TimeInterval) {
-        clock = clock.addingTimeInterval(seconds)
-        host.currentTime += seconds
-        timer.tick()
+        var left = seconds
+        repeat {
+            let step = min(left, 5)
+            clock = clock.addingTimeInterval(step)
+            host.currentTime += step
+            timer.tick()
+            left -= step
+        } while left > 0 && host.isPlaying
     }
 
     func test_stopsAtTheDeadlineEvenAfterSuspension() {
@@ -311,6 +318,34 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertEqual(timer.remaining ?? 0, 2400 - 1305, accuracy: 0.5, "two chapter ends from where it is now")
     }
 
+    /// A position report from before a jump can arrive after it. It must
+    /// not make the jump look like playing through a chapter's end.
+    func test_aLatePositionFromBeforeAJumpCountsNothingOff() {
+        host.chapterEnds = [600, 1200, 1800, 2400]
+        host.currentTime = 100
+        timer.start(chapters: 1)
+        advance(5)
+        timer.playerDidSeek()
+        host.currentTime = 105          // the late report
+        timer.tick()
+        host.currentTime = 700          // where the jump went
+        timer.tick()
+        advance(5)
+        XCTAssertEqual(host.pauses, 0, "a jump into the next chapter does not end the timer")
+        XCTAssertEqual(timer.chaptersLeft, 1)
+        XCTAssertEqual(timer.remaining ?? 0, 1200 - 705, accuracy: 0.5)
+    }
+
+    func test_askingForMoreChaptersThanAreLeftIsShownAsWhatIsLeft() {
+        host.chapterEnds = [600, 1200]
+        host.currentTime = 700
+        timer.start(chapters: 5)
+        XCTAssertEqual(timer.chaptersLeft, 1, "the last chapter: its end is all there is")
+        host.currentTime = 100
+        timer.start(chapters: 5)
+        XCTAssertEqual(timer.chaptersLeft, 2)
+    }
+
     func test_theLastChapterEndSlippingPastATickStillStops() {
         host.chapterEnds = [600, 1200]
         host.currentTime = 599
@@ -327,11 +362,14 @@ final class SleepTimerTests: XCTestCase {
     }
 
     func test_chapterCountIsKeptToOneThroughNine() {
-        host.chapterEnds = [600, 1200]
+        host.chapterEnds = (1...12).map { Double($0) * 600 }
         timer.start(chapters: 0)
         XCTAssertEqual(timer.chaptersLeft, 1)
         timer.start(chapters: 50)
         XCTAssertEqual(timer.chaptersLeft, 9)
+        host.chapterEnds = [600, 1200]
+        timer.start(chapters: 50)
+        XCTAssertEqual(timer.chaptersLeft, 2, "no more than the book has left")
         XCTAssertEqual(timer.remaining ?? 0, 1200, accuracy: 0.01, "more chapters than the book has means the end of the last")
         XCTAssertEqual(SleepTimer.Mode.endOfChapter, .chapters(left: 1))
     }

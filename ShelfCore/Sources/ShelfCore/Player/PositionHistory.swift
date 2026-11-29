@@ -81,7 +81,7 @@ public final class PositionHistory {
     /// the threshold. Returns the entry when one was recorded.
     @discardableResult
     public func record(itemID: String, from: Double, to: Double, cause: SeekCause, offerUndo: Bool = true) -> PositionHistoryEntry? {
-        guard cause.isRecordable, from.isFinite, to.isFinite, abs(to - from) > Self.threshold else { return nil }
+        guard cause.isRecordable, from.isFinite, to.isFinite, abs(to - from) > Self.threshold || (cause == .sleepTimer && abs(to - from) >= Self.threshold) else { return nil }
         let at = now()
         do {
             try database.writer.run(

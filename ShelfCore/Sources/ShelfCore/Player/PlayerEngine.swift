@@ -222,6 +222,8 @@ public final class PlayerEngine {
             // rewind.
             if state == .playing {
                 state = .paused
+                // A call or an alarm paused it, not the listener.
+                pausedByListenerAt = nil
                 stopSaveLoop()
                 markPaused()
                 saveLocal()
@@ -493,8 +495,10 @@ public final class PlayerEngine {
         applyVoiceBoost(to: playerItem)
 
         let local = max(time - track.startOffset, 0)
+        // As in `seek`: exact, and held at the target until played past.
+        seekTarget = time
         if local > 0 {
-            player.seek(to: CMTime(seconds: local, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
+            player.seek(to: CMTime(seconds: local, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.switchGeneration == generation else { return }
                     self.isSwitchingTrack = false
@@ -516,11 +520,33 @@ public final class PlayerEngine {
         }
     }
 
+    /// Seeks the player has been asked for and has not finished. While
+    /// there is one, the time observer can still report the position from
+    /// before it, which would put `currentTime` back for a moment: the
+    /// sleep timer then saw playback "cross" a chapter end that was only
+    /// jumped over.
+    /// The newest such seek and when it was asked for. A seek that never
+    /// reports back stops holding ticks off after two seconds.
+    @ObservationIgnored private var seekInFlight: (number: Int, at: Date)?
+    @ObservationIgnored private var seekNumber = 0
+    /// Where the last seek within a file was sent, in book time.
+    @ObservationIgnored private var seekTarget: Double?
+    private var isSeekInFlight: Bool {
+        guard let seekInFlight else { return false }
+        return Date().timeIntervalSince(seekInFlight.at) < 2
+    }
+
     private func tick(itemTime: Double) {
         accumulateListeningTime()
-        guard !isSwitchingTrack, itemTime.isFinite, tracks.indices.contains(trackIndex) else { return }
+        guard !isSwitchingTrack, !isSeekInFlight, itemTime.isFinite, tracks.indices.contains(trackIndex) else { return }
         let previousChapterIndex = currentChapterIndex
-        currentTime = tracks[trackIndex].startOffset + itemTime
+        var time = tracks[trackIndex].startOffset + itemTime
+        // The player may settle a few thousandths short of where it was
+        // sent. Until it has played past that point, it is at it.
+        if let target = seekTarget {
+            if time < target, target - time < 0.05 { time = target } else { seekTarget = nil }
+        }
+        currentTime = time
         if isPlaying, player?.timeControlStatus == .playing { PerfSignpost.endResume() }
         sleepTimer?.tick()
         onTick?()
@@ -657,6 +683,7 @@ public final class PlayerEngine {
     }
 
     public func play(applyingSmartRewind: Bool) {
+        pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
             Task {
@@ -733,7 +760,22 @@ public final class PlayerEngine {
             loadTrack(containing: clamped, autoplay: isPlaying)
         } else {
             let local = clamped - (tracks.indices.contains(trackIndex) ? tracks[trackIndex].startOffset : 0)
-            player?.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            if let player {
+                seekNumber += 1
+                let number = seekNumber
+                seekInFlight = (number, Date())
+                // Microseconds, not 1/600 s: at 600 a jump to a chapter
+                // starting at 74.952 s landed at 74.9517 s, still inside
+                // the chapter before, and playback then "crossed" into
+                // the chapter it had been sent to.
+                seekTarget = clamped
+                player.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.seekInFlight?.number == number else { return }
+                        self.seekInFlight = nil
+                    }
+                }
+            }
         }
         if cause != .smartRewind {
             saveLocal()
