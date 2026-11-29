@@ -86,7 +86,53 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             self?.pushAuthorList()
             done()
         }
-        return [CPListSection(items: [series, authors])]
+        let lists = CPListItem(text: "Lists", detailText: nil, image: UIImage(systemName: "rectangle.stack"))
+        lists.accessoryType = .disclosureIndicator
+        lists.handler = { [weak self] _, done in
+            self?.pushLists()
+            done()
+        }
+        return [CPListSection(items: [series, authors, lists])]
+    }
+
+    /// Playlists, then collections. Choosing one shows a Play row above
+    /// its books; Play plays the list through Up Next, as on the phone.
+    /// Lists are not edited from the car.
+    private func pushLists() {
+        guard let model else { return }
+        let all = model.bookLists.lists(libraryID: model.cache.selectedLibraryID)
+        func rows(_ kind: BookList.Kind) -> [CPListItem] {
+            all.filter { $0.kind == kind }.prefix(CPListTemplate.maximumItemCount / 2).map { list -> CPListItem in
+                let row = CPListItem(text: list.name, detailText: list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books")
+                row.accessoryType = .disclosureIndicator
+                row.handler = { [weak self] _, done in
+                    self?.push(list: list)
+                    done()
+                }
+                return row
+            }
+        }
+        var sections: [CPListSection] = []
+        let playlists = rows(.playlist), collections = rows(.collection)
+        if !playlists.isEmpty { sections.append(CPListSection(items: playlists, header: "Playlists", sectionIndexTitle: nil)) }
+        if !collections.isEmpty { sections.append(CPListSection(items: collections, header: "Collections", sectionIndexTitle: nil)) }
+        let template = CPListTemplate(title: "Lists", sections: sections)
+        template.emptyViewTitleVariants = ["No lists"]
+        template.emptyViewSubtitleVariants = ["Make a playlist on your iPhone."]
+        interfaceController?.pushTemplate(template, animated: true, completion: nil)
+    }
+
+    private func push(list: BookList) {
+        guard let model else { return }
+        let play = CPListItem(text: "Play", detailText: "From the first unfinished book", image: UIImage(systemName: "play.fill"))
+        play.handler = { [weak self] _, done in
+            model.play(list: list)
+            self?.showNowPlaying()
+            done()
+        }
+        let books = list.bookIDs.compactMap { model.knownBook(id: $0) }.prefix(CPListTemplate.maximumItemCount - 1).map(item(for:))
+        let template = CPListTemplate(title: list.name, sections: [CPListSection(items: [play]), CPListSection(items: Array(books))])
+        interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
     private func pushSeriesList() {
