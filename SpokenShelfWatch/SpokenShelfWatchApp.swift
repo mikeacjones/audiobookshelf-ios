@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// The Apple Watch app. In this phase it is the iPhone's remote: Now
@@ -12,6 +13,11 @@ struct SpokenShelfWatchApp: App {
         WindowGroup {
             RootView(model: model)
                 .task { await model.start() }
+                // A tap on the widget.
+                .onOpenURL { url in
+                    guard url == WatchWidgetSnapshot.resumeURL else { return }
+                    Task { await model.resumeFromWidget() }
+                }
         }
     }
 }
