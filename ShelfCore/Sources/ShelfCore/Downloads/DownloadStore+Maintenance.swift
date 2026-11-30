@@ -71,6 +71,12 @@ extension DownloadStore {
         removeResumeFolderIfEmpty()
     }
 
+    /// Whether any file of the book left data to resume from.
+    public func hasResumeData(recordID: String) -> Bool {
+        let prefix = Self.resumeKey(recordID) + "-"
+        return ((try? FileManager.default.contentsOfDirectory(atPath: resumeDirectory.path)) ?? []).contains { $0.hasPrefix(prefix) }
+    }
+
     public func removeResumeData(recordID: String) {
         let prefix = Self.resumeKey(recordID) + "-"
         let fm = FileManager.default
