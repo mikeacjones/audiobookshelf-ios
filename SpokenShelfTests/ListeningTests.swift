@@ -600,3 +600,99 @@ final class BookmarkStoreTests: XCTestCase {
         XCTAssertEqual(store.bookmarks(for: "b").map(\.title), ["Local", "Web"])
     }
 }
+
+/// Listening is sent from an account's stores alone: no player.
+@MainActor
+final class ListeningUploadTests: XCTestCase {
+    private var journal: ProgressJournal!
+    private var progress: PlaybackProgressStore!
+
+    override func setUp() async throws {
+        journal = ProgressJournal(database: try LibraryDatabase.temporary())
+        progress = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+    }
+
+    override func tearDown() async throws { OfflineURLProtocol.reset() }
+
+    private func upload() -> ListeningUpload {
+        let client = offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t")
+        return ListeningUpload(service: LibraryService(client: client), progress: progress, journal: journal, deviceID: "d")
+    }
+
+    func test_withNothingSavedThereIsNothingToSendAndTheServerIsNotAsked() async {
+        nonisolated(unsafe) var requests = 0
+        OfflineURLProtocol.handler = { _ in requests += 1; return (200, Data("{}".utf8)) }
+        XCTAssertFalse(upload().hasAnything)
+        await upload().send()
+        XCTAssertEqual(requests, 0)
+    }
+
+    func test_listeningSavedOfflineIsSentAsALocalSessionAndMarkedSentWhenAcknowledged() async throws {
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000)
+        journal.append(itemID: "b", position: 120, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 61_000)
+        XCTAssertTrue(upload().hasAnything)
+        nonisolated(unsafe) var paths: [String] = []
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            paths.append("\(request.httpMethod ?? "") \(path)")
+            if path == "/api/session/local-all" {
+                let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+                let ids = (body?["sessions"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
+                let results = ids.map { ["id": $0, "success": true] as [String: Any] }
+                return (200, (try? JSONSerialization.data(withJSONObject: ["results": results])) ?? Data())
+            }
+            if path == "/api/me/progress" || path == "/api/me" { return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8)) }
+            return (200, Data("{}".utf8))
+        }
+        await upload().send()
+        XCTAssertTrue(paths.contains("POST /api/session/local-all"), "\(paths)")
+        XCTAssertTrue(journal.unsynced().isEmpty, "acknowledged, so not sent again")
+        XCTAssertFalse(upload().hasAnything)
+    }
+
+    func test_listeningTheServerDidNotTakeIsStillWaiting() async {
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000)
+        OfflineURLProtocol.statusCode = 500
+        await upload().send()
+        XCTAssertTrue(upload().hasAnything)
+    }
+
+    /// The account comes on screen while a request is on its way: what
+    /// this upload read at the start is no longer the truth, and it
+    /// sends and saves nothing more.
+    func test_anUploadToldToStopSendsNoPositionItReadBefore() async {
+        journal.append(itemID: "b", position: 77, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        nonisolated(unsafe) var paths: [String] = []
+        nonisolated(unsafe) var stop = false
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            paths.append("\(request.httpMethod ?? "") \(path)")
+            if path == "/api/session/local-all" {
+                // While this is on its way the listener switches to the account.
+                stop = true
+                return (200, Data(#"{"results":[]}"#.utf8))
+            }
+            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+        }
+        var upload = upload()
+        upload.mayContinue = { !stop }
+        await upload.send()
+        XCTAssertFalse(paths.contains { $0.hasPrefix("PATCH") }, "\(paths)")
+        XCTAssertFalse(paths.contains("PATCH /api/me/progress/batch/update") || paths.contains("POST /api/me/progress/batch/update"), "\(paths)")
+        XCTAssertEqual(progress.pendingRecords.map(\.itemId), ["b"], "and marks nothing as sent")
+    }
+
+    /// The server looks a session up by its id alone, and every
+    /// account's journal counts from one.
+    func test_twoAccountsFirstSessionsOfTheSameBookHaveDifferentIDs() throws {
+        let other = ProgressJournal(database: try LibraryDatabase.temporary())
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000_000)
+        other.append(itemID: "b", position: 10, duration: 600, listened: 10, sessionID: nil, sessionOpen: false, wallTime: 2_000_000)
+        let mine = try XCTUnwrap(ProgressJournal.payload(for: journal.unsynced(), item: nil, deviceID: "device-1"))
+        let theirs = try XCTUnwrap(ProgressJournal.payload(for: other.unsynced(), item: nil, deviceID: "device-1"))
+        XCTAssertNotEqual(mine.id, theirs.id)
+        let again = try XCTUnwrap(ProgressJournal.payload(for: journal.unsynced(), item: nil, deviceID: "device-1"))
+        XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
+    }
+}

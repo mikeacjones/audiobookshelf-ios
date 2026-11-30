@@ -52,6 +52,8 @@ final class UnifiedLibrary {
             let environment = AccountEnvironment.live(id: account.id)
             let auth = environment.makeAuth()
             await auth.restore()
+            // Its listening first, so that what comes back is current.
+            await InactiveAccountUpload.send(environment, restored: auth)
             guard case .signedIn = auth.state, let database = try? LibraryDatabase(url: environment.databaseURL) else { continue }
             _ = try? await LibrarySync(database: database).sync(service: LibraryService(client: auth.client))
         }

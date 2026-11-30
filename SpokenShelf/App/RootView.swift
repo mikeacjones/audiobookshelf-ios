@@ -85,7 +85,11 @@ struct RootView: View {
             if phase == .active {
                 // A window created after the root appeared (a new scene) picks up the appearance here.
                 model.settings.appearance.applyToWindows()
-                Task { await model.willEnterForeground() }
+                Task {
+                    await model.willEnterForeground()
+                    // Then the listening of the accounts not on screen.
+                    await InactiveAccountUpload.run(accounts.saved)
+                }
             }
             if phase == .background { model.didEnterBackground() }
         }

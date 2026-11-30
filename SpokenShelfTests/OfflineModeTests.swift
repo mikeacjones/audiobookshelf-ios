@@ -467,6 +467,52 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNotEqual(after.id, "offline")
     }
 
+    /// The app can hold two stores over one account's Keychain. One
+    /// signs out while the other's token renewal is on its way: the
+    /// tokens that arrive late are not kept.
+    func test_aSignOutIsNotUndoneByAnotherStoresRenewalArrivingLate() async throws {
+        let (first, keychain) = try makeAuth()
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        let (second, _) = try makeAuth(keychain: keychain)
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/auth/refresh" {
+                // While the first store's refresh is on its way, the second signs out.
+                DispatchQueue.main.sync { second.signOut() }
+                return (200, Self.loginJSON(access: "access-new", refresh: "refresh-new"))
+            }
+            return (200, Data())
+        }
+        let token = await first.recoverToken(rejected: "access-old")
+        XCTAssertNil(token)
+        XCTAssertNil(keychain.get(Keychain.Key.accessToken), "signed out stays signed out")
+        XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+    }
+
+    /// One store's renewal is refused late, after another store over the
+    /// same Keychain has signed the account in afresh. The refusal was
+    /// of the old tokens: the new sign-in is not cleared.
+    func test_aLateRefusalOfOldTokensDoesNotEndAFreshSignIn() async throws {
+        let (first, keychain) = try makeAuth()
+        first.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/auth/refresh" {
+                // Meanwhile: signed out and in again elsewhere.
+                try? keychain.set("access-fresh", for: Keychain.Key.accessToken)
+                try? keychain.set("refresh-fresh", for: Keychain.Key.refreshToken)
+                return (401, Data())
+            }
+            return (401, Data())
+        }
+        let token = await first.recoverToken(rejected: "access-old")
+        XCTAssertEqual(token, "access-fresh", "the fresh sign-in's token is the one to use")
+        XCTAssertFalse(first.sessionEnded)
+        XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-fresh")
+        XCTAssertNil(keychain.get(Keychain.Key.sessionEnded))
+    }
+
     /// With the session ended nothing is sent: there is no token to
     /// send it with.
     func test_nothingIsSentWhileTheSessionIsEnded() async throws {

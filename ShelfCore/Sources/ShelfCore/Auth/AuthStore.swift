@@ -412,6 +412,8 @@ public final class AuthStore {
         let epoch = sessionEpoch
         // With no refresh token there is nothing to refuse: the access
         // token's refusal is the server's word.
+        let presented = refreshToken
+        let tried = serverStore.storedPassword()
         var refreshRefused = refreshToken == nil
         if let refresh = refreshToken {
             switch await exchange(refreshToken: refresh) {
@@ -435,6 +437,13 @@ public final class AuthStore {
         case .unavailable: over = refreshRefused && !hasPassword
         }
         if over, epoch == sessionEpoch {
+            // A refusal is of what was presented. If another holder of
+            // this Keychain has signed in since (a new refresh token, a
+            // new password), the refusal says nothing about that
+            // sign-in, and must not clear it.
+            guard keychain.get(Keychain.Key.refreshToken) == presented, serverStore.storedPassword() == tried else {
+                return Self.bearerToken(in: keychain)
+            }
             endSession()
         } else {
             renewalPausedUntil = now().addingTimeInterval(Self.renewalPause)
@@ -451,6 +460,14 @@ public final class AuthStore {
                 headers: ["x-refresh-token": refreshToken]
             )
             guard epoch == sessionEpoch else { return .unavailable }
+            // Another holder of this account's Keychain (the app has one
+            // store for the account on screen and may have another
+            // sending an account's listening) signed out or renewed
+            // while this was on its way. Its word stands: a sign-out is
+            // not undone by tokens arriving late.
+            guard keychain.get(Keychain.Key.refreshToken) == refreshToken else {
+                return Self.bearerToken(in: keychain).map(RefreshOutcome.token) ?? .unavailable
+            }
             try store(resp.user)
             return resp.user.bearerToken.map(RefreshOutcome.token) ?? .unavailable
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
@@ -468,7 +485,9 @@ public final class AuthStore {
         let epoch = sessionEpoch
         do {
             let user = try await login(username: username, password: password)
-            guard epoch == sessionEpoch else { return .unavailable }
+            // Signed out meanwhile, here or by another holder of the
+            // Keychain: the password is gone, and the sign-in is not kept.
+            guard epoch == sessionEpoch, serverStore.storedPassword() == password else { return .unavailable }
             try store(user)
             // A session that had been ended has one again.
             if sessionEnded {

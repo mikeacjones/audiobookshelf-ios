@@ -168,6 +168,8 @@ final class AppModel {
         engine.attach(nowPlaying: nowPlaying)
         wire()
         AppModel.current = self
+        // From here this account's listening is sent by its own player.
+        InactiveAccountUpload.stop(environment.id)
         PlaybackIntentRouter.handler = self
     }
 

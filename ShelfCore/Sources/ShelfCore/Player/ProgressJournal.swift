@@ -127,8 +127,12 @@ public final class ProgressJournal: Sendable {
         weekday.locale = Locale(identifier: "en_US_POSIX")
         weekday.dateFormat = "EEEE"
         // A stable id per stretch, so a retried upload updates the same
-        // session on the server instead of adding a second one.
-        let id = "local-\(first.itemID.prefix(36))-\(first.seq)"
+        // session on the server instead of adding a second one. The
+        // server looks a session up by id alone, across users, and each
+        // account's journal numbers its entries from one, so the id also
+        // carries the device and the moment: without them one account's
+        // first session replaced another's.
+        let id = "local-\(first.itemID.prefix(36))-\(deviceID.prefix(8))-\(first.wallTime)-\(first.seq)"
         return LocalSessionPayload(
             id: id,
             libraryId: item?.libraryId,

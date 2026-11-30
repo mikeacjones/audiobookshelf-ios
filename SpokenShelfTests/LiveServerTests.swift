@@ -344,6 +344,53 @@ final class LiveServerTests: XCTestCase {
         phone.signOut()
     }
 
+    /// An account that is not the one on screen: listening saved in its
+    /// own stores while its server was out of reach goes up from there,
+    /// with its own sign-in, and a second session sees it.
+    func test_listeningSavedForAnAccountNotOnScreenReachesItsServer() async throws {
+        let creds = try creds()
+        let observer = try await signedInAuth()
+        let service = LibraryService(client: observer.client)
+        let before = try await service.allProgress()
+        let untouched = Set(before.map(\.libraryItemId))
+        guard let book = try await allBooks(service).first(where: { !untouched.contains($0.id) && $0.duration > 120 }) else {
+            throw XCTSkip("needs a book with no progress")
+        }
+
+        let environment = AccountEnvironment.live(id: "test-\(UUID().uuidString)")
+        defer { environment.eraseEverything() }
+        let auth = environment.makeAuth()
+        await auth.signIn(url: creds.url, username: creds.user, password: creds.pass)
+        guard case .signedIn = auth.state else { throw XCTSkip("could not sign the second account in: \(auth.lastError ?? "")") }
+        let askedWithNothing = await InactiveAccountUpload.send(environment)
+        XCTAssertFalse(askedWithNothing, "nothing saved, so its server is not asked")
+
+        // Listened to with the server out of reach: a minute, to 1:17.
+        let journal = ProgressJournal(database: try LibraryDatabase(url: environment.databaseURL))
+        let now = PlaybackProgressStore.nowMillis()
+        journal.append(itemID: book.id, position: 47, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now - 150_000)
+        journal.append(itemID: book.id, position: 77, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now - 120_000)
+        // Saved a moment ago, it would be left for next time: the
+        // account's player may still be closing its session.
+        let fresh = journal.append(itemID: book.id, position: 78, duration: book.duration, listened: 1, sessionID: nil, sessionOpen: false, wallTime: now)
+        let askedTooSoon = await InactiveAccountUpload.send(environment)
+        XCTAssertFalse(askedTooSoon, "listening saved this minute waits")
+        journal.markSynced([fresh])
+
+        let asked = await InactiveAccountUpload.send(environment)
+        XCTAssertTrue(asked)
+
+        let after = try await service.allProgress().first { $0.libraryItemId == book.id }
+        XCTAssertEqual(after?.currentTime ?? -1, 77, accuracy: 0.5, "the other session sees where the listening got to")
+        XCTAssertTrue(journal.unsynced().isEmpty)
+        let askedAgain = await InactiveAccountUpload.send(environment)
+        XCTAssertFalse(askedAgain, "and it is not sent again")
+
+        if let id = after?.id { try? await observer.client.delete("/api/me/progress/\(id)") }
+        auth.signOut()
+        observer.signOut()
+    }
+
     func test_wrongPasswordIsRejectedAndLeavesNoSession() async throws {
         let creds = try creds()
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
