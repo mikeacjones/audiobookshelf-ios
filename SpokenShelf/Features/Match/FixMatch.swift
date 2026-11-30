@@ -184,9 +184,20 @@ private struct MatchReview: View {
     @State private var changes: MatchChanges?
     @State private var isApplying = false
     @State private var message: String?
+    @State private var couldNotRead = false
 
     var body: some View {
         ThemedForm {
+            if changes == nil {
+                Section {
+                    if couldNotRead {
+                        Text("The book couldn't be read from your server just now, so there is nothing to compare with. Go back and try again.")
+                            .foregroundStyle(.secondary)
+                    } else {
+                        HStack { Text("Comparing…").foregroundStyle(.secondary); Spacer(); ProgressView() }
+                    }
+                }
+            }
             if let changes {
                 if changes.fields.isEmpty {
                     Section { Text("This result matches the book as it is. There is nothing to change.").foregroundStyle(.secondary) }
@@ -237,8 +248,18 @@ private struct MatchReview: View {
             }
         }
         .interactiveDismissDisabled(isApplying)
-        .onAppear {
-            if changes == nil { changes = MatchChanges(current: item, match: match, mayChangeCover: model.canUploadCovers) }
+        .task {
+            guard changes == nil else { return }
+            // Compared with the book as the server has it now, in full:
+            // the library's own copy may be hours old, and it carries a
+            // book's series as one line of text, which cannot be told
+            // apart again when a series has a comma in its name. Sending
+            // such a guess back would rename the book's series.
+            guard let current = try? await model.service.item(id: item.id) else {
+                couldNotRead = true
+                return
+            }
+            changes = MatchChanges(current: current, match: match, mayChangeCover: model.canUploadCovers)
         }
     }
 
