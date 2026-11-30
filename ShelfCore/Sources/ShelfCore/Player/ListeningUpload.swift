@@ -126,9 +126,9 @@ public struct ListeningUpload {
             let seqs = group.map(\.seq)
             let record = saved.first { $0.id == sessionID }
             let acknowledged = journal.acknowledgedListening(sessionID: sessionID)
-            // The journal keeps acknowledged entries for two days. Of a
-            // session that began before that it may no longer know all
-            // the server was told, and the comparison would take time
+            // The journal knows what the server acknowledged for a
+            // session for a month. Of a session that began before that
+            // it may no longer know, and the comparison would take time
             // the server already had for theirs: such entries are sent.
             // The session's age is the server's to say; how recent the
             // unsent entries are says nothing of it.

@@ -862,27 +862,69 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(sent.first?["timeListening"] as? Double, 180)
     }
 
-    func test_acknowledgedEntriesOfTheLastTwoDaysAreKeptAndOlderOnesGo() {
+    func test_whatASessionWasAcknowledgedIsKnownForAMonthHoweverOftenTheJournalIsCompacted() {
         let now: Int64 = 1_000_000_000_000
-        let old = journal.append(itemID: "b", position: 10, duration: 600, listened: 10, sessionID: "s0", sessionOpen: true, wallTime: now - 49 * 3_600_000)
-        let recent = journal.append(itemID: "b", position: 40, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now - 3_600_000)
-        journal.append(itemID: "b", position: 70, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now)
-        journal.markSynced([old, recent])
+        let hour: Int64 = 3_600_000
+        // A session three days old: three acknowledged entries, and two
+        // acknowledged this morning.
+        var old: [Int64] = []
+        for (index, seconds) in [10.0, 20.0, 30.0].enumerated() {
+            old.append(journal.append(itemID: "b", position: Double(index + 1) * 10, duration: 600, listened: seconds, sessionID: "s1", sessionOpen: true,
+                                      wallTime: now - 72 * hour + Int64(index) * 1000))
+        }
+        let today = [journal.append(itemID: "b", position: 100, duration: 600, listened: 40, sessionID: "s1", sessionOpen: true, wallTime: now - hour),
+                     journal.append(itemID: "b", position: 150, duration: 600, listened: 50, sessionID: "s1", sessionOpen: true, wallTime: now - hour + 1000)]
+        journal.append(itemID: "b", position: 180, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now)
+        journal.markSynced(old + today)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 150)
+
         journal.compact(now: now)
-        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 30)
-        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s0"), 0, "older than two days: gone")
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 150, "the older entries are one entry now, with their sum")
+        XCTAssertEqual(journal.all().filter { $0.synced }.count, 3, "one for the old three, and today's two")
+        XCTAssertEqual(journal.unsynced().count, 1)
+        journal.compact(now: now)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 150, "and compacting again changes nothing")
+
+        // Three days on, today's have aged too.
+        journal.compact(now: now + 72 * hour)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 150)
+        XCTAssertEqual(journal.all().filter { $0.synced }.count, 1)
+
+        // Another session's old entries are its own.
+        let other = journal.append(itemID: "c", position: 5, duration: 600, listened: 5, sessionID: "s2", sessionOpen: true, wallTime: now - 80 * hour)
+        journal.markSynced([other])
+        journal.compact(now: now + 72 * hour)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s2"), 5)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 150)
     }
 
-    /// A session begun more than two days ago: the journal may have let
+    /// A session begun more than a month ago: the journal may have let
     /// go of what the server acknowledged for it, so the server's total
-    /// proves nothing about new entries, however recent they are. A
-    /// book paused for days and resumed.
+    /// proves nothing about new entries, however recent they are.
     func test_ofASessionOlderThanTheJournalRemembersTheEntriesAreSentNotPresumedArrived() async {
         journal.append(itemID: "b", position: 150, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 60_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(saved: [("s1", 120, 120)], began: 49, sent: { sent.append($0) })
+        serve(saved: [("s1", 120, 120)], began: 31 * 24, sent: { sent.append($0) })
         await upload().sendListening()
         XCTAssertEqual(sent.first?["id"] as? String, "s1")
         XCTAssertEqual(sent.first?["timeListening"] as? Double, 150, "added to what the server holds, not taken as already in it")
+    }
+
+    /// A book paused for days and resumed, its session two days old and
+    /// let go by the server, its close having arrived before that with
+    /// the answer lost: the journal still knows what was acknowledged,
+    /// so the server's total shows the entries are already there.
+    func test_aLostAnswerOnASessionSomeDaysOldIsStillRecognised() async {
+        let hour: Int64 = 3_600_000
+        let now = PlaybackProgressStore.nowMillis()
+        let synced = journal.append(itemID: "b", position: 120, duration: 600, listened: 120, sessionID: "s1", sessionOpen: true, wallTime: now - 49 * hour)
+        journal.markSynced([synced])
+        journal.compact()
+        journal.append(itemID: "b", position: 150, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now - 60_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(saved: [("s1", 150, 150)], began: 49, sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertTrue(sent.isEmpty, "already there: not added again")
+        XCTAssertTrue(journal.unsynced().isEmpty)
     }
 }
