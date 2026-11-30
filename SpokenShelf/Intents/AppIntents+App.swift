@@ -158,8 +158,8 @@ extension AppModel: PlaybackIntentHandling {
     }
 
     /// Keeps the widget's snapshot current: on load, play/pause and each
-    /// position save. Timelines reload at most every 15 seconds, and on
-    /// every play-state change.
+    /// position save. Timelines reload at most once a minute, and on
+    /// every change of book or of playing and paused.
     func publishWidgetSnapshot(force: Bool = false) {
         let item = player.loadedItem
         let snapshot = WidgetSnapshot(
@@ -174,11 +174,23 @@ extension AppModel: PlaybackIntentHandling {
             try? data.write(to: coverURL, options: .atomic)
         }
         let changed = previous.itemID != snapshot.itemID || previous.isPlaying != snapshot.isPlaying
-        if force || changed || snapshot.updatedAt.timeIntervalSince(previous.updatedAt) > 15 {
+        // Since the last reload, not since the last snapshot: positions
+        // are saved further apart than the old limit of 15 seconds, so
+        // measured from the snapshot before, every save was a reload,
+        // and each one starts the widget's process to draw it.
+        if force || changed || snapshot.updatedAt.timeIntervalSince(WidgetReloads.last) > WidgetReloads.interval {
+            WidgetReloads.last = snapshot.updatedAt
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
         }
         if changed {
             ControlCenter.shared.reloadAllControls()
         }
     }
+}
+
+/// When the Home Screen widget's timeline was last reloaded.
+@MainActor
+enum WidgetReloads {
+    static var last = Date.distantPast
+    static let interval: TimeInterval = 60
 }

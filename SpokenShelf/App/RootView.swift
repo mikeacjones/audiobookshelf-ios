@@ -15,19 +15,27 @@ struct RootView: View {
     @Environment(Accounts.self) private var accounts
     @State private var didLaunch = false
 
+    private var showsShell: Bool {
+        switch model.auth.state {
+        case .signedIn: true
+        case .loading: model.auth.hasStoredSession
+        case .signedOut: false
+        }
+    }
+
     var body: some View {
         Group {
-            switch model.auth.state {
-            case .signedIn:
+            // The shell in one place: written once for "signed in" and
+            // once for "loading, with a session saved", it was two
+            // different views to SwiftUI, and every launch built it,
+            // threw it away when the sign-in was confirmed a moment
+            // later, and built it again.
+            if showsShell {
                 AppShell()
-            case .signedOut:
+            } else if case .signedOut = model.auth.state {
                 LoginView(onTryDemo: onEnterDemo)
-            case .loading:
-                if model.auth.hasStoredSession {
-                    AppShell()
-                } else {
-                    Color(.systemBackground).ignoresSafeArea().themedScreen()
-                }
+            } else {
+                Color(.systemBackground).ignoresSafeArea().themedScreen()
             }
         }
         .modifier(ThemeRoot(settings: model.settings))
