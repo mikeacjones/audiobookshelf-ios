@@ -99,6 +99,9 @@ enum DemoServer {
         ("GET", "api/libraries/:id/search", { r, p in search(r, p[0]) }),
 
         ("GET", "api/items/:id", { r, p in item(r, p[0]) }),
+        ("PATCH", "api/items/:id/media", { r, p in updateMedia(r, p[0]) }),
+        ("GET", "api/search/providers", { _, _ in matchProviders() }),
+        ("GET", "api/search/books", { r, _ in searchBooks(r) }),
         ("GET", "api/items/:id/file/:ino", { r, _ in serveAudio(r) }),
         ("GET", "api/items/:id/file/:ino/download", { r, _ in serveAudio(r) }),
         ("POST", "api/items/:id/play", { r, p in play(r, p[0]) }),
@@ -272,7 +275,7 @@ enum DemoServer {
             "lastSeen": now,
             "createdAt": user.createdAt.demoMillis,
             "permissions": [
-                "download": true, "update": false, "delete": false, "upload": false,
+                "download": true, "update": allowsEditing, "delete": false, "upload": false,
                 "accessAllLibraries": true, "accessAllTags": true, "accessExplicitContent": true,
             ],
             "librariesAccessible": [String](),
@@ -328,7 +331,7 @@ enum DemoServer {
             pageItems = list[...]
         }
         var json: [String: Any] = [
-            "results": pageItems.map { catalog.minifiedItem($0) },
+            "results": pageItems.map { retitled(catalog.minifiedItem($0), id: $0.id) },
             "total": total,
             "limit": limit,
             "page": page,
@@ -668,12 +671,56 @@ enum DemoServer {
 
     private static func item(_ r: Request, _ id: String) -> DemoResponse {
         guard let book = catalog.book(id: id) else { return .notFound }
-        var json = catalog.fullItem(book, expanded: r.flag("expanded"))
+        var json = retitled(catalog.fullItem(book, expanded: r.flag("expanded")), id: id)
         if (r.query["include"] ?? "").split(separator: ",").contains("progress"),
            let p = store.read({ $0.progress[id] }) {
             json["userMediaProgress"] = p.json(userID: catalog.user.id)
         }
         return .json(json)
+    }
+
+    // MARK: - Fixing a match
+
+    /// Whether the demo user may change books (`-demo-editing`).
+    private static var allowsEditing: Bool { ProcessInfo.processInfo.arguments.contains("-demo-editing") }
+
+    /// A book's JSON with the title a match gave it, if one was applied.
+    private static func retitled(_ item: [String: Any], id: String) -> [String: Any] {
+        guard let title = store.read({ $0.titles[id] }), var media = item["media"] as? [String: Any],
+              var metadata = media["metadata"] as? [String: Any] else { return item }
+        metadata["title"] = title
+        media["metadata"] = metadata
+        var item = item
+        item["media"] = media
+        return item
+    }
+
+    private static func matchProviders() -> DemoResponse {
+        .json(["providers": ["books": [["value": "audible", "text": "Audible.com"], ["value": "google", "text": "Google Books"]]]])
+    }
+
+    /// Two made-up results for whatever was asked: the same book under a
+    /// fuller title in two series, and another edition.
+    private static func searchBooks(_ r: Request) -> DemoResponse {
+        let title = r.query["title"] ?? ""
+        let author = r.query["author"] ?? ""
+        guard !title.isEmpty else { return .json([Any]()) }
+        return .json([
+            [
+                "title": "\(title): The Complete Edition", "author": author, "narrator": "Ada Reader", "publishedYear": 2021,
+                "publisher": "Demo Audio", "description": "<p>A matched description.</p>", "asin": "B0DEMO0001", "duration": 478,
+                "genres": ["Classics"], "series": [["series": "Collected Works", "sequence": "1"], ["series": "Collected Works: Novels", "sequence": "1"]],
+            ],
+            ["title": title, "author": author, "narrator": "Ben Voice", "publishedYear": "2009", "duration": 184, "series": NSNull()],
+        ])
+    }
+
+    private static func updateMedia(_ r: Request, _ id: String) -> DemoResponse {
+        guard allowsEditing else { return .text("Forbidden", status: 403) }
+        guard catalog.book(id: id) != nil else { return .notFound }
+        let metadata = (r.jsonObject?["metadata"] as? [String: Any]) ?? [:]
+        if let title = metadata["title"] as? String { store.write { $0.titles[id] = title } }
+        return .json(["updated": true])
     }
 
     private static func cover(_ id: String) -> DemoResponse {

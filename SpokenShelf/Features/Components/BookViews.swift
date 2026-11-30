@@ -261,7 +261,25 @@ extension LibraryService {
 
     @MainActor static func coverURL(for item: LibraryItem) -> URL? {
         guard let base = coverBase else { return nil }
-        return base.appendingPathComponent("api/items/\(item.id)/cover")
+        let url = base.appendingPathComponent("api/items/\(item.id)/cover")
+        // A cover this app replaced has a new address, so that no copy
+        // of the old one, in memory or on disk, is shown for it.
+        guard let revision = coverRevisions[item.id], var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.queryItems = [URLQueryItem(name: "ts", value: String(revision))]
+        return parts.url ?? url
+    }
+
+    /// Books whose cover this app has replaced, and how many times.
+    @MainActor private(set) static var coverRevisions: [String: Int] = [:]
+    private static let coverRevisionsKey = "covers.revisions"
+
+    @MainActor static func loadCoverRevisions(from defaults: UserDefaults) {
+        coverRevisions = defaults.dictionary(forKey: coverRevisionsKey) as? [String: Int] ?? [:]
+    }
+
+    @MainActor static func coverChanged(for itemID: String, in defaults: UserDefaults) {
+        coverRevisions[itemID, default: 0] += 1
+        defaults.set(coverRevisions, forKey: coverRevisionsKey)
     }
 }
 
@@ -297,6 +315,7 @@ struct BookMenu: ViewModifier {
                 Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 PlayedMenuItems(item: item)
                 WatchMenuItem(item: item)
+                FixMatchMenuItem(item: item)
                 switch removal {
                 case .continueListening:
                     Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }

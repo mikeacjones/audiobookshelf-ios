@@ -67,6 +67,11 @@ final class AppModel {
     var toast: String?
     /// The book being added to a playlist, while that sheet is up.
     var addingToList: LibraryItem?
+    /// The book whose match is being fixed, while that sheet is up.
+    var fixingMatch: LibraryItem?
+    /// Whether the account may add files to the server, covers among
+    /// them. Known offline too, from the last time the server said.
+    private(set) var canUploadCovers = false
     /// Bumped to ask the Search tab to put the cursor in its field.
     var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
@@ -161,6 +166,8 @@ final class AppModel {
         self.bookLists = BookLists(database: database, outbox: outbox)
         // Known offline too, from the last time the server said.
         self.bookLists.canEditCollections = environment.defaults.bool(forKey: Self.canEditCollectionsKey)
+        self.canUploadCovers = environment.defaults.bool(forKey: Self.canUploadCoversKey)
+        LibraryService.loadCoverRevisions(from: environment.defaults)
 
         engine.progressStore = progressStore
         engine.downloadStore = downloads
@@ -471,9 +478,33 @@ final class AppModel {
             bookLists.canEditCollections = mayEdit
             defaults.set(mayEdit, forKey: Self.canEditCollectionsKey)
         }
+        if let mayUpload = me.permissions?.upload {
+            canUploadCovers = mayUpload
+            defaults.set(mayUpload, forKey: Self.canUploadCoversKey)
+        }
     }
 
     static let canEditCollectionsKey = "account.canEditCollections"
+    static let canUploadCoversKey = "account.canUploadCovers"
+
+    // MARK: Fixing a book's match
+
+    /// Whether the account may change a book's details on the server:
+    /// the same permission that lets it edit collections.
+    var canEditBooks: Bool { bookLists.canEditCollections }
+
+    /// The demo has no server to change, unless a test asks for one that
+    /// plays along (`-demo-editing`).
+    var isDemoWithoutEditing: Bool { isDemo && !ProcessInfo.processInfo.arguments.contains("-demo-editing") }
+
+    /// Applies the chosen parts of a match to a book on the server, then
+    /// reads the library again so the book, its series and its author
+    /// show as they now are. Throws when the server does not take it.
+    func applyMatch(_ update: MatchUpdate, to item: LibraryItem) async throws {
+        try await service.applyMatch(itemID: item.id, update)
+        if update.url != nil { LibraryService.coverChanged(for: item.id, in: defaults) }
+        await syncNow(full: true)
+    }
 
     // MARK: Playback actions
 
@@ -570,6 +601,8 @@ final class AppModel {
         systemSearch.forget()
         bookLists.canEditCollections = false
         defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        canUploadCovers = false
+        defaults.removeObject(forKey: Self.canUploadCoversKey)
         bookLists.refresh()
     }
 

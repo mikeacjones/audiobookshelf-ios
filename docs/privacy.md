@@ -27,6 +27,14 @@ identity provider, shown in Apple's secure web sign-in sheet.
 
 The built-in demo library is part of the app and makes no network requests.
 
+One exception, only when you use it: Fix Match. When you search for a book's
+correct details, your server does the searching, and each result comes back
+with the address of a cover picture at the source it came from (Audible or
+Google Books, for example). To show those pictures the app loads them from
+that address directly, so that source sees a request from your device for
+each cover shown. Nothing about you or your library is sent with it. If you
+never open Fix Match, the app contacts nothing but your server.
+
 SpokenShelf has no servers of its own, no analytics, no advertising, no
 tracking, no crash-reporting service, and no third-party SDKs.
 

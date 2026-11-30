@@ -550,6 +550,59 @@ final class DemoUITests: XCTestCase {
         again.element("books.layout").tap()
     }
 
+    /// A book's match is fixed from its menu: search, pick a result,
+    /// leave out a series, apply, and the book shows its new title.
+    func testFixingABooksMatchFromItsMenu() {
+        // Without permission to change books, the menu does not offer it.
+        let plain = XCUIApplication.demo()
+        plain.launch()
+        XCTAssertTrue(plain.element("shelf.continue").waitForExistence(timeout: 15))
+        plain.element("shelf.continue").buttons.firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(plain.buttons["Add to Playlist…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(plain.buttons["Fix Match…"].exists)
+        plain.terminate()
+
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-demo-editing"])
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        // The three-dot menu on the book's page offers it too.
+        shelf.buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("detail.more").waitForExistence(timeout: 10))
+        app.element("detail.more").tap()
+        XCTAssertTrue(app.buttons["Fix Match…"].waitForExistence(timeout: 5), "the page's More menu offers it")
+        app.buttons["Fix Match…"].tap()
+        XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+
+        XCTAssertTrue(shelf.waitForExistence(timeout: 10))
+        shelf.buttons.firstMatch.press(forDuration: 1.2)
+        let fix = app.buttons["Fix Match…"]
+        XCTAssertTrue(fix.waitForExistence(timeout: 5), "the long-press menu offers it")
+        fix.tap()
+        let title = app.textFields["match.title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertFalse((title.value as? String ?? "").isEmpty, "the book's title is filled in")
+        app.element("match.search").tap()
+        let results = app.descendants(matching: .any).matching(identifier: "match.result")
+        XCTAssertTrue(results.firstMatch.waitForExistence(timeout: 10))
+        results.firstMatch.tap()
+        let apply = app.element("match.apply")
+        XCTAssertTrue(apply.waitForExistence(timeout: 5))
+        // The series are below the other fields.
+        let series = app.switches.matching(identifier: "match.series")
+        for _ in 0..<5 where series.count < 2 { app.swipeUp() }
+        XCTAssertEqual(series.count, 2, "each series the result names is its own line")
+        // Leave the second series out.
+        series.element(boundBy: 1).switches.firstMatch.tap()
+        apply.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'The Complete Edition'")).firstMatch.waitForExistence(timeout: 15),
+                      "the book shows its new title")
+        XCTAssertFalse(app.element("match.apply").exists, "and the sheet has closed")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

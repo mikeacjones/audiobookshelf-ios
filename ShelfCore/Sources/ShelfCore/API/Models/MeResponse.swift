@@ -15,6 +15,8 @@ public struct MeResponse: Decodable, Sendable {
     public struct Permissions: Decodable, Sendable {
         /// May edit the library's shared things, collections among them.
         public var update: Bool?
+        /// May add files to the server, covers among them.
+        public var upload: Bool?
     }
 
     public var progressByItem: [String: MediaProgress] {
