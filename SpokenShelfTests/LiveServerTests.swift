@@ -494,6 +494,20 @@ final class LiveServerTests: XCTestCase {
             let after = try XCTUnwrap(afterOnServer)
             XCTAssertFalse(after.isFinished, "played again, it is a book in progress")
             XCTAssertEqual(after.currentTime, engine.currentTime, accuracy: 3)
+
+            // The same said with no session to carry it, as after
+            // listening offline: a place sent for a book the server has
+            // as finished must leave it in progress at that place. Sent
+            // with "not finished" beside it, the server put it at nought.
+            try await service.updateProgress(itemId: book.id, update: MediaProgressUpdate(
+                duration: engine.duration, currentTime: engine.duration, progress: 1, isFinished: true))
+            let heardOffline = PlaybackProgressRecord(itemId: book.id, duration: engine.duration, currentTime: 45, progress: 45 / engine.duration,
+                                                      isFinished: false, updatedAt: PlaybackProgressStore.nowMillis(), pendingSync: true)
+            try await service.updateProgress(itemId: book.id, update: heardOffline.update)
+            let offlineOnServer = try await service.me().progressByItem[book.id]
+            let offline = try XCTUnwrap(offlineOnServer)
+            XCTAssertFalse(offline.isFinished)
+            XCTAssertEqual(offline.currentTime, 45, accuracy: 0.5)
         } catch {
             engine.teardown()
             await engine.waitForPendingServerCalls()
