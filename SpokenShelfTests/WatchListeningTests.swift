@@ -128,6 +128,23 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.dropped, [id: 1], "what the phone wanted was remembered across the launch")
     }
 
+    /// The phone moves to another account, which asks for other things;
+    /// a book the first account sent is taken off here; the phone comes
+    /// back to the first account, still asking as before.
+    func test_aBookRemovedHereWhileThePhoneIsOnAnotherAccountDoesNotComeBack() async throws {
+        let id = try await firstBookID()
+        let first = WatchRequests(wanted: [book(id, asked: 1)], revision: 1)
+        await listening.carryOut(first)
+        await eventually("downloaded") { listening.state(of: id) == .downloaded }
+        await listening.carryOut(WatchRequests(wanted: [], revision: 2))      // the other account
+        XCTAssertEqual(listening.state(of: id), .downloaded, "not asked off: it stays")
+        listening.removeDownload(bookID: id)
+        XCTAssertEqual(listening.dropped, [id: 1], "known as the first account's asking")
+        await listening.carryOut(first)
+        XCTAssertEqual(listening.state(of: id), .notDownloaded, "and not fetched again")
+        XCTAssertEqual(listening.storageReport.dropped, [id: 1], "the phone is told, and stops asking")
+    }
+
     func test_requestsThatArriveWhileOthersAreBeingCarriedOutAreNotLost() async throws {
         let service = LibraryService(client: auth.client)
         let libraries = try await service.libraries()

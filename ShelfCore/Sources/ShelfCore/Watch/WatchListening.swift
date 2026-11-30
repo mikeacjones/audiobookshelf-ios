@@ -155,9 +155,15 @@ public final class WatchListening {
 
     private func carryOutOnce(_ requests: WatchRequests) async {
         let wanted = Dictionary(requests.wanted.map { ($0.id, $0.asked) }, uniquingKeysWith: { _, later in later })
-        if wanted != wantedByPhone {
-            wantedByPhone = wanted
-            defaults.set(wanted, forKey: Self.wantedKey)
+        // Remembered for as long as the book is here, not only while
+        // these requests ask for it: the phone may be on another account
+        // for now, and a book taken off here meanwhile must still be
+        // known as one the first account asked for when it returns.
+        var known = wantedByPhone.filter { downloads.record(for: $0.key) != nil }
+        known.merge(wanted) { _, current in current }
+        if known != wantedByPhone {
+            wantedByPhone = known
+            defaults.set(known, forKey: Self.wantedKey)
         }
         // A policy set on the phone that this watch has not taken yet
         // becomes its own. One it has taken is not taken again: a choice
