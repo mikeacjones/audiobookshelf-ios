@@ -74,3 +74,6 @@ fastlane/test_output
 .beads-credential-key
 .beads/proxieddb/
 *.gate.lock*
+
+# Local test servers (scripts/live_servers.sh)
+.live-servers/

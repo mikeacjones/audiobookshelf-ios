@@ -178,6 +178,21 @@ final class WatchLiveServerUITests: XCTestCase {
 
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "watch.shelf.book."))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "signed in, and the shelf lists the server's books")
+
+        // Storage: nothing here yet, and the limit and the finished-book
+        // rule are offered.
+        let storage = app.buttons["watch.storage"]
+        for _ in 0..<6 where !storage.isHittable { app.swipeUp(velocity: .slow) }
+        storage.tap()
+        let labelled = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        XCTAssertTrue(labelled("Used").waitForExistence(timeout: 10), "the Storage screen opened")
+        XCTAssertTrue(labelled("Limit").exists, "the limit is offered")
+        let empty = app.staticTexts["No books are on this watch."]
+        for _ in 0..<4 where !empty.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(empty.exists, "nothing is on the watch yet")
+        XCTAssertTrue(labelled("Remove Finished Books").exists, "and the finished-book rule is offered")
+        app.navigationBars.buttons.firstMatch.tap()
+        for _ in 0..<6 where !rows.firstMatch.isHittable { app.swipeDown(velocity: .slow) }
         rows.firstMatch.tap()
 
         let download = app.buttons["watch.book.download"]

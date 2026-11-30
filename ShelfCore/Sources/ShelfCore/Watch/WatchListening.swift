@@ -22,6 +22,18 @@ public final class WatchListening {
     /// Why the last download or play request did not happen, for the
     /// screen that asked.
     public private(set) var lastError: String?
+    /// The limit on the watch's books and what happens to finished ones.
+    public var storagePolicy: WatchStoragePolicy {
+        didSet {
+            guard storagePolicy != oldValue else { return }
+            storagePolicy.save(in: defaults)
+            log.record("Storage: limit \(WatchStorageReport.limitName(storagePolicy.limitBytes)), finished books \(storagePolicy.removesFinished ? "removed" : "kept")")
+        }
+    }
+    @ObservationIgnored private let defaults: UserDefaults
+    /// Room set aside for downloads that have been allowed and have no
+    /// record yet, by book.
+    @ObservationIgnored private var reserved: [String: Int64] = [:]
 
     @ObservationIgnored public let auth: AuthStore
     @ObservationIgnored private let journal: ProgressJournal?
@@ -47,9 +59,12 @@ public final class WatchListening {
         sessionIdentifier: String = DownloadManager.sessionIdentifier,
         transport: DownloadTransport? = nil,
         localSourceProvider: (@Sendable (URL) -> URL?)? = nil,
-        log: DeviceLog? = nil
+        log: DeviceLog? = nil,
+        defaults: UserDefaults = .standard
     ) {
         self.auth = auth
+        self.defaults = defaults
+        storagePolicy = WatchStoragePolicy.saved(in: defaults)
         self.log = log ?? DeviceLog()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         downloads = DownloadStore(directory: directory.appendingPathComponent("Downloads", isDirectory: true))
@@ -71,6 +86,35 @@ public final class WatchListening {
         downloadManager.extraHeaders = { auth.serverStore.customHeaders }
         downloadManager.refreshToken = { rejected in await auth.recoverToken(rejected: rejected) }
         observeAudioRoute()
+        player.onBookFinished = { [weak self] item in self?.removeFinished([item.id], includingLoaded: true) }
+    }
+
+    // MARK: Storage
+
+    /// What is on this watch now: every download, done or under way, with
+    /// the room it takes or has reserved.
+    public var storageReport: WatchStorageReport {
+        WatchStorageReport(
+            books: downloads.records.values.map { record in
+                let done = record.status == .completed
+                return .init(id: record.id, title: record.title,
+                             bytes: done ? record.downloadedBytes : max(record.totalBytes ?? 0, record.downloadedBytes),
+                             isComplete: done)
+            },
+            policy: storagePolicy
+        )
+    }
+
+    /// Takes finished books off the watch when the policy says to. A book
+    /// loaded in the watch's player stays unless it has just played to
+    /// its end (`includingLoaded`).
+    public func removeFinished(_ finished: Set<String>, includingLoaded: Bool = false) {
+        let downloaded = downloads.records.values.filter { $0.status == .completed }.map(\.id)
+        let loaded = includingLoaded ? nil : player.loadedItem?.id
+        for id in storagePolicy.booksToRemove(finished: finished, downloaded: downloaded, loaded: loaded) {
+            log.record("Removed, finished: \(downloads.record(for: id)?.title ?? id)")
+            removeDownload(bookID: id)
+        }
     }
 
     // MARK: Downloads
@@ -117,6 +161,17 @@ public final class WatchListening {
                 log.record("Download refused, low storage: \(item.title) needs \(Self.megabytes(size))")
                 return
             }
+            // Room is set aside here, with no wait between the check and
+            // the note of it, so two downloads started together cannot
+            // each see room that only one of them can have.
+            let aside = reserved.filter { downloads.record(for: $0.key) == nil }.values.reduce(0, +)
+            if storagePolicy.refuses(adding: size, used: storageReport.usedBytes + aside) {
+                lastError = "Over this watch's limit of \(WatchStorageReport.limitName(storagePolicy.limitBytes)). Remove a book or raise the limit in Storage."
+                log.record("Download refused, over the limit: \(item.title) needs \(Self.megabytes(size)), \(storageReport.summary) used")
+                return
+            }
+            reserved[bookID] = size
+            defer { reserved[bookID] = nil }
             log.record("Download started: \(item.title), \(size > 0 ? Self.megabytes(size) : "size unknown")")
             transfers[bookID] = (Date(), 0)
             try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: allowsCellular)

@@ -1,4 +1,5 @@
 import AppIntents
+import AVFoundation
 import Foundation
 import ShelfCore
 import UIKit
@@ -72,40 +73,45 @@ struct PlayBookIntent: AudioPlaybackIntent {
     }
 }
 
-struct SpokenShelfShortcuts: AppShortcutsProvider {
-    static var appShortcuts: [AppShortcut] {
-        AppShortcut(
-            intent: ResumeListeningIntent(),
-            phrases: ["Resume listening in \(.applicationName)", "Resume my audiobook in \(.applicationName)",
-                      "Continue my book in \(.applicationName)"],
-            shortTitle: "Resume Listening",
-            systemImageName: "play.fill"
+// There is no `AppShortcutsProvider`, on purpose. App Shortcuts give Siri
+// spoken phrases for the app from the moment it is installed, and they
+// cannot be turned on later: a condition in an App Shortcuts builder may
+// only test OS availability, so a setting cannot gate them. The owner's
+// rule is that the app stays out of Siri until asked, so the app declares
+// no phrases. Every action is still in the Shortcuts app, where someone
+// who wants to say "resume my book" makes a shortcut of that name.
+
+extension AppModel {
+    /// CarPlay connected: resumes the last book when the listener has
+    /// asked for that and nothing argues against it. True when it did.
+    @discardableResult
+    func resumeForCarPlay(otherAudioPlaying: Bool = AVAudioSession.sharedInstance().isOtherAudioPlaying, now: Date = Date()) async -> Bool {
+        await launchIfNeeded()
+        let item = player.loadedItem
+        let play = ResumeOnConnect.shouldPlay(
+            enabled: settings.resumeOnCarPlay,
+            hasUnfinishedBook: item.map { cache.progress(for: $0.id)?.isFinished != true } ?? false,
+            playableNow: item.map(isPlayable) ?? false,
+            alreadyPlaying: player.isPlaying,
+            otherAudioPlaying: otherAudioPlaying,
+            pausedByListenerAt: player.pausedByListenerAt,
+            now: now
         )
-        AppShortcut(
-            intent: PlayBookIntent(),
-            phrases: ["Play \(\.$book) in \(.applicationName)", "Listen to \(\.$book) in \(.applicationName)"],
-            shortTitle: "Play Book",
-            systemImageName: "book"
-        )
-        AppShortcut(
-            intent: SetSleepTimerIntent(),
-            phrases: ["Set a sleep timer in \(.applicationName)"],
-            shortTitle: "Sleep Timer",
-            systemImageName: "moon.zzz"
-        )
-        AppShortcut(
-            intent: PauseListeningIntent(),
-            phrases: ["Pause \(.applicationName)"],
-            shortTitle: "Pause",
-            systemImageName: "pause.fill"
-        )
+        guard play else { return false }
+        // The one way to resume, shared with Shortcuts, the widget and the
+        // Home Screen quick action.
+        return (try? await intentResume()) != nil
     }
 }
 
 extension AppModel: PlaybackIntentHandling {
     func intentResume() async throws {
         await launchIfNeeded()
-        guard let item = player.loadedItem else { throw PlaybackIntentError.nothingToResume }
+        // With no book loaded on this device yet, the one Home offers
+        // first: the book most recently listened to anywhere.
+        guard let item = player.loadedItem ?? homeSections().continueListening.first(where: isPlayable)
+            ?? homeSections().continueListening.first
+        else { throw PlaybackIntentError.nothingToResume }
         guard isPlayable(item) else { throw PlaybackIntentError.notDownloaded }
         if !player.isPlaying { play(item) }
     }
@@ -128,6 +134,29 @@ extension AppModel: PlaybackIntentHandling {
         sleepTimer.start(minutes: minutes ?? settings.sleepTimerMinutes)
     }
 
+    func intentChapter(next: Bool) async throws {
+        await launchIfNeeded()
+        guard player.loadedItem != nil else { throw PlaybackIntentError.nothingLoaded }
+        guard !isPlayerLocked, !settings.limitLockScreenControls else { return }
+        next ? player.nextChapter() : player.previousChapter()
+    }
+
+    func intentAddBookmark(note: String?) async throws {
+        await launchIfNeeded()
+        guard addBookmarkHere(note: note) else { throw PlaybackIntentError.nothingLoaded }
+    }
+
+    func intentNowPlaying() async -> String? {
+        await launchIfNeeded()
+        guard let item = player.loadedItem else { return nil }
+        let left = listeningTime.duration(player.bookTimeLeft, itemID: item.id)
+        let chapter = player.currentChapter.map { "\($0.title) of " } ?? ""
+        let state = player.isPlaying ? "" : " Paused."
+        // Said when the time is not book time, as on screen.
+        let note = listeningTime.note(for: item.id).map { " \($0)" } ?? ""
+        return "\(chapter)\(item.title) by \(item.authorName), \(TimeFormat.spoken(left)) left\(note).\(state)"
+    }
+
     /// Keeps the widget's snapshot current: on load, play/pause and each
     /// position save. Timelines reload at most every 15 seconds, and on
     /// every play-state change.
@@ -135,7 +164,7 @@ extension AppModel: PlaybackIntentHandling {
         let item = player.loadedItem
         let snapshot = WidgetSnapshot(
             itemID: item?.id, title: item?.title ?? "", author: item?.authorName ?? "",
-            progress: player.progress, timeLeft: player.timeLeftInBook, isPlaying: player.isPlaying, updatedAt: Date()
+            progress: player.progress, timeLeft: listeningTime.duration(player.bookTimeLeft, itemID: player.loadedItem?.id), isPlaying: player.isPlaying, updatedAt: Date()
         )
         let previous = WidgetSnapshot.load()
         snapshot.save()

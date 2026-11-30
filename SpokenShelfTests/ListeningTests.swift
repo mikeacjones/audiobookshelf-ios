@@ -168,7 +168,16 @@ final class FakeSleepHost: SleepTimerHost {
     var duration: Double = 10_000
     var isPlaying = true
     var playbackRate: Float = 1
+    /// The current chapter's end, for tests that need only one chapter.
     var currentChapterEnd: Double? = 600
+    /// Chapter ends in order, for tests that count chapters; the current
+    /// one is the first that is past `currentTime`.
+    var chapterEnds: [Double]?
+    func chapterEnd(after count: Int) -> Double? {
+        guard let ends = chapterEnds, !ends.isEmpty else { return currentChapterEnd }
+        let index = ends.firstIndex { currentTime < $0 } ?? ends.count - 1
+        return ends[min(index + count, ends.count - 1)]
+    }
     var volume: Float = 1
     var seeks: [(Double, SeekCause)] = []
     var pauses = 0
@@ -178,6 +187,8 @@ final class FakeSleepHost: SleepTimerHost {
     func sleepTimerResume() { isPlaying = true; resumes += 1 }
     func setFadeVolume(_ volume: Float) { self.volume = volume }
     func seek(to seconds: Double, cause: SeekCause) { seeks.append((seconds, cause)); currentTime = seconds }
+    var chimes = 0
+    func playSleepChime() { chimes += 1 }
 }
 
 @MainActor
@@ -202,10 +213,17 @@ final class SleepTimerTests: XCTestCase {
         timer.host = host
     }
 
+    /// Plays for `seconds`, checked every few seconds as a player does
+    /// (the real one ticks twice a second).
     private func advance(_ seconds: TimeInterval) {
-        clock = clock.addingTimeInterval(seconds)
-        host.currentTime += seconds
-        timer.tick()
+        var left = seconds
+        repeat {
+            let step = min(left, 5)
+            clock = clock.addingTimeInterval(step)
+            host.currentTime += step
+            timer.tick()
+            left -= step
+        } while left > 0 && host.isPlaying
     }
 
     func test_stopsAtTheDeadlineEvenAfterSuspension() {
@@ -214,6 +232,25 @@ final class SleepTimerTests: XCTestCase {
         timer.tick()
         XCTAssertEqual(host.pauses, 1)
         XCTAssertFalse(timer.isActive)
+    }
+
+    /// A fade that began before a jump was for the place just left: after
+    /// the jump the timer stops where it now stands, not back there.
+    func test_aSeekDuringTheFadeForgetsWhereTheFadeBegan() {
+        host.chapterEnds = [100, 200, 300]
+        host.currentTime = 80
+        host.playbackRate = 1
+        timer.start(chapters: 1)
+        advance(5)                       // 15 s left: fading
+        XCTAssertLessThan(host.volume, 1)
+        host.currentTime = 290           // jump to near the end of chapter three
+        timer.playerDidSeek()
+        XCTAssertEqual(host.volume, 1, "the fade is called off by the jump")
+        timer.fadeEnabled = false
+        advance(5)
+        advance(6)
+        XCTAssertEqual(host.pauses, 1, "it stops at the end of the chapter it is now in")
+        XCTAssertEqual(host.seeks.last?.0 ?? 300, 300, accuracy: 1.5, "at that chapter's end, not back in chapter one")
     }
 
     func test_fadesOverTheLastThirtySecondsRewindsAndRestoresVolume() {
@@ -269,6 +306,170 @@ final class SleepTimerTests: XCTestCase {
         XCTAssertEqual(host.pauses, 1)
     }
 
+    func test_afterThreeChaptersStopsAtTheEndOfTheThird() {
+        host.chapterEnds = [600, 1200, 1800, 2400]
+        host.currentTime = 500
+        timer.fadeEnabled = false
+        timer.start(chapters: 3)
+        XCTAssertEqual(timer.chaptersLeft, 3)
+        XCTAssertEqual(timer.remaining ?? 0, 1300, accuracy: 0.01, "to the end of the third chapter from here")
+        advance(101)
+        XCTAssertEqual(timer.chaptersLeft, 2, "one chapter listened through")
+        advance(600)
+        XCTAssertEqual(timer.chaptersLeft, 1)
+        XCTAssertEqual(host.pauses, 0)
+        advance(600)
+        XCTAssertEqual(host.pauses, 1, "stops at the end of the third")
+        XCTAssertEqual(timer.mode, .off)
+        XCTAssertEqual(host.currentTime, 1800, accuracy: 1.5)
+    }
+
+    func test_aSeekAcrossAChapterIsNotCountedOff() {
+        host.chapterEnds = [600, 1200, 1800, 2400]
+        host.currentTime = 100
+        timer.start(chapters: 2)
+        advance(5)
+        // The player tells the timer about every seek.
+        host.currentTime = 1300
+        timer.playerDidSeek()
+        advance(5)
+        XCTAssertEqual(timer.chaptersLeft, 2, "jumping into chapter three counts nothing off")
+        XCTAssertEqual(timer.remaining ?? 0, 2400 - 1305, accuracy: 0.5, "two chapter ends from where it is now")
+    }
+
+    /// A position report from before a jump can arrive after it. It must
+    /// not make the jump look like playing through a chapter's end.
+    func test_aLatePositionFromBeforeAJumpCountsNothingOff() {
+        host.chapterEnds = [600, 1200, 1800, 2400]
+        host.currentTime = 100
+        timer.start(chapters: 1)
+        advance(5)
+        timer.playerDidSeek()
+        host.currentTime = 105          // the late report
+        timer.tick()
+        host.currentTime = 700          // where the jump went
+        timer.tick()
+        advance(5)
+        XCTAssertEqual(host.pauses, 0, "a jump into the next chapter does not end the timer")
+        XCTAssertEqual(timer.chaptersLeft, 1)
+        XCTAssertEqual(timer.remaining ?? 0, 1200 - 705, accuracy: 0.5)
+    }
+
+    func test_askingForMoreChaptersThanAreLeftIsShownAsWhatIsLeft() {
+        host.chapterEnds = [600, 1200]
+        host.currentTime = 700
+        timer.start(chapters: 5)
+        XCTAssertEqual(timer.chaptersLeft, 1, "the last chapter: its end is all there is")
+        host.currentTime = 100
+        timer.start(chapters: 5)
+        XCTAssertEqual(timer.chaptersLeft, 2)
+    }
+
+    func test_theLastChapterEndSlippingPastATickStillStops() {
+        host.chapterEnds = [600, 1200]
+        host.currentTime = 599
+        host.playbackRate = 3
+        timer.fadeEnabled = false
+        timer.startEndOfChapter()
+        // One coarse step carries playback over the boundary without a
+        // tick landing in the last 0.05 seconds.
+        host.currentTime = 603
+        timer.tick()
+        XCTAssertEqual(host.pauses, 1)
+        XCTAssertEqual(host.seeks.last?.0, 600, "goes back to the boundary it overran")
+        XCTAssertEqual(timer.mode, .off)
+    }
+
+    func test_chapterCountIsKeptToOneThroughNine() {
+        host.chapterEnds = (1...12).map { Double($0) * 600 }
+        timer.start(chapters: 0)
+        XCTAssertEqual(timer.chaptersLeft, 1)
+        timer.start(chapters: 50)
+        XCTAssertEqual(timer.chaptersLeft, 9)
+        host.chapterEnds = [600, 1200]
+        timer.start(chapters: 50)
+        XCTAssertEqual(timer.chaptersLeft, 2, "no more than the book has left")
+        XCTAssertEqual(timer.remaining ?? 0, 1200, accuracy: 0.01, "more chapters than the book has means the end of the last")
+        XCTAssertEqual(SleepTimer.Mode.endOfChapter, .chapters(left: 1))
+    }
+
+    func test_chimePlaysOnceWhenTheTimerStopsAndOnlyWhenAskedFor() {
+        timer.start(minutes: 1)
+        advance(61)
+        XCTAssertEqual(host.chimes, 0, "off by default")
+        host.isPlaying = true
+        timer.chimeEnabled = true
+        timer.start(minutes: 1)
+        advance(61)
+        advance(1)
+        XCTAssertEqual(host.chimes, 1)
+    }
+
+    func test_rewindAfterSleepGoesFurtherBackAndIsRecordedAsAJump() {
+        host.currentTime = 1000
+        timer.rewindAfterSleep = 300
+        timer.start(minutes: 1)
+        advance(30)
+        let fadeStart = host.currentTime
+        advance(31)
+        XCTAssertEqual(host.pauses, 1)
+        XCTAssertEqual(host.seeks.last?.0 ?? 0, fadeStart - 300, accuracy: 0.01, "five minutes before the fade began")
+        XCTAssertEqual(host.seeks.last?.1, .sleepTimer, "recorded, so Position History can take it back")
+    }
+
+    func test_resumingSoonAfterSleepUndoesTheLongRewind() {
+        host.currentTime = 1000
+        timer.rewindAfterSleep = 300
+        timer.start(minutes: 1)
+        advance(30)
+        let fadeStart = host.currentTime
+        advance(31)
+        // Awake: play is pressed a minute later.
+        clock = clock.addingTimeInterval(60)
+        XCTAssertTrue(timer.playerWillResume(), "the timer has placed the position")
+        XCTAssertEqual(host.currentTime, fadeStart, accuracy: 0.01, "back where it stopped")
+        XCTAssertFalse(timer.playerWillResume(), "only once")
+    }
+
+    func test_resumingLongAfterSleepKeepsTheRewind() {
+        host.currentTime = 1000
+        timer.rewindAfterSleep = 300
+        timer.start(minutes: 1)
+        advance(30)
+        let fadeStart = host.currentTime
+        advance(31)
+        clock = clock.addingTimeInterval(3 * 3600)
+        XCTAssertTrue(timer.playerWillResume(), "still the timer's position: no second rewind on top")
+        XCTAssertEqual(host.currentTime, fadeStart - 300, accuracy: 0.01)
+    }
+
+    func test_shakeAfterSleepUndoesTheLongRewindAndResumes() {
+        host.currentTime = 1000
+        timer.rewindAfterSleep = 120
+        timer.start(minutes: 1)
+        advance(30)
+        let fadeStart = host.currentTime
+        advance(31)
+        clock = clock.addingTimeInterval(30)
+        shake.onShake?()
+        XCTAssertEqual(host.resumes, 1)
+        XCTAssertEqual(host.currentTime, fadeStart, accuracy: 0.01)
+        XCTAssertFalse(timer.playerWillResume(), "nothing left to place")
+    }
+
+    func test_aSeekAfterSleepIsNotUndoneByResuming() {
+        host.currentTime = 1000
+        timer.rewindAfterSleep = 300
+        timer.start(minutes: 1)
+        advance(61)
+        // The listener picks a place themselves; the player reports it.
+        host.currentTime = 50
+        timer.playerDidSeek()
+        clock = clock.addingTimeInterval(20)
+        XCTAssertFalse(timer.playerWillResume())
+        XCTAssertEqual(host.currentTime, 50)
+    }
+
     func test_remainingAccountsForSpeed() {
         host.currentTime = 0
         host.currentChapterEnd = 600
@@ -312,6 +513,18 @@ final class ScrubberRangeTests: XCTestCase {
     func test_wholeBookWhenSetOrWithoutChapters() {
         XCTAssertEqual(ScrubberRange.make(scope: .book, chapter: chapter, duration: 5000), ScrubberRange(start: 0, end: 5000))
         XCTAssertEqual(ScrubberRange.make(scope: .chapter, chapter: nil, duration: 5000), ScrubberRange(start: 0, end: 5000))
+    }
+
+    /// The mini player's line and the player's bar both draw this fraction,
+    /// so they agree in either scope.
+    func test_fractionFollowsTheScope() {
+        let inChapter = ScrubberRange.make(scope: .chapter, chapter: chapter, duration: 5000)
+        XCTAssertEqual(inChapter.fraction(of: 900), 0.5)
+        XCTAssertTrue(inChapter.isPartOfBook(duration: 5000))
+        let inBook = ScrubberRange.make(scope: .book, chapter: chapter, duration: 5000)
+        XCTAssertEqual(inBook.fraction(of: 900), 0.18)
+        XCTAssertFalse(inBook.isPartOfBook(duration: 5000))
+        XCTAssertEqual(ScrubberRange.make(scope: .chapter, chapter: nil, duration: 0).fraction(of: 10), 0)
     }
 }
 

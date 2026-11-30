@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One book on the watch shelf, as the phone describes it.
@@ -21,6 +22,11 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
     /// Empty when the phone had to leave them out to keep the shelf small;
     /// see `WatchShelf.fitting(bytes:)`.
     public var chapters: [BookChapter]
+    /// The speed to show this book's time left at, when the phone's
+    /// Show Time at Playback Speed is on and the speed is not 1; nil
+    /// means book time. The phone decides, so the watch needs neither
+    /// the setting nor the per-book speeds.
+    public var timeRate: Double?
 
     public init(
         id: String,
@@ -30,8 +36,10 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
         position: Double,
         isFinished: Bool,
         place: Place,
-        chapters: [BookChapter]
+        chapters: [BookChapter],
+        timeRate: Double? = nil
     ) {
+        self.timeRate = timeRate
         self.id = id
         self.title = title
         self.author = author
@@ -46,6 +54,11 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
     public var progress: Double {
         guard duration > 0 else { return 0 }
         return min(max(position / duration, 0), 1)
+    }
+
+    /// Seconds left to listen, at `timeRate` when the phone gave one.
+    public var timeLeft: Double {
+        PhonePlayerState.shown(max(duration - position, 0), at: timeRate)
     }
 }
 
@@ -118,7 +131,22 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
     public var skipBack: Double
     public var skipForward: Double
     public var sleepTimer: SleepTimer
+    /// With `sleepTimer == .endOfChapter`: how many chapter ends are left,
+    /// when more than one.
+    public var sleepChaptersLeft: Int?
+    /// What the phone's progress bar covers, so the watch's covers the
+    /// same.
+    public var progressScope: ScrubberScope
+    /// As `WatchShelfBook.timeRate`, for the loaded book.
+    public var timeRate: Double?
     public var undo: Undo?
+
+    /// `bookSeconds` as listening time at `timeRate`; book time when the
+    /// rate is missing or not a usable speed.
+    public static func shown(_ bookSeconds: Double, at timeRate: Double?) -> Double {
+        guard let timeRate, timeRate.isFinite, timeRate > 0.1 else { return bookSeconds }
+        return bookSeconds / timeRate
+    }
 
     public init(
         bookID: String? = nil,
@@ -132,8 +160,12 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         skipBack: Double = 15,
         skipForward: Double = 30,
         sleepTimer: SleepTimer = .off,
+        sleepChaptersLeft: Int? = nil,
+        progressScope: ScrubberScope = .chapter,
+        timeRate: Double? = nil,
         undo: Undo? = nil
     ) {
+        self.timeRate = timeRate
         self.bookID = bookID
         self.title = title
         self.author = author
@@ -145,6 +177,8 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
         self.skipBack = skipBack
         self.skipForward = skipForward
         self.sleepTimer = sleepTimer
+        self.sleepChaptersLeft = sleepChaptersLeft
+        self.progressScope = progressScope
         self.undo = undo
     }
 
@@ -238,6 +272,36 @@ public struct WatchCredentials: Codable, Equatable, Sendable {
     }
 }
 
+/// The phone's current access token, lent to the watch for an account
+/// that has no password to hand over (single sign-on). The watch uses it
+/// until the server refuses it and then asks for another; it never renews
+/// one itself.
+public struct WatchLentToken: Codable, Equatable, Sendable {
+    public var serverURL: String
+    public var localURL: String
+    public var username: String
+    public var accessToken: String
+    public var customHeaders: [String: String]
+    /// The `WatchAccountMarker.revision` it belongs to.
+    public var revision: String
+
+    public init(serverURL: String, localURL: String = "", username: String, accessToken: String, customHeaders: [String: String] = [:], revision: String) {
+        self.serverURL = serverURL
+        self.localURL = localURL
+        self.username = username
+        self.accessToken = accessToken
+        self.customHeaders = customHeaders
+        self.revision = revision
+    }
+
+    /// Names a token without being it: the watch says which token the
+    /// server refused by this, and the phone renews only if that is still
+    /// the one it holds.
+    public static func fingerprint(of token: String) -> String {
+        SHA256.hash(data: Data(token.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
+}
+
 /// A live message between the two ends.
 enum WatchLinkMessage: Codable, Equatable, Sendable {
     case player(PhonePlayerState)
@@ -249,6 +313,23 @@ enum WatchLinkMessage: Codable, Equatable, Sendable {
     /// Watch to phone: a line of the watch's device log, for the phone's
     /// diagnostics export.
     case deviceLog(String)
+    /// Watch to phone: what is on the watch, sent when it changes and
+    /// when asked for.
+    case storage(WatchStorageReport)
+    /// Phone to watch: send the storage report.
+    case requestStorage
+    /// Phone to watch: take this book off the watch.
+    case removeDownload(id: String)
+    /// Watch to phone: lend the current access token. With the
+    /// fingerprint of a token the server refused, renew first if that is
+    /// the one the phone still holds.
+    case requestToken(refused: String?)
+    /// Phone to watch.
+    case lentToken(WatchLentToken)
+    /// Phone to watch: there is no token to lend just now (the phone
+    /// could not renew its own, or is not on such an account). Said so
+    /// that the watch stops waiting and knows to ask again later.
+    case noTokenToLend
 }
 
 /// Keys of the application context the phone keeps current.

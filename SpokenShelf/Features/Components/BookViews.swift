@@ -9,6 +9,7 @@ struct BookGridCell: View {
     var showsAuthor = true
 
     @Environment(LibraryCache.self) private var cache
+    @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
 
     var body: some View {
@@ -48,7 +49,7 @@ struct BookGridCell: View {
         }
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -61,7 +62,9 @@ struct BookRow: View {
     var subtitle: String?
 
     @Environment(LibraryCache.self) private var cache
+    @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let downloaded = downloads.isComplete(item.id)
@@ -71,18 +74,20 @@ struct BookRow: View {
                        dimmed: cache.isOffline && !downloaded)
                 .frame(width: CoverSize.row, height: CoverSize.row)
             VStack(alignment: .leading, spacing: 2) {
+                // At the accessibility sizes a line holds two words or so:
+                // the title and author get a line more each.
                 Text(item.title)
                     .font(.body.weight(.medium))
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 Text(subtitle ?? item.authorName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 HStack(spacing: Spacing.xs) {
                     if downloaded {
                         Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
                     }
-                    Text(BookAccessibility.status(item, progress: progress))
+                    Text(BookAccessibility.status(item, progress: progress, time: time))
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
@@ -92,7 +97,7 @@ struct BookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -113,21 +118,23 @@ struct ProgressLine: View {
 }
 
 enum BookAccessibility {
-    static func status(_ item: LibraryItem, progress: MediaProgress?) -> String {
+    @MainActor
+    static func status(_ item: LibraryItem, progress: MediaProgress?, time: ListeningTime = .bookTime) -> String {
         if progress?.isFinished == true { return "Finished" }
         if let progress, progress.effectiveProgress > 0 {
-            return TimeFormat.left(max(item.duration - progress.currentTime, 0))
+            return TimeFormat.left(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id))
         }
-        return item.duration > 0 ? TimeFormat.short(item.duration) : ""
+        return item.duration > 0 ? TimeFormat.short(time.duration(item.duration, itemID: item.id)) : ""
     }
 
-    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool) -> String {
+    @MainActor
+    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool, time: ListeningTime = .bookTime) -> String {
         var parts = [item.title]
         if !item.authorName.isEmpty { parts.append("by \(item.authorName)") }
         if progress?.isFinished == true {
             parts.append("finished")
         } else if let progress, progress.effectiveProgress > 0 {
-            parts.append("\(Int(progress.effectiveProgress * 100)) percent, \(TimeFormat.spoken(max(item.duration - progress.currentTime, 0))) left")
+            parts.append("\(Int(progress.effectiveProgress * 100)) percent, \(TimeFormat.spoken(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id))) left")
         }
         if downloaded { parts.append("downloaded") }
         return parts.joined(separator: ", ")
@@ -174,6 +181,7 @@ struct BookMenu: ViewModifier {
                     Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
                     Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                 }
+                Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 Button(finished ? "Mark as Unfinished" : "Mark as Finished",
                        systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
                     model.markFinished(item, !finished)
@@ -192,6 +200,7 @@ struct BookMenu: ViewModifier {
                 record == nil ? model.download(item) : model.removeDownload(item)
             }
             .accessibilityAction(named: "Add to Up Next") { queue.append(item.id) }
+            .accessibilityAction(named: "Add to Playlist") { model.addingToList = item }
             .accessibilityActions {
                 switch removal {
                 case .continueListening: Button("Remove from Continue") { model.removeFromContinue(item) }

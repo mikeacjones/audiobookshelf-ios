@@ -224,10 +224,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.downloads.record(for: book.id))
     }
 
-    func test_appGroupDoesNotMoveKeychainOrDownloads() {
-        XCTAssertEqual(Keychain().service, "tv.cruzjones.spokenshelf")
-        XCTAssertTrue(DownloadStore.defaultDirectory().path.contains("/Documents/Downloads"))
-        XCTAssertFalse(DownloadStore.defaultDirectory().path.contains(WidgetSnapshot.appGroup))
+    /// The app group holds the widget's snapshot and nothing else: an
+    /// account's secrets and downloads stay in the app's own container,
+    /// the downloads where the Files app shows them.
+    func test_anAccountsDownloadsAreInDocumentsAndNotInTheAppGroup() {
+        let account = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        XCTAssertTrue(account.downloadsDirectory.path.contains("/Documents/Downloads/"))
+        XCTAssertFalse(account.downloadsDirectory.path.contains(WidgetSnapshot.appGroup))
+    }
+
+    /// Settings sync watches the settings' defaults, so what it is to
+    /// carry must be written there: each book's speed, and how each
+    /// library is sorted. They once went to the account's own defaults,
+    /// where sync never looked.
+    func test_speedsAndLibraryOptionsAreKeptWithTheSettings() {
+        let environment = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        defer { environment.eraseEverything() }
+        let model = AppModel(environment: environment)
+        defer { model.player.teardown() }
+        let book = "speed-test-" + UUID().uuidString
+        model.player.speeds?.setSpeed(1.75, for: book)
+        var saved = environment.settingsDefaults.dictionary(forKey: SpeedStore.speedKey) ?? [:]
+        XCTAssertEqual((saved[book] as? NSNumber)?.doubleValue, 1.75, "where settings sync will find it")
+        XCTAssertTrue(model.settingsDefaults === environment.settingsDefaults)
+        saved[book] = nil
+        environment.settingsDefaults.set(saved, forKey: SpeedStore.speedKey)
     }
 }
 
@@ -321,5 +342,255 @@ final class PlayerRestoreAndHistoryTests: XCTestCase {
         engine.play(applyingSmartRewind: true)
         XCTAssertEqual(engine.currentTime, 600, "setting off: no rewind")
         engine.teardown()
+    }
+}
+
+final class QuickActionTests: XCTestCase {
+    /// The types here must be the ones Info.plist declares, or the system
+    /// hands the app an action it does not recognise.
+    func test_everyActionMatchesAnInfoPlistItem() throws {
+        let plist = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: Any]])
+        let declared = plist.compactMap { $0["UIApplicationShortcutItemType"] as? String }
+        XCTAssertEqual(declared, QuickAction.allCases.map(\.type), "same actions, same order")
+        XCTAssertLessThanOrEqual(declared.count, 4, "the system shows at most four")
+        for type in declared { XCTAssertNotNil(QuickAction(type: type)) }
+        XCTAssertNil(QuickAction(type: "com.example.other"))
+    }
+}
+
+final class ResumeOnConnectTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 2_000_000)
+
+    private func shouldPlay(enabled: Bool = true, book: Bool = true, playable: Bool = true, playing: Bool = false,
+                            otherAudio: Bool = false, paused: TimeInterval? = nil) -> Bool {
+        ResumeOnConnect.shouldPlay(enabled: enabled, hasUnfinishedBook: book, playableNow: playable, alreadyPlaying: playing,
+                                   otherAudioPlaying: otherAudio, pausedByListenerAt: paused.map { now.addingTimeInterval(-$0) }, now: now)
+    }
+
+    func test_playsOnlyWhenAskedForAndNothingArguesAgainstIt() {
+        XCTAssertTrue(shouldPlay())
+        XCTAssertFalse(shouldPlay(enabled: false), "off by default: audio that starts by itself must be asked for")
+        XCTAssertFalse(shouldPlay(book: false), "nothing to resume, or the book is finished")
+        XCTAssertFalse(shouldPlay(playable: false), "not downloaded and the server is out of reach")
+        XCTAssertFalse(shouldPlay(playing: true))
+        XCTAssertFalse(shouldPlay(otherAudio: true), "never over music, a call or directions")
+    }
+
+    func test_aPauseTheListenerJustMadeIsRespected() {
+        XCTAssertFalse(shouldPlay(paused: 30), "a connection that drops and returns does not restart it")
+        XCTAssertFalse(shouldPlay(paused: 299))
+        XCTAssertTrue(shouldPlay(paused: 301))
+        XCTAssertTrue(shouldPlay(paused: 12 * 3600), "last night's pause does not stop this morning's drive")
+    }
+
+    @MainActor
+    func test_theAppDoesNothingUntilTheSettingIsOn() async {
+        let model = AppModel(isDemo: true)
+        XCTAssertFalse(model.settings.resumeOnCarPlay)
+        let played = await model.resumeForCarPlay(otherAudioPlaying: false)
+        XCTAssertFalse(played)
+        XCTAssertFalse(model.player.isPlaying)
+    }
+}
+
+@MainActor
+final class ShortcutActionTests: XCTestCase {
+    func test_actionsOnNothingLoadedSayNothingIsLoaded() async {
+        let model = AppModel(isDemo: true)
+        let summary = await model.intentNowPlaying()
+        XCTAssertNil(summary)
+        do {
+            try await model.intentAddBookmark(note: nil)
+            XCTFail("adding a bookmark with no book loaded should fail")
+        } catch {
+            XCTAssertEqual(error as? PlaybackIntentError, .nothingLoaded)
+        }
+        // Chapter moves say so too, rather than succeeding at nothing.
+        for next in [true, false] {
+            do {
+                try await model.intentChapter(next: next)
+                XCTFail("a chapter move with no book loaded should fail")
+            } catch {
+                XCTAssertEqual(error as? PlaybackIntentError, .nothingLoaded)
+            }
+        }
+    }
+}
+
+/// What the server pushes is applied by the same rules as a sync.
+@MainActor
+final class LiveUpdatesTests: XCTestCase {
+    private var model: AppModel!
+    private var live: LiveUpdates!
+
+    override func setUp() async throws {
+        model = AppModel(isDemo: true)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+        live = LiveUpdates(model: model, debounce: .milliseconds(40))
+        live.isApplyingForTests = true
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        live = nil
+        model = nil
+    }
+
+    private func progress(_ itemID: String, at time: Double, updated: Int64 = PlaybackProgressStore.nowMillis() + 60_000) -> MediaProgress {
+        MediaProgress(id: "p-\(itemID)", libraryItemId: itemID, episodeId: nil, duration: 1000, progress: time / 1000,
+                      currentTime: time, isFinished: false, lastUpdate: updated)
+    }
+
+    func test_pushedProgressShowsAtOnce() throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        live.handle(.progressChanged(progress(book.id, at: 250), sessionID: "another-device"))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, 250)
+    }
+
+    func test_pushedProgressNeverReplacesUnsentLocalListening() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        model.cache.localProgress.save(itemId: book.id, duration: 1000, currentTime: 700, isFinished: false, pendingSync: true)
+        model.cache.refreshLocalProgress()
+        live.handle(.progressChanged(progress(book.id, at: 10), sessionID: "another-device"))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, 700, "what was heard here and not yet sent wins")
+    }
+
+    func test_theEchoOfThisDevicesOwnSessionIsIgnored() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        await model.player.load(item: book)
+        let session = try XCTUnwrap(model.player.session?.id, "the demo server opens a session")
+        let before = model.cache.progress(for: book.id)?.currentTime
+        live.handle(.progressChanged(progress(book.id, at: 999), sessionID: session))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, before)
+    }
+
+    func test_aPausedLoadedBookFollowsAnotherDeviceAndCanGoBack() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        await model.player.load(item: book)
+        let start = model.player.currentTime
+        let target = min(start + 90, model.player.duration - 5)
+        live.handle(.progressChanged(progress(book.id, at: target), sessionID: "another-device"))
+        XCTAssertEqual(model.player.currentTime, target, accuracy: 0.5)
+        XCTAssertEqual(model.history.undoOffer?.from ?? -1, start, accuracy: 0.5, "the move is offered back")
+    }
+
+    func test_theUserEventBringsBookmarks() throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let json = #"{"id":"u","username":"demo","mediaProgress":[],"bookmarks":[{"libraryItemId":"\#(book.id)","title":"From another device","time":42,"createdAt":5}]}"#
+        let user = try JSONDecoder().decode(MeResponse.self, from: Data(json.utf8))
+        live.handle(.userChanged(user))
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["From another device"])
+    }
+
+    func test_aBurstOfLibraryEventsBecomesOneRefresh() async throws {
+        var refreshes = 0
+        live.refreshLibrary = { refreshes += 1 }
+        for _ in 0..<25 { live.handle(.libraryChanged) }
+        live.handle(.listsChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(refreshes, 1)
+    }
+
+    func test_reconnectingAfterAGapCatchesUpButTheFirstConnectionDoesNot() async throws {
+        var catchUps = 0
+        live.catchUp = { catchUps += 1 }
+        live.handle(.connected)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(catchUps, 0, "the first connection follows a sync already")
+        live.handle(.disconnected)
+        live.handle(.connected)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(catchUps, 1)
+    }
+
+    func test_anEventArrivingAfterItWasStoppedIsNotApplied() throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        live.isApplyingForTests = false     // as in the app: stopped means stopped
+        live.handle(.progressChanged(progress(book.id, at: 250), sessionID: "another-account"))
+        XCTAssertNil(model.cache.progress(for: book.id), "nothing from a connection the app has left")
+    }
+
+    func test_theDemoAndASignedOutAppNeverConnect() {
+        model.liveUpdates.start()
+        XCTAssertFalse(model.liveUpdates.isRunning, "the demo has no server to listen to")
+    }
+}
+
+
+@MainActor
+final class BookmarkActionTests: XCTestCase {
+    private var model: AppModel!
+
+    override func setUp() async throws {
+        model = AppModel(isDemo: true)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        model = nil
+    }
+
+    private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
+
+    /// On the real player: jumping chapter by chapter while a chapter
+    /// timer runs counts nothing off and does not stop playback. (The
+    /// player's time observer can report the old position after a seek.)
+    func test_chapterJumpsOnTheRealPlayerDoNotCountChaptersOff() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { (model.cache.details(for: $0.id)?.chapters.count ?? 0) >= 3 } ?? model.cache.books.first)
+        await model.player.load(item: book)
+        try XCTSkipIf(model.player.chapters.count < 3, "needs a book with three chapters")
+        model.player.seek(to: 0)
+        model.player.play()
+        for _ in 0..<40 where model.player.currentTime < 1 { try? await Task.sleep(for: .milliseconds(250)) }
+        try XCTSkipIf(model.player.currentTime < 1, "audio did not start in this environment")
+        model.sleepTimer.start(chapters: 2)
+        for _ in 0..<2 {
+            try? await Task.sleep(for: .milliseconds(1200))
+            model.player.nextChapter()
+            try? await Task.sleep(for: .milliseconds(1500))
+        }
+        XCTAssertEqual(model.sleepTimer.chaptersLeft, 2, "jumps count nothing off")
+        XCTAssertTrue(model.player.isPlaying, "and playback goes on")
+        XCTAssertEqual(model.player.currentChapterIndex, 2)
+        model.player.pause()
+        model.sleepTimer.cancel()
+    }
+
+    func test_addingWhereOneAlreadyIsKeepsItsNote() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.bookmarks.bookmarks(for: $0.id).isEmpty })
+        await model.player.load(item: book)
+        XCTAssertTrue(model.addBookmarkHere())
+        await settle()
+        let added = try XCTUnwrap(model.bookmarks.bookmarks(for: book.id).first)
+        await model.bookmarks.rename(added, to: "My precious note")
+
+        XCTAssertTrue(model.addBookmarkHere(), "the same second again")
+        await settle()
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["My precious note"], "the note someone wrote is kept")
+        XCTAssertEqual(model.toast, "Already bookmarked here")
+
+        XCTAssertTrue(model.addBookmarkHere(note: "A new note, asked for"))
+        await settle()
+        XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["A new note, asked for"], "a note given on purpose replaces it")
+    }
+
+    func test_playingADeletedBookmarkSaysSoAndPlaysNothing() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let bookmark = await model.bookmarks.add(itemID: book.id, time: 40, title: "soon gone")
+        await model.bookmarks.delete(bookmark)
+        XCTAssertFalse(model.play(bookmark: bookmark))
+        XCTAssertEqual(model.toast, "That bookmark was removed")
+        XCTAssertNil(model.player.loadedItem)
+    }
+
+    func test_playingABookmarkOfABookThisDeviceDoesNotHaveSaysSo() async {
+        let bookmark = await model.bookmarks.add(itemID: "a-book-in-another-library", time: 5, title: "elsewhere")
+        XCTAssertFalse(model.play(bookmark: bookmark))
+        XCTAssertEqual(model.toast, "That book is no longer in your library")
     }
 }

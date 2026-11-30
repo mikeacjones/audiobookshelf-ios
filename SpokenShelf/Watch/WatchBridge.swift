@@ -11,6 +11,30 @@ import UIKit
 /// (`WatchShelf.make`) and the player state (`PhonePlayerState.make`).
 /// Each is rebuilt whenever something it was built from changes; the link
 /// itself decides whether the result is worth sending.
+/// The watch's books as the phone last heard of them, and the two things
+/// the phone can ask of the watch about them.
+@Observable
+@MainActor
+final class WatchStorageOnPhone {
+    private(set) var report: WatchStorageReport?
+    private(set) var heardAt: Date?
+    private(set) var isWatchReachable = false
+    @ObservationIgnored fileprivate var ask: () -> Void = {}
+    @ObservationIgnored fileprivate var askToRemove: (String) -> Void = { _ in }
+
+    /// Asks the watch for what is on it now.
+    func refresh() { ask() }
+    /// Asks the watch to take a book off itself; its next report shows it gone.
+    func remove(_ id: String) { askToRemove(id) }
+
+    fileprivate func heard(_ report: WatchStorageReport) {
+        self.report = report
+        heardAt = Date()
+    }
+
+    fileprivate func reachable(_ value: Bool) { isWatchReachable = value }
+}
+
 @MainActor
 final class WatchBridge {
     /// Weak: a publish scheduled by an observation can run after the app
@@ -24,11 +48,26 @@ final class WatchBridge {
     init(model: AppModel, link: PhoneSideLink) {
         self.model = model
         self.link = link
+        let storage = model.watchStorage
+        link.onStorage = { [weak storage] report in storage?.heard(report) }
+        link.onReachabilityChange = { [weak storage, weak link] reachable in
+            storage?.reachable(reachable)
+            if reachable { link?.requestStorage() }
+        }
+        storage.ask = { [weak link, weak storage] in
+            storage?.reachable(link?.isWatchReachable ?? false)
+            link?.requestStorage()
+        }
+        storage.askToRemove = { [weak link] id in link?.removeWatchDownload(id: id) }
         link.onCommand = { [weak self] command in self?.perform(command) }
         link.onDeviceLog = { line in DiagnosticsLog.shared.record("Watch: \(line)") }
         link.credentials = { [weak self] in
             guard let model = self?.model else { return nil }
             return WatchAccount.credentials(auth: model.auth, isDemo: model.isDemo)
+        }
+        link.lendToken = { [weak self] refused in
+            guard let model = self?.model else { return nil }
+            return await WatchAccount.lentToken(auth: model.auth, isDemo: model.isDemo, refused: refused)
         }
     }
 
@@ -49,7 +88,8 @@ final class WatchBridge {
                 loaded: model.player.loadedItem,
                 loadedChapters: model.player.chapters,
                 progress: model.cache.progress,
-                chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] }
+                chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] },
+                timeRate: { model.watchTimeRate(for: $0) }
             )
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishShelf() }
@@ -82,7 +122,9 @@ final class WatchBridge {
     private func publishPlayer() {
         guard let model else { return }
         let state = withObservationTracking {
-            PhonePlayerState.make(player: model.player, sleepTimer: model.sleepTimer, history: model.history, now: .now)
+            PhonePlayerState.make(player: model.player, sleepTimer: model.sleepTimer, history: model.history,
+                                  scope: model.settings.scrubberScope,
+                                  timeRate: model.watchTimeRate(for: model.player.loadedItem?.id), now: .now)
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishPlayer() }
         }
@@ -135,6 +177,15 @@ final class WatchBridge {
     }
 }
 
+extension AppModel {
+    /// The speed the watch should show a book's time left at, or nil for
+    /// book time: the phone's time setting and that book's speed.
+    func watchTimeRate(for itemID: String?) -> Double? {
+        let rate = Double(listeningTime.rate(for: itemID))
+        return abs(rate - 1) < 0.005 ? nil : rate
+    }
+}
+
 extension WatchShelf {
     /// The most books the watch shelf holds.
     static let bookLimit = 12
@@ -152,7 +203,8 @@ extension WatchShelf {
         loaded: LibraryItem?,
         loadedChapters: [BookChapter],
         progress: [String: MediaProgress],
-        chapters: (String) -> [BookChapter]
+        chapters: (String) -> [BookChapter],
+        timeRate: (String) -> Double? = { _ in nil }
     ) -> WatchShelf {
         var seen = Set<String>()
         var books: [WatchShelfBook] = []
@@ -167,7 +219,8 @@ extension WatchShelf {
                 position: ((saved?.currentTime ?? 0) / 60).rounded(.down) * 60,
                 isFinished: saved?.isFinished ?? false,
                 place: place,
-                chapters: place == .current && !loadedChapters.isEmpty ? loadedChapters : chapters(item.id)
+                chapters: place == .current && !loadedChapters.isEmpty ? loadedChapters : chapters(item.id),
+                timeRate: timeRate(item.id)
             ))
         }
         if let loaded { add(loaded, .current) }
@@ -180,14 +233,16 @@ extension WatchShelf {
 extension PhonePlayerState {
     /// The player as the watch should see it at `now`.
     @MainActor
-    static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory, now: Date) -> PhonePlayerState {
+    static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory,
+                     scope: ScrubberScope = .chapter, timeRate: Double? = nil, now: Date) -> PhonePlayerState {
         guard let item = player.loadedItem else { return PhonePlayerState(asOf: now) }
         let timer: PhonePlayerState.SleepTimer = switch sleepTimer.mode {
         case .off: .off
         case .duration(let deadline, _): .until(deadline)
-        case .endOfChapter: .endOfChapter
+        case .chapters: .endOfChapter
         case .endOfBook: .endOfBook
         }
+        let chaptersLeft = sleepTimer.chaptersLeft.flatMap { $0 > 1 ? $0 : nil }
         // An offer for another book is not this book's to undo.
         let undo = history.undoOffer.flatMap { offer in
             offer.itemID == item.id
@@ -206,6 +261,9 @@ extension PhonePlayerState {
             skipBack: player.skipBackInterval,
             skipForward: player.skipForwardInterval,
             sleepTimer: timer,
+            sleepChaptersLeft: chaptersLeft,
+            progressScope: scope,
+            timeRate: timeRate,
             undo: undo
         )
     }
@@ -237,6 +295,25 @@ enum WatchAccount {
         let config = auth.serverStore.config
         return WatchCredentials(serverURL: config.url, localURL: config.localURL, username: config.username, password: password,
                                 customHeaders: config.customHeaders, revision: marker.revision)
+    }
+
+    /// The phone's access token for the watch to borrow, when the account
+    /// is one with no password to hand over. `refused` is the fingerprint
+    /// of a token the server turned the watch away with: if that is still
+    /// the phone's token, the phone renews it first (only the phone may),
+    /// and nil comes back when it could not.
+    static func lentToken(auth: AuthStore, isDemo: Bool, refused: String?, defaults: UserDefaults = .standard) async -> WatchLentToken? {
+        let marker = marker(auth: auth, isDemo: isDemo, defaults: defaults)
+        guard marker.kind == .singleSignOn, var token = auth.token, !token.isEmpty else { return nil }
+        if let refused, WatchLentToken.fingerprint(of: token) == refused {
+            guard let renewed = await auth.recoverToken(rejected: token), renewed != token else { return nil }
+            token = renewed
+        }
+        // The account may have changed while the token was renewed.
+        guard WatchAccount.marker(auth: auth, isDemo: isDemo, defaults: defaults).revision == marker.revision else { return nil }
+        let config = auth.serverStore.config
+        return WatchLentToken(serverURL: config.url, localURL: config.localURL, username: config.username, accessToken: token,
+                              customHeaders: config.customHeaders, revision: marker.revision)
     }
 
     /// A keyed hash of the account's details: it changes when any of them

@@ -33,6 +33,17 @@ struct ShelfView: View {
                             }
                         }
                     }
+                    // Rows of their own, at full height: as small links
+                    // over the list's bottom edge they sat on top of the
+                    // books and could not be tapped.
+                    if model.listening != nil {
+                        Section {
+                            NavigationLink("Storage", value: ShelfDestination.storage)
+                                .accessibilityIdentifier("watch.storage")
+                            NavigationLink("Device Log", value: ShelfDestination.deviceLog)
+                                .accessibilityIdentifier("watch.deviceLog")
+                        }
+                    }
                 }
             }
         }
@@ -45,7 +56,8 @@ struct ShelfView: View {
                         .multilineTextAlignment(.center)
                         .accessibilityIdentifier("watch.account")
                 }
-                if model.listening != nil {
+                // With no books there is no list to hold these.
+                if model.listening != nil, model.link.shelf.books.isEmpty {
                     NavigationLink("Device Log", value: ShelfDestination.deviceLog)
                         .font(.caption2)
                         .buttonStyle(.plain)
@@ -55,8 +67,13 @@ struct ShelfView: View {
             }
             .padding(.horizontal, 8)
         }
-        .navigationDestination(for: ShelfDestination.self) { _ in
-            if let listening = model.listening { DeviceLogView(model: model, listening: listening) }
+        .navigationDestination(for: ShelfDestination.self) { destination in
+            if let listening = model.listening {
+                switch destination {
+                case .deviceLog: DeviceLogView(model: model, listening: listening)
+                case .storage: WatchStorageView(listening: listening)
+                }
+            }
         }
         .navigationTitle("Shelf")
         .navigationDestination(for: String.self) { id in
@@ -72,7 +89,7 @@ struct ShelfView: View {
         case .needsPhone: "Bring your iPhone near to sign this watch in."
         case .signingIn: "Signing in…"
         case .signedIn(let username): "Signed in as \(username)"
-        case .singleSignOn: "Single sign-on accounts can't sign in on the watch yet."
+        case .needsPhoneToRenew: "Bring your iPhone near to keep syncing. Books on this watch still play."
         case .failed(let message): "Couldn't sign in: \(message)"
         }
     }
@@ -107,13 +124,13 @@ private struct ShelfRow: View {
     static func detail(_ book: WatchShelfBook) -> String {
         if book.isFinished { return "\(book.author) · Finished" }
         guard book.position > 0, book.duration > book.position else { return book.author }
-        return "\(book.author) · \(TimeFormat.left(book.duration - book.position))"
+        return "\(book.author) · \(TimeFormat.left(book.timeLeft))"
     }
 
     static func spokenDetail(_ book: WatchShelfBook) -> String {
         if book.isFinished { return "Finished" }
         guard book.position > 0, book.duration > book.position else { return "Not started" }
-        return "\(TimeFormat.spoken(book.duration - book.position)) left"
+        return "\(TimeFormat.spoken(book.timeLeft)) left"
     }
 }
 
@@ -269,7 +286,49 @@ private struct OnThisWatchSection: View {
     }
 }
 
-enum ShelfDestination: Hashable { case deviceLog }
+enum ShelfDestination: Hashable { case deviceLog, storage }
+
+/// What is on this watch and how much room it may take.
+struct WatchStorageView: View {
+    @Bindable var listening: WatchListening
+
+    var body: some View {
+        let report = listening.storageReport
+        List {
+            Section {
+                LabeledContent("Used", value: report.summary)
+                    .accessibilityIdentifier("watch.storage.used")
+                Picker("Limit", selection: $listening.storagePolicy.limitBytes) {
+                    ForEach(WatchStoragePolicy.limitChoices, id: \.self) { choice in
+                        Text(WatchStorageReport.limitName(choice)).tag(choice)
+                    }
+                }
+                .accessibilityIdentifier("watch.storage.limit")
+                Toggle("Remove Finished Books", isOn: $listening.storagePolicy.removesFinished)
+                    .accessibilityIdentifier("watch.storage.removeFinished")
+            } footer: {
+                Text("Books already here stay when the limit is lowered; new downloads wait until there is room.")
+            }
+            Section("On This Watch") {
+                if report.books.isEmpty {
+                    Text("No books are on this watch.").foregroundStyle(.secondary)
+                }
+                ForEach(report.books) { book in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(book.title).lineLimit(2)
+                        Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading · \(WatchStorageReport.size(book.bytes))")
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    .swipeActions {
+                        Button("Remove", role: .destructive) { listening.removeDownload(bookID: book.id) }
+                    }
+                    .accessibilityIdentifier("watch.storage.book.\(book.id)")
+                }
+            }
+        }
+        .navigationTitle("Storage")
+    }
+}
 
 /// What this watch did while downloading and playing, newest first, and a
 /// button to check how it reaches the server right now. The same lines go

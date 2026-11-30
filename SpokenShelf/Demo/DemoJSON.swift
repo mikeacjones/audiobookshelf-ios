@@ -300,19 +300,4 @@ extension DemoCatalog {
             "lastFirst": Self.lastFirst(name),
         ]
     }
-
-    func collectionJSON(_ collection: Collection) -> JSON {
-        let books = collection.books.compactMap { book(id: $0) }
-        return [
-            "id": collection.id,
-            "libraryId": collection.libraryId,
-            "name": collection.name,
-            "description": collection.description,
-            "cover": NSNull(),
-            "coverFullPath": NSNull(),
-            "books": books.map { minifiedItem($0) },
-            "lastUpdate": collection.createdAt.demoMillis,
-            "createdAt": collection.createdAt.demoMillis,
-        ]
-    }
 }

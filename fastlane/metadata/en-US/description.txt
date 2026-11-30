@@ -42,7 +42,7 @@ FITS YOUR SETUP
 - Test your server's address before you sign in.
 - Add a local network address and SpokenShelf uses it whenever it can reach your server there.
 - Custom request headers for reverse proxies, and single sign-on (OpenID).
-- CarPlay, Siri and Shortcuts, a Home Screen widget, and Control Center controls.
+- CarPlay, Shortcuts actions, a Home Screen widget, and Control Center controls.
 
 TRY IT WITHOUT A SERVER
 A built-in demo library of public-domain audiobooks lets you try every feature before you connect.

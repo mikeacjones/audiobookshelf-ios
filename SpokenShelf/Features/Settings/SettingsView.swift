@@ -6,6 +6,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dismiss) private var dismiss
+    /// Redraws the switches whose values live outside SettingsStore.
+    @State private var syncToggled = false
 
     var body: some View {
         @Bindable var settings = settings
@@ -37,7 +39,9 @@ struct SettingsView: View {
                     Picker("Progress Bar Shows", selection: $settings.scrubberScope) {
                         ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
                     }
+                    Toggle("Show Time at Playback Speed", isOn: $settings.speedAdjustedTime)
                     Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
+                    Toggle("Resume When CarPlay Connects", isOn: $settings.resumeOnCarPlay)
                 }
 
                 Section {
@@ -93,6 +97,12 @@ struct SettingsView: View {
                     }
                     Toggle("Fade Out", isOn: $settings.sleepTimerFade)
                     Toggle("Shake to Extend", isOn: $settings.shakeToExtend)
+                    Toggle("Chime When It Stops", isOn: $settings.sleepChime)
+                    Picker("Rewind After Sleep", selection: $settings.sleepRewind) {
+                        ForEach(SettingsStore.sleepRewindOptions, id: \.self) { seconds in
+                            Text(seconds == 0 ? "None" : "\(seconds / 60) min").tag(seconds)
+                        }
+                    }
                     Toggle("Start Automatically", isOn: $settings.autoSleepTimer)
                     if settings.autoSleepTimer {
                         DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
@@ -100,7 +110,36 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    Toggle("Show Books in Spotlight", isOn: Binding(get: { model.systemSearch.isEnabled }, set: {
+                        model.systemSearch.setEnabled($0, books: model.cache.books)
+                        syncToggled.toggle()
+                    }))
+                    .id(syncToggled)
+                    .accessibilityIdentifier("settings.spotlight")
+                } header: {
+                    Text("Siri & Spotlight")
+                } footer: {
+                    Text("Off, nothing about your library is shared with Spotlight or Siri. The app adds no Siri phrases of its own: to use your voice, make a shortcut from its actions in the Shortcuts app.")
+                }
+
+                if let sync = model.settingsSync {
+                    Section {
+                        Toggle("Sync Settings with iCloud", isOn: Binding(get: { sync.isEnabled }, set: { sync.isEnabled = $0; syncToggled.toggle() }))
+                            .id(syncToggled)
+                    } footer: {
+                        Text("Keeps these settings, your themes and each book's speed the same on your devices. Sign-in details and downloads stay on this device.")
+                    }
+                }
+
                 ServerSection()
+                // Only once a watch with the app has been heard from.
+                if model.watchStorage.report != nil {
+                    Section {
+                        NavigationLink("Apple Watch") { WatchStorageSettingsView() }
+                            .accessibilityIdentifier("settings.watch")
+                    }
+                }
 
                 Section {
                     LabeledContent("Version", value: Self.version)
@@ -164,6 +203,8 @@ private struct ServerSection: View {
                     }
                 NavigationLink("Local Address") { LocalAddressView() }
                 NavigationLink("Custom Headers") { HeadersView() }
+                NavigationLink("Accounts") { AccountsView() }
+                    .accessibilityIdentifier("settings.accounts")
             }
             if case .signedIn(let user) = auth.state {
                 LabeledContent("Signed In As", value: user.username)
@@ -182,6 +223,75 @@ private struct ServerSection: View {
             Text("Server")
         } footer: {
             if model.isDemo { Text("The demo library is built in and works without a server.") }
+        }
+    }
+}
+
+/// The accounts saved on this device: switch to one, add one, remove one.
+private struct AccountsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(Accounts.self) private var accounts
+    @Environment(\.accountActions) private var actions
+    @State private var removing: Accounts.Saved?
+
+    var body: some View {
+        ThemedList {
+            Section {
+                ForEach(accounts.saved) { account in
+                    let isActive = account.id == accounts.activeID
+                    Button {
+                        if !isActive { actions.switchTo(account.id) }
+                    } label: {
+                        HStack {
+                            Text(account.label.isEmpty ? "Not signed in" : account.label)
+                            Spacer()
+                            if isActive { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true) }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityValue(isActive ? "In use" : "")
+                    .accessibilityHint(isActive ? "" : "Switches to this account")
+                    .accessibilityIdentifier("accounts.row")
+                    .swipeActions {
+                        if accounts.saved.count > 1 {
+                            Button("Remove", role: .destructive) { removing = account }
+                        }
+                    }
+                    .contextMenu {
+                        if accounts.saved.count > 1 {
+                            Button("Remove Account", systemImage: "trash", role: .destructive) { removing = account }
+                        }
+                    }
+                }
+                // Edit shows a delete control on each row, so removing an
+                // account needs neither a swipe nor a long press.
+                .onDelete { offsets in
+                    if let index = offsets.first, accounts.saved.indices.contains(index) { removing = accounts.saved[index] }
+                }
+                .deleteDisabled(accounts.saved.count < 2)
+            } footer: {
+                Text("Each account has its own library, downloads, bookmarks and place in every book. Settings are shared.")
+            }
+            Section {
+                if accounts.saved.count > 1 {
+                    // Also in the Library's title menu.
+                    Button("Browse All Accounts", systemImage: "person.2") { model.showAllAccounts() }
+                        .accessibilityIdentifier("accounts.browseAll")
+                }
+                Button("Add Account", systemImage: "plus") { actions.add() }
+                    .accessibilityIdentifier("accounts.add")
+            }
+        }
+        .navigationTitle("Accounts")
+        .toolbar {
+            if accounts.saved.count > 1 { ToolbarItem(placement: .topBarTrailing) { EditButton() } }
+        }
+        .confirmationDialog("Remove this account?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible, presenting: removing) { account in
+            Button("Remove Account and Its Downloads", role: .destructive) { actions.remove(account.id) }
+        } message: { account in
+            Text("\(account.label.isEmpty ? "This account" : account.label) is signed out on this device, and its downloads, library cache and unsent listening are deleted. Nothing changes on the server.")
         }
     }
 }
@@ -446,5 +556,45 @@ enum DiagnosticsExport {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("SpokenShelf-Diagnostics.txt")
         try? text(model: model).write(to: url, atomically: true, encoding: .utf8)
         return url
+    }
+}
+
+/// The books on the Apple Watch, as the watch last reported them. The
+/// limit and the finished-book rule are set on the watch; from here a
+/// book can be taken off it while the watch is in reach.
+private struct WatchStorageSettingsView: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let storage = model.watchStorage
+        ThemedForm {
+            if let report = storage.report {
+                Section {
+                    LabeledContent("Used", value: report.summary)
+                    LabeledContent("Finished Books", value: report.policy.removesFinished ? "Removed" : "Kept")
+                } footer: {
+                    Text(storage.isWatchReachable
+                         ? "The limit and what happens to finished books are set in Storage on the watch."
+                         : "Your watch is out of reach, so this is what it last reported. Open SpokenShelf on the watch to make changes.")
+                }
+                Section("On the Watch") {
+                    if report.books.isEmpty {
+                        Text("No books are on the watch.").foregroundStyle(.secondary)
+                    }
+                    ForEach(report.books) { book in
+                        LabeledContent(book.title, value: book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                    }
+                    // Swipe, or Edit: removing is never only a swipe.
+                    .onDelete { offsets in offsets.map { report.books[$0].id }.forEach(storage.remove) }
+                    .deleteDisabled(!storage.isWatchReachable)
+                }
+            }
+        }
+        .navigationTitle("Apple Watch")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if storage.isWatchReachable, storage.report?.books.isEmpty == false { EditButton() }
+        }
+        .onAppear { storage.refresh() }
     }
 }

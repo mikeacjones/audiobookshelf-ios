@@ -7,6 +7,15 @@ public enum APIError: Error, LocalizedError {
     case decoding(underlying: Error)
     case transport(underlying: Error)
 
+    /// True when the server understood the request and said no, so that
+    /// sending it again cannot succeed: any 4xx except "sign in again"
+    /// (401), "too slow" (408) and "too many" (429). The one statement of
+    /// the rule, for everything that decides whether to keep a change.
+    public var isRejection: Bool {
+        guard case .http(let status, _) = self else { return false }
+        return (400..<500).contains(status) && ![401, 408, 429].contains(status)
+    }
+
     public var errorDescription: String? {
         switch self {
         case .missingBaseURL:

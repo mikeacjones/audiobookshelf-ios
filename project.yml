@@ -89,6 +89,21 @@ targets:
                 UISceneConfigurationName: CarPlay
                 UISceneDelegateClassName: $(PRODUCT_MODULE_NAME).CarPlaySceneDelegate
         NSMotionUsageDescription: "Shaking your phone near the end of a sleep timer adds more time."
+        # Home Screen quick actions (long-press the app icon): four is the
+        # most the system shows. Types match QuickAction in the app.
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: tv.cruzjones.spokenshelf.quick.resume
+            UIApplicationShortcutItemTitle: Resume
+            UIApplicationShortcutItemIconSymbolName: play.fill
+          - UIApplicationShortcutItemType: tv.cruzjones.spokenshelf.quick.search
+            UIApplicationShortcutItemTitle: Search
+            UIApplicationShortcutItemIconSymbolName: magnifyingglass
+          - UIApplicationShortcutItemType: tv.cruzjones.spokenshelf.quick.bookmarks
+            UIApplicationShortcutItemTitle: Bookmarks
+            UIApplicationShortcutItemIconSymbolName: bookmark
+          - UIApplicationShortcutItemType: tv.cruzjones.spokenshelf.quick.downloads
+            UIApplicationShortcutItemTitle: Downloads
+            UIApplicationShortcutItemIconSymbolName: arrow.down.circle
     dependencies:
       - package: ShelfCore
       - target: SpokenShelfWidgets

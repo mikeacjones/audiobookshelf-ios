@@ -108,6 +108,27 @@ xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
 
 They play a few seconds of books and put the account back as they found it (positions, sessions and bookmarks they create are removed). The server rate-limits sign-in (40 auth requests per 10 minutes by default), so avoid back-to-back runs.
 
+### Local test servers
+
+`scripts/live_servers.sh up` starts two Audiobookshelf servers in Docker with different libraries, so the live tests need no server of your own and work that involves more than one account can be tried against two real ones:
+
+| | Address | Users | Books |
+| --- | --- | --- | --- |
+| Server A | `http://127.0.0.1:13401` | `root`, `reader` | Pride and Prejudice, A Study in Scarlet, The Adventures of Sherlock Holmes |
+| Server B | `http://127.0.0.1:13402` | `root` | Emma, Persuasion, The Adventures of Sherlock Holmes |
+
+One title is on both servers, and server A has a second user (who may not edit collections), so "the same book on two servers" and "two users on one server" are both covered. Every password is `spokenshelf-test`. The audio is the demo library's public-domain clips (`SpokenShelf/Demo/SOURCES.md`); titles other than *Pride and Prejudice* and *The Adventures of Sherlock Holmes* reuse a clip and are test data, not credits. The servers run with the sign-in rate limit lifted. Data is kept in `.live-servers/` (ignored by git).
+
+```sh
+scripts/live_servers.sh up       # start both; safe to repeat
+env $(scripts/live_servers.sh env) xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
+  -destination 'platform=iOS Simulator,name=iPhone 17' test
+scripts/live_servers.sh down     # stop them, keeping the data
+scripts/live_servers.sh reset    # start again from nothing
+```
+
+It needs Docker, `curl` and `jq`. The simulator reaches the servers at the same `127.0.0.1` addresses.
+
 ## App Store listing
 
 The store listing lives in `fastlane/`, so App Store Connect is not edited by hand: text and review notes in `fastlane/metadata/`, screenshots in `fastlane/screenshots/`, age rating in `fastlane/age_rating.json`. Xcode cannot upload these, so [fastlane](https://fastlane.tools) does. The support and privacy pages the listing links to are `docs/support.md` and `docs/privacy.md`.

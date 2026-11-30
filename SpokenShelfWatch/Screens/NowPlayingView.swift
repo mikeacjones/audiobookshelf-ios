@@ -43,10 +43,10 @@ struct NowPlayingView: View {
             NowPlayingLayout(
                 title: playing.state.title,
                 chapterTitle: playing.chapter(at: now)?.title,
-                hasChapters: !playing.chapters.isEmpty,
+                hasChapters: playing.coversChapter(at: now),
                 progress: playing.progress(at: now),
                 elapsed: playing.elapsed(at: now),
-                remaining: playing.remaining(at: now),
+                remaining: playing.timeLeft(at: now),
                 isPlaying: playing.state.isPlaying,
                 skipBack: playing.state.skipBack,
                 skipForward: playing.state.skipForward,
@@ -105,12 +105,14 @@ struct NowPlayingView: View {
 
     private func local(_ player: PlayerEngine, title: String) -> some View {
         let chapter = player.currentChapter
-        let span: (start: Double, end: Double) = chapter.map { ($0.start, $0.end) } ?? (0, player.duration)
-        let length = max(span.end - span.start, 0)
+        // The same rule and setting as the phone's bar, as last heard.
+        let range = ScrubberRange.make(scope: RemoteNowPlaying.RememberedScope.current(), chapter: chapter, duration: player.duration)
+        let span = (start: range.start, end: range.end)
+        let length = range.length
         return NowPlayingLayout(
             title: title,
             chapterTitle: chapter?.title,
-            hasChapters: !player.chapters.isEmpty,
+            hasChapters: range.isPartOfBook(duration: player.duration),
             progress: length > 0 ? min(max((player.currentTime - span.start) / length, 0), 1) : 0,
             elapsed: max(player.currentTime - span.start, 0),
             remaining: max(span.end - player.currentTime, 0),
@@ -195,7 +197,7 @@ private struct NowPlayingLayout<Status: View>: View {
             ProgressView(value: progress)
                 .tint(.accentColor)
                 .accessibilityLabel(hasChapters ? "Chapter progress" : "Book progress")
-                .accessibilityValue("\(TimeFormat.spoken(elapsed)) of \(TimeFormat.spoken(elapsed + remaining))")
+                .accessibilityValue("\(TimeFormat.spoken(elapsed)) in, \(TimeFormat.spoken(remaining)) left")
             HStack {
                 Text(TimeFormat.clock(elapsed))
                 Spacer()

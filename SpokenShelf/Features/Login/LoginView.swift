@@ -11,6 +11,8 @@ struct LoginView: View {
     let onTryDemo: () -> Void
 
     @Environment(AuthStore.self) private var auth
+    @Environment(Accounts.self) private var accounts
+    @Environment(\.accountActions) private var accountActions
     @State private var url = ""
     @State private var username = ""
     @State private var password = ""
@@ -118,6 +120,18 @@ struct LoginView: View {
                     if offersSSO {
                         Button("Sign In with SSO") { Task { await signInWithSSO() } }
                             .frame(maxWidth: .infinity)
+                    }
+                }
+                if !accounts.others.isEmpty {
+                    // An account being added, or one signed out, with
+                    // others to go back to.
+                    Section("Other Accounts") {
+                        ForEach(accounts.others) { account in
+                            Button(account.label.isEmpty ? "Not signed in" : account.label) { accountActions.switchTo(account.id) }
+                                .accessibilityIdentifier("login.otherAccount")
+                        }
+                        Button("Remove This Account", role: .destructive) { accountActions.remove(accounts.activeID) }
+                            .accessibilityIdentifier("login.removeAccount")
                     }
                 }
                 Section {

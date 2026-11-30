@@ -187,16 +187,39 @@ final class WatchAccountTests: XCTestCase {
         await eventually("back in reach, it signs in") { session.status == .signedIn(username: DemoMode.username) }
     }
 
-    func test_aSingleSignOnAccountIsSaidPlainlyAndLeavesNoSession() async {
+    func test_changingToASingleSignOnAccountDropsTheEarlierSessionAndAsksForAToken() async {
         await signPhoneIn()
         phoneLink.start(); watchLink.start()
         await session.start()
         publishPhoneAccount()
         await eventually("the watch signs in") { watchIsSignedIn }
 
+        // No token is lent in this test: the phone has nothing to answer with.
         phoneLink.publish(account: WatchAccountMarker(kind: .singleSignOn, username: "sso-user", revision: "r2"))
-        await eventually("the watch says it cannot do single sign-on") { session.status == .singleSignOn }
-        XCTAssertEqual(watchAuth.state, .signedOut, "the earlier account's session is not this account's")
+        await eventually("the earlier account's session is dropped") { watchAuth.state == .signedOut }
+        XCTAssertEqual(session.status, .signingIn, "and it waits on the phone for a token")
+        XCTAssertNil(watchKeychain.get(Keychain.Key.password), "nothing of the earlier account is kept")
+    }
+
+    func test_thePhoneLendsATokenOnlyForAnAccountWithNoPasswordAndRenewsARefusedOne() async throws {
+        await signPhoneIn()
+        let withPassword = await WatchAccount.lentToken(auth: phoneAuth, isDemo: false, refused: nil, defaults: defaults)
+        XCTAssertNil(withPassword, "an account with a password hands that over instead")
+
+        phoneKeychain.delete(Keychain.Key.password)
+        let current = try XCTUnwrap(phoneAuth.token)
+        let firstLent = await WatchAccount.lentToken(auth: phoneAuth, isDemo: false, refused: nil, defaults: defaults)
+        let lent = try XCTUnwrap(firstLent)
+        XCTAssertEqual(lent.accessToken, current)
+        XCTAssertEqual(lent.revision, WatchAccount.marker(auth: phoneAuth, isDemo: false, defaults: defaults).revision)
+
+        let other = await WatchAccount.lentToken(auth: phoneAuth, isDemo: false, refused: "not-this-token", defaults: defaults)
+        XCTAssertEqual(other?.accessToken, current, "a token the phone no longer holds was refused: the current one is the answer")
+
+        let afterRefusal = await WatchAccount.lentToken(auth: phoneAuth, isDemo: false, refused: WatchLentToken.fingerprint(of: current), defaults: defaults)
+        let renewed = try XCTUnwrap(afterRefusal)
+        XCTAssertNotEqual(renewed.accessToken, current, "the phone renewed it, as only the phone may")
+        XCTAssertEqual(phoneAuth.token, renewed.accessToken)
     }
 
     // MARK: Things going wrong

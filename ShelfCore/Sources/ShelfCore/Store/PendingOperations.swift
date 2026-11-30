@@ -9,10 +9,21 @@ public enum PendingOperation: Codable, Equatable, Sendable {
     case deleteBookmark(itemID: String, time: Double)
     /// `itemID` is the series id.
     case hideSeries(itemID: String)
+    /// For the list operations `itemID` is the list's device-made key
+    /// (`BookList.id`); the server id is looked up when it is sent.
+    /// Creates the list as it stands when this is sent.
+    case listCreate(itemID: String)
+    case listRename(itemID: String, name: String)
+    /// The list's books, in order: adding, removing and reordering are
+    /// all this.
+    case listSetBooks(itemID: String, bookIDs: [String])
+    /// Carries the server id and kind: the list is gone by now.
+    case listDelete(itemID: String, serverID: String, kind: BookList.Kind)
 
     public var itemID: String {
         switch self {
-        case .progress(let id, _), .createBookmark(let id, _, _), .updateBookmark(let id, _, _), .deleteBookmark(let id, _), .hideSeries(let id): id
+        case .progress(let id, _), .createBookmark(let id, _, _), .updateBookmark(let id, _, _), .deleteBookmark(let id, _), .hideSeries(let id),
+             .listCreate(let id), .listRename(let id, _), .listSetBooks(let id, _), .listDelete(let id, _, _): id
         }
     }
 
@@ -23,6 +34,10 @@ public enum PendingOperation: Codable, Equatable, Sendable {
         case .updateBookmark: "updateBookmark"
         case .deleteBookmark: "deleteBookmark"
         case .hideSeries: "hideSeries"
+        case .listCreate: "listCreate"
+        case .listRename: "listRename"
+        case .listSetBooks: "listSetBooks"
+        case .listDelete: "listDelete"
         }
     }
 }

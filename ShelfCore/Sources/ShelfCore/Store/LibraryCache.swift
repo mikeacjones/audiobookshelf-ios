@@ -186,6 +186,18 @@ public final class LibraryCache {
         return false
     }
 
+    /// Progress the server reported outside a sync (a pushed event). It is
+    /// stored like a sync's, and what the screens show is merged with this
+    /// device's own progress by the one rule, `ProgressMerge`: unsynced
+    /// local listening always wins. With `replacingAll`, entries the
+    /// server no longer has are dropped.
+    public func apply(serverProgress entries: [MediaProgress], replacingAll: Bool = false) {
+        let books = entries.filter { $0.episodeId == nil }
+        guard replacingAll || !books.isEmpty else { return }
+        try? database.upsertProgress(books, replacingAll: replacingAll)
+        refreshLocalProgress()
+    }
+
     // MARK: Local edits
 
     /// Applies an edit to the progress the screens show right away. The

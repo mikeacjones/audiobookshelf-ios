@@ -17,6 +17,12 @@ public final class PhoneSideLink {
     public var credentials: (() -> WatchCredentials?)?
     /// Called with each line of the watch's device log it forwards.
     public var onDeviceLog: ((String) -> Void)?
+    /// The access token to lend for the current account, when it is one
+    /// with no password to hand over; given the fingerprint of a token
+    /// the watch had refused, if any.
+    public var lendToken: ((_ refused: String?) async -> WatchLentToken?)?
+    /// What is on the watch, whenever the watch says.
+    public var onStorage: ((WatchStorageReport) -> Void)?
     /// Called when the watch becomes reachable or stops being so.
     public var onReachabilityChange: ((Bool) -> Void)?
 
@@ -102,6 +108,23 @@ public final class PhoneSideLink {
         }
     }
 
+    /// Asks the watch what is on it; the answer arrives through
+    /// `onStorage`. Nothing happens when the watch is out of reach.
+    public func requestStorage() {
+        send(.requestStorage)
+    }
+
+    /// Asks the watch to take a book off itself. Not queued: the watch
+    /// answers with a new report when it has done it.
+    public func removeWatchDownload(id: String) {
+        send(.removeDownload(id: id))
+    }
+
+    private func send(_ message: WatchLinkMessage) {
+        guard transport.isReachable, let data = try? encoder.encode(message) else { return }
+        Task { try? await transport.send(data) }
+    }
+
     private func reachabilityChanged() {
         if contextIsStale { pushContext() }
         // A watch that just came into reach may have missed the live
@@ -117,6 +140,14 @@ public final class PhoneSideLink {
         case .command(let command): onCommand?(command)
         case .requestCredentials: sendCredentials()
         case .deviceLog(let line): onDeviceLog?(line)
+        case .storage(let report): onStorage?(report)
+        case .requestToken(let refused):
+            Task { [weak self] in
+                guard let self else { return }
+                let answer: WatchLinkMessage = await self.lendToken?(refused).map(WatchLinkMessage.lentToken) ?? .noTokenToLend
+                guard let message = try? self.encoder.encode(answer) else { return }
+                try? await self.transport.send(message)
+            }
         default: break
         }
     }

@@ -77,11 +77,59 @@ final class WatchModel {
             } else {
                 notice = auth.lastError ?? "Test sign-in failed"
             }
+            startStorage()
             return
         }
         #endif
         await account?.start()
         await listening?.syncListening()
+        startStorage()
+    }
+
+    // MARK: Storage
+
+    /// Applies the storage policy and tells the phone what is on the
+    /// watch, now and whenever the downloads, the shelf or the policy
+    /// change.
+    private func startStorage() {
+        guard listening != nil else { return }
+        link.onStorageRequest = { [weak self] in self?.reportStorage(evenIfUnchanged: true) }
+        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
+        keepStorage()
+    }
+
+    private func keepStorage() {
+        guard let listening else { return }
+        let finished = withObservationTracking {
+            _ = listening.downloads.records
+            _ = listening.storagePolicy
+            // The phone coming into reach is a reason to report too. Read
+            // here, not through the link's one reachability callback,
+            // which belongs to the account session.
+            _ = link.isPhoneReachable
+            return Set(link.shelf.books.filter(\.isFinished).map(\.id))
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.keepStorage() }
+        }
+        listening.removeFinished(finished)
+        reportStorage()
+    }
+
+    /// The last report sent, so that a download's progress, which
+    /// changes its record many times a second, does not send one each
+    /// time: the report itself changes only when a book is added,
+    /// finished or removed, or the policy does.
+    @ObservationIgnored private var lastStorageReport: WatchStorageReport?
+
+    private func reportStorage(evenIfUnchanged: Bool = false) {
+        guard let listening else { return }
+        // Out of reach: whatever the phone last heard may be stale by the
+        // time it is back, so the next report goes whatever it says.
+        guard link.isPhoneReachable else { lastStorageReport = nil; return }
+        let report = listening.storageReport
+        guard evenIfUnchanged || report != lastStorageReport else { return }
+        lastStorageReport = report
+        link.send(storage: report)
     }
 
     // MARK: Listening on the watch
@@ -116,8 +164,12 @@ final class WatchModel {
     /// True when this watch has its own session with the server, which is
     /// what downloading and playing here need.
     var isSignedInOnWatch: Bool {
-        if case .signedIn = account?.status { return true }
-        return isSignedInForTest
+        switch account?.status {
+        // With a borrowed token that has run out, the watch is still on
+        // its account: what is on it plays, as its status line says.
+        case .signedIn, .needsPhoneToRenew: return true
+        default: return isSignedInForTest
+        }
     }
 
     private var isSignedInForTest = false
@@ -127,7 +179,9 @@ final class WatchModel {
 
     /// The phone's loaded book joined with its chapters, or nil.
     var nowPlaying: RemoteNowPlaying? {
-        RemoteNowPlaying(player: link.player, shelf: link.shelf)
+        // Kept for the watch's own player, which has no phone to ask.
+        RemoteNowPlaying.RememberedScope.remember(link.player?.progressScope)
+        return RemoteNowPlaying(player: link.player, shelf: link.shelf)
     }
 
     /// Sends a command to the phone's player, with a tap you can feel when

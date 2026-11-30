@@ -1,3 +1,4 @@
+import CoreSpotlight
 import ShelfCore
 import SwiftUI
 
@@ -11,6 +12,7 @@ struct RootView: View {
     let onLeaveDemo: @MainActor @Sendable () -> Void
 
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(Accounts.self) private var accounts
     @State private var didLaunch = false
 
     var body: some View {
@@ -32,12 +34,14 @@ struct RootView: View {
         .environment(model)
         .environment(model.auth)
         .environment(model.settings)
+        .environment(\.listeningTime, model.listeningTime)
         .environment(model.cache)
         .environment(model.player)
         .environment(model.downloads)
         .environment(model.history)
         .environment(model.queue)
         .environment(model.bookmarks)
+        .environment(model.bookLists)
         .environment(model.sleepTimer)
         .environment(\.leaveDemo, onLeaveDemo)
         .task {
@@ -47,6 +51,16 @@ struct RootView: View {
             await model.auth.restore()
             if model.isDemo, case .signedOut = model.auth.state {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+            }
+            await QuickActionCenter.runPending(on: model)
+            // A book chosen from another account's library brought the
+            // app here: open it now that this account is on screen.
+            if let id = accounts.openAfterSwitch {
+                accounts.openAfterSwitch = nil
+                if case .signedIn = model.auth.state, model.knownBook(id: id) != nil {
+                    model.selectedTab = .library
+                    model.libraryPath = NavigationPath([Route.book(id)])
+                }
             }
             #if DEBUG
             await model.auth.debugAutoLoginIfRequested()
@@ -64,7 +78,13 @@ struct RootView: View {
                 model.settings.appearance.applyToWindows()
                 Task { await model.willEnterForeground() }
             }
-            if phase == .background { model.player.saveNow() }
+            if phase == .background { model.didEnterBackground() }
+        }
+        // A book tapped in Spotlight opens its page.
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            guard let id = SystemSearch.bookID(from: activity), model.knownBook(id: id) != nil else { return }
+            model.isPlayerPresented = false
+            model.show(.book(id))
         }
         .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }
         .onChange(of: model.player.state) { _, _ in model.publishWidgetSnapshot() }

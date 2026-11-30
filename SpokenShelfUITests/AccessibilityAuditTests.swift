@@ -66,6 +66,10 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("mini.player").tap()
         XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
         try audit(app, "Player")
+        app.element("player.bookmark").tap()
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5))
+        try audit(app, "Bookmarks sheet")
+        app.element("bookmarks.close").tap()
         app.element("player.dismiss").tap()
 
         app.tab("Search").tap()
@@ -91,6 +95,30 @@ final class AccessibilityAuditTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         app.tab("Library").tap()
+        app.element("library.bookmarksButton").tap()
+        XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
+        try audit(app, "Bookmarks")
+        app.navigationBars.buttons.firstMatch.tap()
+        // Lists, a list's page, and the Add to Playlist sheet.
+        app.buttons["Lists"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
+        try audit(app, "Lists")
+        let aList = app.descendants(matching: .any).matching(identifier: "list.collection").firstMatch
+        if aList.waitForExistence(timeout: 3) {
+            aList.tap()
+            XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 5))
+            try audit(app, "List page")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
+        app.buttons["Books"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 5))
+        app.element("library.grid").buttons.firstMatch.press(forDuration: 1.2)
+        if app.buttons["Add to Playlist…"].firstMatch.waitForExistence(timeout: 5) {
+            app.buttons["Add to Playlist…"].firstMatch.tap()
+            XCTAssertTrue(app.element("addToList.new").waitForExistence(timeout: 5))
+            try audit(app, "Add to Playlist")
+            app.element("addToList.close").tap()
+        }
         app.buttons["Series"].firstMatch.tap()
         XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 5))
         app.staticTexts["Sherlock Holmes"].firstMatch.tap()

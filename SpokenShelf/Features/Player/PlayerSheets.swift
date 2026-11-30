@@ -62,6 +62,7 @@ struct SleepTimerSheet: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(\.dismiss) private var dismiss
     @State private var minutes = 30
+    @AppStorage("sleep.chapterCount") private var chapters = 1
 
     var body: some View {
         NavigationStack {
@@ -71,6 +72,9 @@ struct SleepTimerSheet: View {
                         let _ = timer.tickCount
                         LabeledContent("Remaining", value: timer.remaining.map { TimeFormat.clock($0) } ?? "")
                             .font(.body.monospacedDigit())
+                        if let left = timer.chaptersLeft, left > 1 {
+                            LabeledContent("Stops After", value: "\(left) Chapters")
+                        }
                         Button("Turn Off Timer", role: .destructive) { timer.cancel(); dismiss() }
                     }
                 }
@@ -86,8 +90,19 @@ struct SleepTimerSheet: View {
                     .accessibilityIdentifier("sleep.start")
                 }
                 Section {
-                    Button("End of Chapter") { timer.startEndOfChapter(); dismiss() }
-                        .disabled(player.chapters.isEmpty)
+                    // The stepper sits beside the label that shows its value.
+                    Stepper(value: $chapters, in: SleepTimer.chapterCountRange) {
+                        Button(chapters == 1 ? "End of Chapter" : "After \(chapters) Chapters") {
+                            timer.start(chapters: chapters)
+                            dismiss()
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .accessibilityIdentifier("sleep.chapters")
+                    }
+                    .accessibilityLabel("Stop after chapters")
+                    .accessibilityValue(chapters == 1 ? "This chapter" : "\(chapters) chapters")
+                    .disabled(player.chapters.isEmpty)
                     Button("End of Book") { timer.startEndOfBook(); dismiss() }
                 } footer: {
                     Text(settings.shakeToExtend ? "Audio fades out over the last 30 seconds. Shake your phone near the end to add more time." : "Audio fades out over the last 30 seconds.")
@@ -141,56 +156,57 @@ struct ChaptersSheet: View {
     }
 }
 
-/// Tap to jump (recorded in history), swipe to delete, edit the note.
+/// The loaded book's bookmarks, and the one place in the player to add
+/// one: Add Bookmark is the sheet's primary action. Tap a bookmark to jump
+/// there (recorded in history); swipe, the context menu or Edit to change
+/// its note or delete it.
 struct BookmarksSheet: View {
+    @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
     @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.theme) private var theme
-    @State private var editing: Bookmark?
-    @State private var note = ""
 
     var body: some View {
         NavigationStack {
-            let list = player.loadedItem.map { bookmarks.bookmarks(for: $0.id) } ?? []
-            ThemedList {
-                ForEach(list) { bookmark in
-                    Button {
-                        player.seek(to: bookmark.time, cause: .bookmark)
-                        dismiss()
-                    } label: {
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(bookmark.title).lineLimit(3)
-                                Text(TimeFormat.clock(bookmark.time)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                            }
-                            Spacer()
+            let entries = player.loadedItem.map { item in
+                bookmarks.bookmarks(for: item.id).map {
+                    BookmarkEntry(bookmark: $0, bookTitle: item.title, bookAuthor: item.authorName, libraryID: item.libraryId)
+                }
+            } ?? []
+            Group {
+                if entries.isEmpty {
+                    // On a row, not laid over the sheet: a sheet at half
+                    // height is translucent, and text straight on it has
+                    // whatever is behind for a background.
+                    ThemedList {
+                        Section {
+                            Text("No bookmarks in this book yet. Add one to come back to this moment.")
+                                .accessibilityIdentifier("bookmarks.empty")
+                            Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
+                                .accessibilityIdentifier("bookmarks.addFirst")
                         }
                     }
-                    .foregroundStyle(.primary)
-                    .swipeActions {
-                        Button("Delete", role: .destructive) { Task { await bookmarks.delete(bookmark) } }
-                        Button("Edit") { note = bookmark.title; editing = bookmark }.tint(theme?.accent.color ?? .accentColor)
+                    .toolbar {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button("Add Bookmark", systemImage: "plus") { model.addBookmarkHere() }
+                                .buttonStyle(.glassProminent)
+                                .accessibilityIdentifier("bookmarks.add")
+                        }
                     }
-                    .accessibilityAction(named: "Edit note") { note = bookmark.title; editing = bookmark }
-                    .accessibilityAction(named: "Delete") { Task { await bookmarks.delete(bookmark) } }
-                }
-            }
-            .overlay {
-                if list.isEmpty {
-                    ContentUnavailableView("No Bookmarks", systemImage: "bookmark", description: Text("Tap Bookmark in the player to add one."))
+                } else {
+                    BookmarkList(groups: [BookmarkGroup(id: "book", title: nil, entries: entries)], onAdd: { model.addBookmarkHere() }) { entry in
+                        player.seek(to: entry.bookmark.time, cause: .bookmark)
+                        dismiss()
+                    }
                 }
             }
             .navigationTitle("Bookmarks")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                TextField("Note", text: $note)
-                Button("Save") {
-                    if let editing { Task { await bookmarks.rename(editing, to: note) } }
-                    editing = nil
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(role: .close) { dismiss() }
+                        .accessibilityIdentifier("bookmarks.close")
                 }
-                Button("Cancel", role: .cancel) { editing = nil }
             }
         }
     }

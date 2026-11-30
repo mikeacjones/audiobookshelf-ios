@@ -13,6 +13,12 @@ enum Route: Hashable {
     case author(String)
     case narrator(String)
     case collection(String)
+    /// Every saved account's library, side by side.
+    case allAccounts
+    /// Every bookmark in the library.
+    case bookmarks
+    /// The books downloaded to this device.
+    case downloaded
 }
 
 enum AppTab: Hashable {
@@ -37,6 +43,7 @@ final class AppModel {
     let history: PositionHistory
     let queue: UpNextQueue
     let bookmarks: BookmarkStore
+    let bookLists: BookLists
     let sleepTimer: SleepTimer
     @ObservationIgnored let outbox: Outbox
     @ObservationIgnored let journal: ProgressJournal
@@ -58,6 +65,10 @@ final class AppModel {
     }
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
+    /// The book being added to a playlist, while that sheet is up.
+    var addingToList: LibraryItem?
+    /// Bumped to ask the Search tab to put the cursor in its field.
+    var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
     private(set) var upNextCountdown: (item: LibraryItem, deadline: Date)?
     /// Why the next book can't start (offline and not downloaded).
@@ -67,6 +78,8 @@ final class AppModel {
     /// Download errors already shown once.
     @ObservationIgnored private var reportedDownloadFailures: Set<String> = []
     @ObservationIgnored private var watchBridge: WatchBridge?
+    /// What is on the Apple Watch, for Settings.
+    let watchStorage = WatchStorageOnPhone()
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
@@ -75,35 +88,38 @@ final class AppModel {
     static weak var current: AppModel?
     @ObservationIgnored private var didLaunch = false
 
-    init(isDemo: Bool = DemoMode.isActive) {
-        self.isDemo = isDemo
+    /// The account this model is built around.
+    @ObservationIgnored let environment: AccountEnvironment
+
+    convenience init(isDemo: Bool) {
+        self.init(environment: isDemo ? .demo : .live())
+    }
+
+    init(environment: AccountEnvironment = DemoMode.isActive ? .demo : .live()) {
+        self.environment = environment
+        self.isDemo = environment.isDemo
         PerfSignpost.beginLaunch()
-        let keychain = isDemo ? Keychain(service: "tv.cruzjones.spokenshelf.demo") : Keychain()
-        if isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
-        let auth = AuthStore(
-            keychain: keychain,
-            serverStore: ServerConfigStore(keychain: keychain),
-            clientFactory: isDemo ? DemoMode.clientFactory : APIClient.default
-        )
-        let settings = SettingsStore(defaults: isDemo ? DemoMode.defaults : .standard)
+        let keychain = environment.keychain
+        if environment.isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
+        let auth = environment.makeAuth()
+        let settings = SettingsStore(defaults: environment.settingsDefaults)
         let database: LibraryDatabase
         do {
-            database = try LibraryDatabase(url: LibraryDatabase.defaultURL(demo: isDemo))
+            database = try LibraryDatabase(url: environment.databaseURL)
         } catch {
             // A damaged store must not keep the app from opening: start a
             // fresh one; the next sync refills it.
             DiagnosticsLog.shared.record("Library database open failed, recreating: \(error)")
-            try? FileManager.default.removeItem(at: LibraryDatabase.defaultURL(demo: isDemo))
-            database = (try? LibraryDatabase(url: LibraryDatabase.defaultURL(demo: isDemo))) ?? (try! LibraryDatabase.temporary())
+            try? FileManager.default.removeItem(at: environment.databaseURL)
+            database = (try? LibraryDatabase(url: environment.databaseURL)) ?? (try! LibraryDatabase.temporary())
         }
-        let progressStore = PlaybackProgressStore(directory: isDemo ? DemoMode.progressDirectory : PlaybackProgressStore.defaultDirectory())
-        let cache = LibraryCache(database: database, localProgress: progressStore, defaults: isDemo ? DemoMode.defaults : .standard)
-        let downloads = DownloadStore(directory: isDemo ? DemoMode.downloadsDirectory : DownloadStore.defaultDirectory())
-        let demoSource: (@Sendable (URL) -> URL?)? = isDemo ? { @Sendable url in DemoServer.localFileURL(for: url) } : nil
+        let progressStore = PlaybackProgressStore(directory: environment.progressDirectory)
+        let cache = environment.makeCache(database: database, progress: progressStore)
+        let downloads = DownloadStore(directory: environment.downloadsDirectory)
         let manager = DownloadManager(
             store: downloads,
-            identifier: isDemo ? DownloadManager.sessionIdentifier + ".demo" : DownloadManager.sessionIdentifier,
-            localSourceProvider: demoSource
+            identifier: environment.downloadSessionIdentifier,
+            localSourceProvider: environment.localMedia
         )
         manager.prefetchCover = { url in Task { _ = await CoverImageCache.shared.load(url) } }
         let engine = PlayerEngine(
@@ -131,14 +147,21 @@ final class AppModel {
         self.sleepTimer = sleepTimer
         self.nowPlaying = NowPlayingPublisherFactory.make()
         self.bookmarks = BookmarkStore(database: database, outbox: outbox)
+        self.bookLists = BookLists(database: database, outbox: outbox)
+        // Known offline too, from the last time the server said.
+        self.bookLists.canEditCollections = environment.defaults.bool(forKey: Self.canEditCollectionsKey)
 
         engine.progressStore = progressStore
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
-        engine.speeds = SpeedStore(defaults: isDemo ? DemoMode.defaults : .standard)
+        // With the settings, not the account: each book's speed and voice
+        // boost are the listener's, and settings sync carries them.
+        engine.speeds = SpeedStore(defaults: environment.settingsDefaults)
+        engine.pauseMarker = PauseMarker(defaults: environment.defaults)
         engine.sleepTimer = sleepTimer
-        if isDemo { engine.localURLResolver = { @Sendable url in DemoServer.localFileURL(for: url) } }
+        engine.sleepChimeURL = Bundle.main.url(forResource: "sleep-chime", withExtension: "m4a")
+        if let localMedia = environment.localMedia { engine.localURLResolver = localMedia }
         engine.attach(nowPlaying: nowPlaying)
         wire()
         AppModel.current = self
@@ -147,9 +170,47 @@ final class AppModel {
 
     var service: LibraryService { LibraryService(client: auth.client) }
 
+    /// Settings kept in step across the listener's devices through
+    /// iCloud. Nil in the demo, which has no settings of its own to keep.
+    @ObservationIgnored private(set) lazy var settingsSync: SettingsSync? = {
+        guard !isDemo else { return nil }
+        let sync = SettingsSync(
+            defaults: environment.settingsDefaults, cloud: UbiquitousCloudStore(),
+            keys: SettingsStore.syncedKeys + [SpeedStore.speedKey, SpeedStore.boostKey, "bookmarks.sort"],
+            prefixes: ["library.options."], perEntry: [SpeedStore.speedKey], perEntryLists: [SpeedStore.boostKey]
+        )
+        sync.onPulled = { [weak self] _ in
+            self?.settings.reload()
+            self?.player.speeds?.reload()
+        }
+        return sync
+    }()
+
+    /// Whether books are in Spotlight: off until asked for.
+    @ObservationIgnored private(set) lazy var systemSearch = SystemSearch(defaults: defaults)
+
+    /// Changes pushed by the server while the app is open.
+    @ObservationIgnored private(set) lazy var liveUpdates = LiveUpdates(model: self)
+
+    /// Durations as the listener will hear them, by the setting: the
+    /// player's rate for the loaded book, the remembered speed for another.
+    @ObservationIgnored private(set) lazy var listeningTime = ListeningTime(
+        isOn: { [settings] in settings.speedAdjustedTime },
+        speed: { [weak self] itemID in
+            guard let self else { return 1 }
+            if let itemID, itemID == self.player.loadedItem?.id { return self.player.rate }
+            if self.settings.rememberSpeedPerBook, let itemID, let remembered = self.player.speeds?.speed(for: itemID) { return remembered }
+            return Float(self.settings.defaultSpeed)
+        }
+    )
+
     /// Defaults for UI preferences: the demo keeps its own, reset each
     /// launch.
-    var defaults: UserDefaults { isDemo ? DemoMode.defaults : .standard }
+    var defaults: UserDefaults { environment.defaults }
+    /// Where the listener's own choices are kept, shared by every account
+    /// and carried by settings sync: the settings, each book's speed, how
+    /// each library is sorted and filtered.
+    var settingsDefaults: UserDefaults { environment.settingsDefaults }
 
     private var isSignedIn: Bool {
         if case .signedIn = auth.state { return true }
@@ -163,14 +224,14 @@ final class AppModel {
         player.extraHeaders = headers
         downloadManager.extraHeaders = headers
         CoverImageCache.shared.extraHeaders = { [weak self] in self?.auth.serverStore.customHeaders ?? [:] }
-        if isDemo { CoverImageCache.shared.session = DemoMode.urlSession }
+        if let session = environment.coverSession { CoverImageCache.shared.session = session }
 
         downloadManager.refreshToken = { [weak self] rejected in await self?.auth.recoverToken(rejected: rejected) }
         // One rule for when the server can be reached, for every change
         // the listener makes.
         outbox.transport = { [weak self] in
             guard let self, self.isSignedIn else { return nil }
-            return LibraryServiceTransport(service: self.service)
+            return LibraryServiceTransport(service: self.service, database: self.cache.database)
         }
         outbox.believesOffline = { [weak self] in self?.cache.isOffline ?? true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
@@ -187,7 +248,11 @@ final class AppModel {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             self?.showToast("Sleep timer extended")
         }
-        settings.onChange = { [weak self] in self?.applySettings() }
+        settings.onChange = { [weak self] in
+            self?.applySettings()
+            // The widget's time left follows the time setting, at once.
+            self?.publishWidgetSnapshot(force: true)
+        }
         applySettings()
     }
 
@@ -199,6 +264,8 @@ final class AppModel {
         player.defaultSpeed = Float(settings.defaultSpeed)
         sleepTimer.fadeEnabled = settings.sleepTimerFade
         sleepTimer.shakeEnabled = settings.shakeToExtend
+        sleepTimer.chimeEnabled = settings.sleepChime
+        sleepTimer.rewindAfterSleep = TimeInterval(settings.sleepRewind)
         sleepTimer.setDefaultMinutes(settings.sleepTimerMinutes)
         automaticDownloads.rules = .init(
             onPlay: settings.autoDownload,
@@ -261,6 +328,10 @@ final class AppModel {
         startNetworkMonitor()
         await resolveServerAddress()
         await syncNow()
+        // Only now, with the first sync done: never on the way to the
+        // first frame.
+        liveUpdates.start()
+        settingsSync?.start()
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
@@ -292,6 +363,13 @@ final class AppModel {
         guard isSignedIn else { return }
         removeFinishedDownloads()
         await syncNow()
+        liveUpdates.start()
+    }
+
+    /// The app left the foreground: no socket is kept open behind it.
+    func didEnterBackground() {
+        player.saveNow()
+        liveUpdates.stop()
     }
 
     func syncNow() async {
@@ -301,41 +379,60 @@ final class AppModel {
         await cache.refresh(service: svc)
         preloadCovers()
         guard !cache.isOffline else { return }
-        if let me = try? await svc.me() {
-            bookmarks.replace(with: me.bookmarks ?? [])
-            // Only with nothing queued: a removal still waiting to be sent
-            // is not in the server's list yet.
-            if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
-        }
+        if let me = try? await svc.me() { apply(user: me) }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
+        bookLists.refresh()
+        systemSearch.update(books: cache.books)
         removeFinishedDownloads()
     }
 
-    private func restoreLastBook() {
-        let defaults = isDemo ? DemoMode.defaults : UserDefaults.standard
-        guard let id = defaults.string(forKey: Self.lastItemKey),
-              let item = cache.book(id: id) ?? downloads.cachedItem(for: id) else { return }
-        player.restore(item: item, chapters: cache.details(for: id)?.chapters ?? [])
+    /// "user · server" for the signed-in account, as the list of accounts
+    /// shows it; nil while signed out.
+    var accountLabel: String? {
+        guard case .signedIn(let user) = auth.state, user.id != "offline" else { return nil }
+        // With the port when there is one: two servers on one host are
+        // two different accounts.
+        let url = auth.serverStore.config.primaryURL
+        let host = url?.host().map { name in url?.port.map { "\(name):\($0)" } ?? name } ?? auth.serverStore.config.url
+        return host.isEmpty ? user.username : "\(user.username) · \(host)"
     }
 
-    private func rememberLoaded(_ item: LibraryItem) {
-        (isDemo ? DemoMode.defaults : UserDefaults.standard).set(item.id, forKey: Self.lastItemKey)
+    /// The server's address and the user, lowercased: what makes two
+    /// saved accounts the same account. Nil while signed out.
+    var accountIdentity: String? {
+        guard case .signedIn(let user) = auth.state, user.id != "offline" else { return nil }
+        let address = auth.serverStore.config.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).lowercased()
+        return address.isEmpty ? nil : "\(address)\n\(user.username.lowercased())"
     }
 
-    func signOut() {
+    /// Another account is about to take this one's place on screen: save
+    /// where playback is and let go of what only one model may hold.
+    func prepareToBeReplaced() {
+        // Spotlight shows the books of the account on screen; the next
+        // account indexes its own at its first sync.
+        if systemSearch.isEnabled { systemSearch.forget() }
+        liveUpdates.stop()
+        player.saveNow()
         player.teardown()
-        (isDemo ? DemoMode.defaults : UserDefaults.standard).removeObject(forKey: Self.lastItemKey)
-        cache.eraseAll()
-        queue.removeAll()
-        history.eraseAll()
-        isPlayerPresented = false
-        isSettingsPresented = false
-        homePath = NavigationPath()
-        libraryPath = NavigationPath()
-        searchPath = NavigationPath()
-        auth.signOut()
+        pathMonitor?.cancel()
+        pathMonitor = nil
     }
+
+    /// The user as the server has them: bookmarks and the series hidden
+    /// from Continue Series. Called by a sync and by a pushed change.
+    func apply(user me: MeResponse) {
+        bookmarks.replace(with: me.bookmarks ?? [])
+        // Only with nothing queued: a removal still waiting to be sent
+        // is not in the server's list yet.
+        if outbox.waitingCount == 0, let hidden = me.seriesHideFromContinueListening { cache.setHiddenSeries(Set(hidden)) }
+        if let mayEdit = me.permissions?.update {
+            bookLists.canEditCollections = mayEdit
+            defaults.set(mayEdit, forKey: Self.canEditCollectionsKey)
+        }
+    }
+
+    static let canEditCollectionsKey = "account.canEditCollections"
 
     // MARK: Playback actions
 
@@ -393,23 +490,42 @@ final class AppModel {
         }
     }
 
-    func openPlayer(_ item: LibraryItem? = nil) {
-        if let item, player.loadedItem?.id != item.id { play(item) }
-        isPlayerPresented = true
+    // MARK: Bookmarks, lists and navigation: see AppModel+Bookmarks.swift,
+    // AppModel+Lists.swift and AppModel+Navigation.swift
+
+    private func restoreLastBook() {
+        guard let id = defaults.string(forKey: Self.lastItemKey),
+              let item = cache.book(id: id) ?? downloads.cachedItem(for: id) else { return }
+        player.restore(item: item, chapters: cache.details(for: id)?.chapters ?? [])
     }
 
-    func show(_ route: Route) {
-        switch selectedTab {
-        case .home: homePath.append(route)
-        case .library: libraryPath.append(route)
-        case .search: searchPath.append(route)
-        }
+    private func rememberLoaded(_ item: LibraryItem) {
+        defaults.set(item.id, forKey: Self.lastItemKey)
     }
 
-    /// From the player's "Go to Book": close the player and open detail.
-    func goToBook(_ id: String) {
+    func signOut() {
+        liveUpdates.stop()
+        player.teardown()
+        defaults.removeObject(forKey: Self.lastItemKey)
+        cache.eraseAll()
+        queue.removeAll()
+        history.eraseAll()
         isPlayerPresented = false
-        show(.book(id))
+        isSettingsPresented = false
+        homePath = NavigationPath()
+        libraryPath = NavigationPath()
+        searchPath = NavigationPath()
+        auth.signOut()
+        systemSearch.forget()
+        bookLists.canEditCollections = false
+        defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        bookLists.refresh()
+    }
+
+    /// A book this device can show and play: in the library on screen, or
+    /// downloaded.
+    func knownBook(id: String) -> LibraryItem? {
+        cache.book(id: id) ?? downloads.cachedItem(for: id)
     }
 
     /// What Home shows now, by the listener's settings. Home, CarPlay,
@@ -418,6 +534,29 @@ final class AppModel {
         HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
                      hidesFinished: !settings.homeShowsFinished)
     }
+
+    /// Bookmarks whose passage is being transcribed now (`Bookmark.id`).
+    var transcribing: Set<String> = []
+
+    /// Whether this device can turn audio into text at all.
+    var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
+
+    /// UI tests run where there is no speech model (the simulator has
+    /// none): `-scriptedSpeech` swaps in a recogniser that always hears
+    /// the same sentence. Debug builds only.
+    private static var usesScriptedSpeech: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-scriptedSpeech")
+        #else
+        false
+        #endif
+    }
+
+    @ObservationIgnored private(set) lazy var transcriber = PassageTranscriber(
+        tracks: { [weak self] itemID in await self?.downloadedTracks(of: itemID) },
+        language: { [weak self] itemID in await self?.knownBook(id: itemID)?.media.metadata.language },
+        engine: Self.usesScriptedSpeech ? ScriptedSpeechEngine() : SystemSpeechEngine()
+    )
 
     // MARK: Up Next
 
@@ -599,6 +738,8 @@ final class AppModel {
         let answers = await addressResolver.localAddressAnswers(local, token: auth.token, userID: user.id, headers: config.customHeaders)
         auth.serverStore.setUseLocal(answers)
         updateCoverBase()
+        // Follows the address if it is running; does not start it early.
+        if liveUpdates.isRunning { liveUpdates.start() }
     }
 
     /// Starts loading the covers Home and the top of the Library will
@@ -606,7 +747,7 @@ final class AppModel {
     /// cache, before any sync) and after each sync brings new books.
     func preloadCovers() {
         guard LibraryService.coverBase != nil, !cache.books.isEmpty else { return }
-        let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: defaults)
+        let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
                                  isDownloaded: { self.downloads.isComplete($0) })

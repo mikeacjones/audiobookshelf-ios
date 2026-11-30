@@ -54,7 +54,14 @@ struct PlayerView: View {
                 case .speed: SpeedSheet().presentationDetents([.medium, .large])
                 case .sleep: SleepTimerSheet().presentationDetents([.medium, .large])
                 case .chapters: ChaptersSheet()
-                case .bookmarks: BookmarksSheet()
+                case .bookmarks:
+                    // At half height a sheet is glass, and this one sits over
+                    // the cover: a thicker material keeps a list of notes
+                    // readable whatever the cover's colours.
+                    BookmarksSheet()
+                        .presentationDetents([.medium, .large])
+                        .presentationDragIndicator(.visible)
+                        .presentationBackground(.thickMaterial)
                 case .history: PositionHistorySheet()
                 }
             }
@@ -102,7 +109,6 @@ private struct PlayerTopBar: View {
                 .accessibilityLabel("Audio output")
             Menu {
                 Button("Position History", systemImage: "clock.arrow.circlepath") { sheet = .history }
-                Button("Bookmarks", systemImage: "bookmark") { sheet = .bookmarks }
                 if let item = player.loadedItem {
                     let finished = cache.progress(for: item.id)?.isFinished == true
                     Button(finished ? "Mark as Unfinished" : "Mark as Finished", systemImage: "checkmark.circle") {
@@ -306,7 +312,6 @@ private struct ActionRow: View {
     @Binding var sheet: PlayerSheet?
     @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
-    @Environment(BookmarkStore.self) private var bookmarks
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -323,19 +328,104 @@ private struct ActionRow: View {
             ActionButton(title: "Chapters", systemImage: "list.bullet", identifier: "player.chapters") { sheet = .chapters }
                 .disabled(player.chapters.isEmpty)
 
-            ActionButton(title: "Bookmark", systemImage: "bookmark", identifier: "player.bookmark") { addBookmark() }
+            BookmarksButton { sheet = .bookmarks }
         }
         .disabled(model.isPlayerLocked)
     }
+}
 
-    private func addBookmark() {
-        guard let item = player.loadedItem else { return }
-        let time = player.currentTime
-        let title = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
-        Task {
-            await bookmarks.add(itemID: item.id, time: time, title: title)
-            UINotificationFeedbackGenerator().notificationOccurred(.success)
-            model.showToast("Bookmark added")
+/// Tap shows the bookmarks, where Add Bookmark is; touch and hold adds one
+/// at once, as a shortcut for something the sheet always offers.
+///
+/// The touch is read by UIKit's own tap and long-press recognisers
+/// (`TapOrHold`). Three ways of doing it in SwiftUI each failed in use: a
+/// `Button` also fires when a long press is let go; the tap and long-press
+/// gestures side by side make the long press wait for the tap to give up,
+/// so a hold of 0.6 to 0.7 seconds opened the sheet; and a drag gesture
+/// timing the touch kept a drag that began here from scrolling the player
+/// or swiping it away. The recognisers do what the system's own controls
+/// do: the hold fires while the finger is still down, a tap is a tap, and
+/// a finger that moves hands the touch to the scroll view.
+private struct BookmarksButton: View {
+    let show: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isPressed = false
+
+    var body: some View {
+        VStack(spacing: Spacing.xs) {
+            Image(systemName: "bookmark").font(.title3)
+            Text("Bookmarks").font(.caption.monospacedDigit()).multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, minHeight: 56)
+        // Dimmed while pressed, as the plain buttons beside it are.
+        .opacity(isPressed ? 0.5 : (isEnabled ? 1 : 0.4))
+        .overlay {
+            TapOrHold(
+                isEnabled: isEnabled,
+                onTap: show,
+                onHold: { model.addBookmarkHere() },
+                onPressing: { isPressed = $0 }
+            )
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bookmarks")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityHint("Shows this book's bookmarks. Touch and hold to add one now.")
+        .accessibilityAction { if isEnabled { show() } }
+        .accessibilityAction(named: "Add bookmark now") { if isEnabled { model.addBookmarkHere() } }
+        .accessibilityIdentifier("player.bookmark")
+    }
+}
+
+/// A clear view that tells a tap from a hold with UIKit's recognisers.
+/// The hold fires once, half a second in, while the finger is down.
+private struct TapOrHold: UIViewRepresentable {
+    let isEnabled: Bool
+    let onTap: () -> Void
+    let onHold: () -> Void
+    let onPressing: (Bool) -> Void
+
+    func makeUIView(context: Context) -> Catcher {
+        let view = Catcher()
+        view.backgroundColor = .clear
+        view.isAccessibilityElement = false
+        let tap = UITapGestureRecognizer(target: view, action: #selector(Catcher.tapped))
+        let hold = UILongPressGestureRecognizer(target: view, action: #selector(Catcher.held(_:)))
+        hold.minimumPressDuration = 0.5
+        view.addGestureRecognizer(tap)
+        view.addGestureRecognizer(hold)
+        return view
+    }
+
+    func updateUIView(_ view: Catcher, context: Context) {
+        view.isUserInteractionEnabled = isEnabled
+        view.onTap = onTap
+        view.onHold = onHold
+        view.onPressing = onPressing
+    }
+
+    final class Catcher: UIView {
+        var onTap: () -> Void = {}
+        var onHold: () -> Void = {}
+        var onPressing: (Bool) -> Void = { _ in }
+
+        @objc func tapped() { onTap() }
+        @objc func held(_ recogniser: UILongPressGestureRecognizer) {
+            if recogniser.state == .began { onHold() }
+        }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesBegan(touches, with: event)
+            onPressing(true)
+        }
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesEnded(touches, with: event)
+            onPressing(false)
+        }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesCancelled(touches, with: event)
+            onPressing(false)
         }
     }
 }

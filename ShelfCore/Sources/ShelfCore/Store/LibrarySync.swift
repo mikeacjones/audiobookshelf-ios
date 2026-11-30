@@ -114,21 +114,23 @@ public actor LibrarySync {
     // MARK: - Series, authors, collections
 
     private func syncGroups(libraryID: String, service: LibraryService) async throws {
+        let listMark = try database.listEditMark()
         async let filterCall = service.filterData(libraryId: libraryID)
-        async let collectionsCall = service.collections(libraryId: libraryID)
+        async let collectionsCall = service.lists(.collection, libraryID: libraryID)
+        async let playlistsCall = service.lists(.playlist, libraryID: libraryID)
         let filter = try await filterCall
-        let collections = (try? await collectionsCall) ?? []
+        // A kind that could not be fetched is left as it was, not emptied.
+        let collections = try? await collectionsCall
+        let playlists = try? await playlistsCall
 
         let books = try database.books(libraryID: libraryID)
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
-        try database.replaceCollections(
-            libraryID: libraryID,
-            collections.map {
-                CollectionEntry(id: $0.id, libraryId: libraryID, name: $0.name, description: $0.description,
-                                bookIDs: ($0.books ?? []).map(\.id))
-            }
-        )
+        // A list edited here since the server was asked is newer than the
+        // answer and is kept; every other list is taken from it.
+        let stale = database.listsChanged(since: listMark)
+        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections, keeping: stale) }
+        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists, keeping: stale) }
     }
 
     /// Builds series from their names and the books that name them, in

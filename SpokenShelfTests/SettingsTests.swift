@@ -162,3 +162,126 @@ final class DiagnosticsExportTests: XCTestCase {
         XCTAssertFalse(text.contains("eyJa"))
     }
 }
+
+@MainActor
+final class ListeningTimeTests: XCTestCase {
+    func test_offIsBookTimeWhateverTheSpeed() {
+        let time = ListeningTime(isOn: { false }, speed: { _ in 2 })
+        XCTAssertEqual(time.duration(3600, itemID: "a"), 3600)
+        XCTAssertNil(time.note(for: "a"))
+        XCTAssertEqual(ListeningTime.bookTime.duration(90, itemID: nil), 90)
+    }
+
+    func test_onDividesADurationByThatBooksSpeed() {
+        let speeds: [String: Float] = ["fast": 1.5, "normal": 1]
+        let time = ListeningTime(isOn: { true }, speed: { speeds[$0 ?? ""] ?? 2 })
+        XCTAssertEqual(time.duration(6 * 3600, itemID: "fast"), 4 * 3600, accuracy: 0.01, "six hours of audio take four at 1.5x")
+        XCTAssertEqual(time.note(for: "fast"), "at 1.5×")
+        XCTAssertEqual(time.duration(600, itemID: "normal"), 600)
+        XCTAssertNil(time.note(for: "normal"), "nothing to mark at 1x")
+        XCTAssertEqual(time.duration(600, itemID: "unknown"), 300, "another book takes the default")
+    }
+
+    func test_aBrokenSpeedNeverDividesByZero() {
+        for bad: Float in [0, -1, .nan, .infinity] {
+            let time = ListeningTime(isOn: { true }, speed: { _ in bad })
+            XCTAssertEqual(time.duration(100, itemID: "a"), 100)
+        }
+    }
+
+    /// The app's rule for which speed: the player's for the loaded book,
+    /// the remembered one for another, else the default; and off until asked.
+    func test_appUsesTheRememberedSpeedForOtherBooks() {
+        let model = AppModel(isDemo: true)
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "x"), 600, "off by default")
+        model.settings.speedAdjustedTime = true
+        model.settings.defaultSpeed = 2
+        model.settings.rememberSpeedPerBook = true
+        model.player.speeds?.setSpeed(1.5, for: "remembered")
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "remembered"), 400, accuracy: 0.01)
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "other"), 300, accuracy: 0.01)
+        model.settings.rememberSpeedPerBook = false
+        XCTAssertEqual(model.listeningTime.duration(600, itemID: "remembered"), 300, accuracy: 0.01)
+        model.settings.speedAdjustedTime = false
+        model.settings.defaultSpeed = 1
+        model.settings.rememberSpeedPerBook = true
+    }
+}
+
+/// Books are in the system's search only while the listener has asked.
+@MainActor
+final class SystemSearchTests: XCTestCase {
+    actor RecordingIndex: BookIndexing {
+        private(set) var calls: [String] = []
+        private(set) var indexed: [IndexedBook] = []
+        func replace(with books: [IndexedBook]) async {
+            calls.append("replace \(books.count)")
+            indexed = books
+        }
+        func removeAll() async {
+            calls.append("removeAll")
+            indexed = []
+        }
+    }
+
+    private func book(_ id: String, _ title: String) throws -> ShelfCore.LibraryItem {
+        let object: [String: Any] = ["id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
+                                     "media": ["id": "m", "metadata": ["title": title, "authorName": "An Author"]]]
+        return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private func make() -> (SystemSearch, RecordingIndex, UserDefaults) {
+        let suite = "system-search-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        let index = RecordingIndex()
+        return (SystemSearch(defaults: defaults, index: index), index, defaults)
+    }
+
+    func test_nothingIsIndexedUntilAskedFor() async throws {
+        let (search, index, defaults) = make()
+        XCTAssertFalse(search.isEnabled, "off on a fresh install")
+        XCTAssertFalse(SystemSearch.isOn(defaults))
+        search.update(books: [try book("a", "Emma")])
+        await search.pending?.value
+        let calls = await index.calls
+        XCTAssertEqual(calls, [])
+    }
+
+    func test_turningItOnIndexesAndOffRemovesEverything() async throws {
+        let (search, index, _) = make()
+        let books = [try book("a", "Emma"), try book("b", "Persuasion")]
+        search.setEnabled(true, books: books)
+        await search.pending?.value
+        var indexed = await index.indexed
+        XCTAssertEqual(indexed.map(\.title), ["Emma", "Persuasion"])
+        XCTAssertEqual(indexed.first?.author, "An Author")
+
+        // The same library again is not indexed again; a changed one is.
+        search.update(books: books)
+        await search.pending?.value
+        search.update(books: [books[0]])
+        await search.pending?.value
+        var calls = await index.calls
+        XCTAssertEqual(calls, ["replace 2", "replace 1"])
+
+        search.setEnabled(false, books: books)
+        await search.pending?.value
+        indexed = await index.indexed
+        calls = await index.calls
+        XCTAssertTrue(indexed.isEmpty)
+        XCTAssertEqual(calls.last, "removeAll")
+        XCTAssertFalse(search.isEnabled)
+    }
+
+    func test_signingOutRemovesTheLibraryFromTheIndex() async throws {
+        let (search, index, _) = make()
+        search.setEnabled(true, books: [try book("a", "Emma")])
+        await search.pending?.value
+        search.forget()
+        await search.pending?.value
+        let indexed = await index.indexed
+        XCTAssertTrue(indexed.isEmpty)
+        XCTAssertTrue(search.isEnabled, "the choice stays for the next sign-in")
+    }
+}

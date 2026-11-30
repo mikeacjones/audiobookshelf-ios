@@ -19,7 +19,17 @@ final class OutboxTests: XCTestCase {
         func script(_ outcomes: Error?...) { lock.withLock { _outcomes.append(contentsOf: outcomes) } }
         func fail(with errors: Error...) { lock.withLock { _outcomes.append(contentsOf: errors.map(Optional.some)) } }
 
+        /// How long each delivery takes.
+        var delay: Duration = .zero
+        private var _inFlight = 0
+        private var _mostAtOnce = 0
+        /// The most deliveries that were ever under way together.
+        var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
+
         func perform(_ op: PendingOperation) async throws {
+            lock.withLock { _inFlight += 1; _mostAtOnce = max(_mostAtOnce, _inFlight) }
+            defer { lock.withLock { _inFlight -= 1 } }
+            if delay > .zero { try? await Task.sleep(for: delay) }
             let failure: Error? = lock.withLock { _outcomes.isEmpty ? nil : _outcomes.removeFirst() }
             if let failure { throw failure }
             lock.withLock { _sent.append(op) }
@@ -62,10 +72,9 @@ final class OutboxTests: XCTestCase {
         let outbox = makeOutbox()
         outbox.submit(bookmark(1))
         reachable = true
-        // The server is back, but sending 2 now would put it ahead of 1.
-        XCTAssertNil(outbox.submit(bookmark(2)))
-        XCTAssertTrue(transport.sent.isEmpty)
-        await outbox.flush()
+        // The server is back. 2 goes behind 1 in the queue, and the queue
+        // is sent from its head.
+        await outbox.submit(bookmark(2))?.value
         XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2)], "delivered in the order they were made")
         XCTAssertEqual(outbox.waitingCount, 0)
     }
@@ -89,18 +98,58 @@ final class OutboxTests: XCTestCase {
         XCTAssertTrue(transport.sent.isEmpty)
     }
 
+    /// The fault this guards against: each change sent from a task of its
+    /// own, so several were on their way at once and the server applied
+    /// them in whatever order they landed.
+    func test_changesMadeInQuickSuccessionAreSentOneAtATimeInOrder() async {
+        let outbox = makeOutbox()
+        transport.delay = .milliseconds(20)
+        let tasks = (1...6).map { outbox.submit(bookmark(Double($0))) }
+        XCTAssertEqual(outbox.waitingCount, 6, "each is in the queue until the server has answered for it")
+        for task in tasks { await task?.value }
+        XCTAssertEqual(transport.sent, (1...6).map { bookmark(Double($0)) })
+        XCTAssertEqual(transport.mostAtOnce, 1, "never two on their way at once")
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
+    /// With the server down, each new change used to try the head of the
+    /// queue again: twenty changes, twenty attempts.
+    func test_afterAFailureNewChangesWaitAWhileButAFlushStillTries() async {
+        let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 60
+        transport.fail(with: APIError.http(status: 503, message: nil))
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertNil(outbox.submit(bookmark(2)), "queued, not tried: the server has just failed")
+        XCTAssertNil(outbox.submit(bookmark(3)))
+        XCTAssertEqual(outbox.waitingCount, 3)
+        XCTAssertTrue(transport.sent.isEmpty)
+        await outbox.flush()
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2), bookmark(3)], "a flush always tries, and in order")
+        XCTAssertNotNil(outbox.submit(bookmark(4)), "and once something has gone through, changes are sent as they are made")
+    }
+
+    /// A lone change made during the pause is sent when the pause ends,
+    /// by the outbox itself: it must not wait for a sync to come along.
+    func test_aChangeMadeDuringThePauseGoesByItselfWhenThePauseEnds() async {
+        let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 0.3
+        transport.fail(with: APIError.http(status: 503, message: nil))
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertNil(outbox.submit(bookmark(2)))
+        XCTAssertTrue(transport.sent.isEmpty)
+        try? await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2)])
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
     func test_refusalsThatCanSucceedLaterAreKept() async {
         let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 0
         // Not signed in, timed out, rate limited, and a server error.
         for (index, status) in [401, 408, 429, 500].enumerated() {
             reachable = true
             transport.fail(with: APIError.http(status: status, message: nil))
-            if index == 0 {
-                await outbox.submit(bookmark(Double(status)))?.value
-            } else {
-                // Something is already waiting, so this one queues directly.
-                XCTAssertNil(outbox.submit(bookmark(Double(status))))
-            }
+            await outbox.submit(bookmark(Double(status)))?.value
         }
         XCTAssertEqual(outbox.waitingCount, 4)
     }

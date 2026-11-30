@@ -48,6 +48,9 @@ public final class PlayerEngine {
         return chapters.firstIndex(of: current)
     }
 
+    /// Book time left: seconds of audio from here to the end.
+    public var bookTimeLeft: Double { max(duration - currentTime, 0) }
+
     /// Time left in the book at the current speed.
     public var timeLeftInBook: Double { max(duration - currentTime, 0) / Double(max(rate, 0.1)) }
 
@@ -76,6 +79,14 @@ public final class PlayerEngine {
     /// predates chapter caching.
     @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
+    /// When the listener (or the sleep timer they set) last paused. Nil
+    /// after a pause the system made: an interruption, or headphones or a
+    /// car going away.
+    public private(set) var pausedByListenerAt: Date?
+    /// The sound `playSleepChime` plays; the app supplies it from its
+    /// bundle. Nil (as on the watch) means no chime.
+    @ObservationIgnored public var sleepChimeURL: URL?
+    @ObservationIgnored private var sleepChime: AVAudioPlayer?
     @ObservationIgnored public var smartRewindEnabled = true
     @ObservationIgnored public var defaultSpeed: Float = 1.0
     @ObservationIgnored public var rememberSpeedPerBook = true
@@ -211,6 +222,8 @@ public final class PlayerEngine {
             // rewind.
             if state == .playing {
                 state = .paused
+                // A call or an alarm paused it, not the listener.
+                pausedByListenerAt = nil
                 stopSaveLoop()
                 markPaused()
                 saveLocal()
@@ -234,6 +247,8 @@ public final class PlayerEngine {
             return
         }
         pause()
+        // The device going away paused it, not the listener.
+        pausedByListenerAt = nil
     }
 
     /// The media server restarted: every AVPlayer is dead. Rebuild at the
@@ -254,6 +269,8 @@ public final class PlayerEngine {
     /// opens the server session in the background; a streamed one waits
     /// for the session.
     public func load(item: LibraryItem) async {
+        // A position the sleep timer remembered belongs to the last book.
+        sleepTimer?.playerDidSeek()
         if loadedItem?.id == item.id, !needsLoadOnPlay {
             switch state {
             case .idle, .failed: break
@@ -478,8 +495,10 @@ public final class PlayerEngine {
         applyVoiceBoost(to: playerItem)
 
         let local = max(time - track.startOffset, 0)
+        // As in `seek`: exact, and held at the target until played past.
+        seekTarget = time
         if local > 0 {
-            player.seek(to: CMTime(seconds: local, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
+            player.seek(to: CMTime(seconds: local, preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.switchGeneration == generation else { return }
                     self.isSwitchingTrack = false
@@ -501,11 +520,33 @@ public final class PlayerEngine {
         }
     }
 
+    /// Seeks the player has been asked for and has not finished. While
+    /// there is one, the time observer can still report the position from
+    /// before it, which would put `currentTime` back for a moment: the
+    /// sleep timer then saw playback "cross" a chapter end that was only
+    /// jumped over.
+    /// The newest such seek and when it was asked for. A seek that never
+    /// reports back stops holding ticks off after two seconds.
+    @ObservationIgnored private var seekInFlight: (number: Int, at: Date)?
+    @ObservationIgnored private var seekNumber = 0
+    /// Where the last seek within a file was sent, in book time.
+    @ObservationIgnored private var seekTarget: Double?
+    private var isSeekInFlight: Bool {
+        guard let seekInFlight else { return false }
+        return Date().timeIntervalSince(seekInFlight.at) < 2
+    }
+
     private func tick(itemTime: Double) {
         accumulateListeningTime()
-        guard !isSwitchingTrack, itemTime.isFinite, tracks.indices.contains(trackIndex) else { return }
+        guard !isSwitchingTrack, !isSeekInFlight, itemTime.isFinite, tracks.indices.contains(trackIndex) else { return }
         let previousChapterIndex = currentChapterIndex
-        currentTime = tracks[trackIndex].startOffset + itemTime
+        var time = tracks[trackIndex].startOffset + itemTime
+        // The player may settle a few thousandths short of where it was
+        // sent. Until it has played past that point, it is at it.
+        if let target = seekTarget {
+            if time < target, target - time < 0.05 { time = target } else { seekTarget = nil }
+        }
+        currentTime = time
         if isPlaying, player?.timeControlStatus == .playing { PerfSignpost.endResume() }
         sleepTimer?.tick()
         onTick?()
@@ -642,6 +683,7 @@ public final class PlayerEngine {
     }
 
     public func play(applyingSmartRewind: Bool) {
+        pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
             Task {
@@ -658,7 +700,10 @@ public final class PlayerEngine {
             return play(applyingSmartRewind: applyingSmartRewind)
         }
         guard let player, let item = loadedItem else { return }
-        if applyingSmartRewind { applySmartRewind(itemID: item.id) }
+        // After the sleep timer stopped playback it decides where to
+        // resume; the rewind for a long pause is not added to its own.
+        let placedBySleepTimer = sleepTimer?.playerWillResume() ?? false
+        if applyingSmartRewind, !placedBySleepTimer { applySmartRewind(itemID: item.id) }
         pauseMarker.clear()
         suppressNextRewind = false
         AudioSession.configureForPlayback()
@@ -678,7 +723,10 @@ public final class PlayerEngine {
 
     public func pause() {
         player?.pause()
-        if state == .playing { state = .paused }
+        if state == .playing {
+            state = .paused
+            pausedByListenerAt = Date()
+        }
         markPaused()
         stopSaveLoop()
         requestSync()
@@ -707,11 +755,27 @@ public final class PlayerEngine {
             history?.record(itemID: item.id, from: from, to: clamped, cause: cause)
         }
         if cause != .smartRewind && !isPlaying { suppressNextRewind = true }
+        sleepTimer?.playerDidSeek()
         if !tracks.isEmpty, trackIndex(containing: clamped) != trackIndex {
             loadTrack(containing: clamped, autoplay: isPlaying)
         } else {
             let local = clamped - (tracks.indices.contains(trackIndex) ? tracks[trackIndex].startOffset : 0)
-            player?.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+            if let player {
+                seekNumber += 1
+                let number = seekNumber
+                seekInFlight = (number, Date())
+                // Microseconds, not 1/600 s: at 600 a jump to a chapter
+                // starting at 74.952 s landed at 74.9517 s, still inside
+                // the chapter before, and playback then "crossed" into
+                // the chapter it had been sent to.
+                seekTarget = clamped
+                player.seek(to: CMTime(seconds: max(local, 0), preferredTimescale: 1_000_000), toleranceBefore: .zero, toleranceAfter: .zero) { @Sendable [weak self] _ in
+                    Task { @MainActor in
+                        guard let self, self.seekInFlight?.number == number else { return }
+                        self.seekInFlight = nil
+                    }
+                }
+            }
         }
         if cause != .smartRewind {
             saveLocal()
@@ -1040,6 +1104,21 @@ public final class PlayerEngine {
         }
     }
 
+    /// Another device moved the loaded book: go there, when nothing is
+    /// playing here and this device has no newer or unsent position of its
+    /// own. Recorded in the position history, so it can be taken back.
+    public func adopt(serverProgress server: MediaProgress) {
+        guard let item = loadedItem, server.libraryItemId == item.id, !isPlaying, state != .loading else { return }
+        guard abs(server.currentTime - currentTime) > 1 else { return }
+        if let local = progressStore.record(for: item.id) {
+            guard !local.pendingSync, let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > local.updatedAt else { return }
+        }
+        history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
+        progressStore.save(serverProgress: server)
+        seek(to: server.currentTime, cause: .reload)
+        onPositionSaved?(item.id)
+    }
+
     // MARK: - Teardown
 
     public func teardown() {
@@ -1064,10 +1143,22 @@ public final class PlayerEngine {
 
 extension PlayerEngine: SleepTimerHost {
     public var playbackRate: Float { rate }
-    public var currentChapterEnd: Double? { currentChapter?.end }
+    public func chapterEnd(after count: Int) -> Double? {
+        guard let index = currentChapterIndex, !chapters.isEmpty else { return nil }
+        return chapters[min(index + max(count, 0), chapters.count - 1)].end
+    }
 
     public func sleepTimerPause() { pause() }
     public func sleepTimerResume() { play(applyingSmartRewind: false) }
+
+    public func playSleepChime() {
+        guard let url = sleepChimeURL, let chime = try? AVAudioPlayer(contentsOf: url) else { return }
+        // In the playback session that is already active, at a fixed
+        // level: it never changes the system volume.
+        chime.volume = 0.6
+        chime.play()
+        sleepChime = chime
+    }
 
     public func setFadeVolume(_ volume: Float) {
         fadeVolume = min(max(volume, 0), 1)

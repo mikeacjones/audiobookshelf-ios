@@ -312,6 +312,109 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertTrue(timed.isSleepTimerOn)
     }
 
+    func test_progressCoversTheWholeBookWhenThatIsThePhonesSetting() {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 110, duration: 300, asOf: t0)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        let byDefault = RemoteNowPlaying(player: state, shelf: shelf)!
+        XCTAssertTrue(byDefault.coversChapter(at: t0), "a phone that says nothing means the chapter, as before")
+        XCTAssertEqual(byDefault.elapsed(at: t0), 10)
+
+        state.progressScope = .book
+        let wholeBook = RemoteNowPlaying(player: state, shelf: shelf)!
+        XCTAssertFalse(wholeBook.coversChapter(at: t0))
+        XCTAssertEqual(wholeBook.elapsed(at: t0), 110)
+        XCTAssertEqual(wholeBook.progress(at: t0), 110.0 / 300, accuracy: 0.001)
+
+        state.progressScope = .chapter
+        XCTAssertTrue(RemoteNowPlaying(player: state, shelf: shelf)!.coversChapter(at: t0))
+    }
+
+    func test_progressScopeCrossesTheLink() throws {
+        let state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 110, duration: 300, asOf: t0, progressScope: .book)
+        let data = try JSONEncoder().encode(state)
+        XCTAssertEqual(try JSONDecoder().decode(PhonePlayerState.self, from: data).progressScope, .book)
+    }
+
+    func test_theWatchRemembersThePhonesScopeForItsOwnPlayer() {
+        let suite = "watch-scope-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .chapter, "until the phone has said")
+        RemoteNowPlaying.RememberedScope.remember(.book, defaults: defaults)
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .book)
+        RemoteNowPlaying.RememberedScope.remember(nil, defaults: defaults)
+        XCTAssertEqual(RemoteNowPlaying.RememberedScope.current(defaults: defaults), .book, "a phone that says nothing changes nothing")
+    }
+
+    func test_sleepAfterSeveralChaptersIsLabelled() {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", duration: 300, asOf: t0,
+                                     sleepTimer: .endOfChapter, sleepChaptersLeft: 3)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep after 3 chapters")
+        state.sleepChaptersLeft = 1
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep at end of chapter")
+    }
+
+    /// The phone decides whether time left is shown at the playback speed
+    /// and sends the speed to use; the watch only divides.
+    func test_timeLeftFollowsTheRateThePhoneGives() {
+        var state = PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0,
+                                     progressScope: .book, timeRate: 2)
+        let shelf = WatchShelf(books: [book("1", place: .current, chapters: 3)])
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 100, accuracy: 0.01, "200 s of book at 2x")
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.remaining(at: t0) ?? 0, 200, accuracy: 0.01, "the bar itself stays in book time")
+        state.timeRate = nil
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 200, accuracy: 0.01)
+        state.timeRate = 0
+        XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.timeLeft(at: t0) ?? 0, 200, accuracy: 0.01, "a rate that is no speed is ignored")
+
+        var onShelf = WatchShelfBook(id: "2", title: "B", author: "A", duration: 3600, position: 600, isFinished: false, place: .inProgress, chapters: [], timeRate: 1.5)
+        XCTAssertEqual(onShelf.timeLeft, 2000, accuracy: 0.01)
+        onShelf.timeRate = nil
+        XCTAssertEqual(onShelf.timeLeft, 3000, accuracy: 0.01)
+
+        state.timeRate = 2
+        XCTAssertFalse(state.tellsTheSame(as: PhonePlayerState(bookID: "1", title: "Book 1", author: "Author", position: 100, duration: 300, asOf: t0, progressScope: .book)),
+                       "a change of rate is news to the watch")
+    }
+
+    // MARK: Storage
+
+    func test_theLimitRule() {
+        let policy = WatchStoragePolicy(limitBytes: 1000, removesFinished: true)
+        XCTAssertFalse(policy.refuses(adding: 400, used: 600), "exactly full is allowed")
+        XCTAssertTrue(policy.refuses(adding: 401, used: 600))
+        XCTAssertFalse(WatchStoragePolicy(limitBytes: nil).refuses(adding: .max / 2, used: 0))
+        XCTAssertEqual(policy.booksToRemove(finished: ["a", "b", "x"], downloaded: ["a", "b", "c"], loaded: "b"), ["a"])
+        XCTAssertEqual(WatchStoragePolicy(removesFinished: false).booksToRemove(finished: ["a"], downloaded: ["a"], loaded: nil), [])
+        let report = WatchStorageReport(books: [.init(id: "s", title: "Small", bytes: 10, isComplete: true),
+                                                .init(id: "l", title: "Large", bytes: 500, isComplete: false)], policy: policy)
+        XCTAssertEqual(report.books.map(\.id), ["l", "s"], "largest first")
+        XCTAssertEqual(report.usedBytes, 510)
+        XCTAssertEqual(WatchStorageReport.limitName(nil), "No Limit")
+        XCTAssertEqual(WatchStorageReport.limitName(2 * WatchStoragePolicy.gigabyte), "2 GB")
+    }
+
+    func test_thePhoneHearsWhatIsOnTheWatchAndCanAskForABookToGo() async {
+        startBoth()
+        var heard: [WatchStorageReport] = []
+        var asked = 0
+        var removed: [String] = []
+        let report = WatchStorageReport(books: [.init(id: "1", title: "Book 1", bytes: 100, isComplete: true)], policy: WatchStoragePolicy())
+        phone.onStorage = { heard.append($0) }
+        watch.onStorageRequest = { [unowned self] in asked += 1; self.watch.send(storage: report) }
+        watch.onRemoveDownload = { removed.append($0) }
+
+        phone.requestStorage()
+        await settle()
+        await settle()
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(heard, [report])
+        phone.removeWatchDownload(id: "1")
+        await settle()
+        XCTAssertEqual(removed, ["1"])
+    }
+
     func test_anUndoIsOfferedOnlyUntilItExpires() {
         let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
         XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)

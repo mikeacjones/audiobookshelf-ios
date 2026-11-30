@@ -14,10 +14,15 @@ final class LiveSignInUITests: XCTestCase {
         }
         continueAfterFailure = false
         let app = XCUIApplication()
+        // From no accounts, so the sign-in below is the one that happens:
+        // an app already signed in to another server would otherwise pass
+        // this test without ever reaching the server it names.
+        app.launchArguments = ["-resetAccounts"]
         app.launch()
 
         let address = app.textFields["login.url"]
-        if address.waitForExistence(timeout: 10) {
+        XCTAssertTrue(address.waitForExistence(timeout: 15), "the sign-in screen (the app starts signed out)")
+        do {
             address.tap()
             // Replace whatever a previous sign-in left in the field.
             if let existing = address.value as? String, !existing.isEmpty, existing != address.placeholderValue {

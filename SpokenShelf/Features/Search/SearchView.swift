@@ -34,6 +34,9 @@ struct SearchView: View {
     @State private var query = ""
     @State private var results = SearchIndex.Results()
     @State private var serverBooks: [LibraryItem] = []
+    @State private var bookmarkResults: [BookmarkEntry] = []
+    @FocusState private var searchFocused: Bool
+    @Environment(BookmarkStore.self) private var bookmarks
     @State private var recents: [String] = []
     private var recentStore: RecentSearches { RecentSearches(defaults: model.defaults) }
 
@@ -64,7 +67,7 @@ struct SearchView: View {
                     }
                     .themedGroupedRows()
                 }
-            } else if results.isEmpty && serverBooks.isEmpty {
+            } else if results.isEmpty && serverBooks.isEmpty && bookmarkResults.isEmpty {
                 ContentUnavailableView.search(text: query)
                     .listRowSeparator(.hidden)
                     .themedGroupedRows()
@@ -75,13 +78,21 @@ struct SearchView: View {
         .listStyle(.insetGrouped)
         .themedScreen()
         .navigationTitle("Search")
-        .searchable(text: $query, prompt: "Titles, authors, narrators, series")
+        // A bookmark edited or deleted elsewhere must not linger here.
+        .onChange(of: bookmarks.revision) { _, _ in searchBookmarks(query) }
+        .searchable(text: $query, prompt: "Books, people, series, bookmarks")
+        .searchFocused($searchFocused)
+        .onChange(of: model.searchFocusRequests, initial: true) { old, new in
+            // A request made before this tab was first shown still counts.
+            if new > 0, new != old || !searchFocused { searchFocused = true }
+        }
         .onSubmit(of: .search) { recentStore.add(query); recents = recentStore.items }
         .onAppear { recents = recentStore.items }
         .onChange(of: query) { _, new in
             // Same run loop turn as the keystroke: no timer to feel.
             let signpost = PerfSignpost.begin("Search query")
             results = cache.searchIndex.search(new)
+            searchBookmarks(new)
             PerfSignpost.end("Search query", signpost)
             serverBooks = serverBooks.filter { book in !results.bookIDs.contains(book.id) && matchesStill(book, new) }
         }
@@ -99,6 +110,8 @@ struct SearchView: View {
                 }
             }
         }
+        // After Books: a note that matches is the listener's own words.
+        bookmarkSection
         if !results.seriesNames.isEmpty {
             Section("Series") {
                 ForEach(results.seriesNames, id: \.self) { name in
@@ -126,6 +139,39 @@ struct SearchView: View {
                 }
             }
         }
+    }
+
+    /// Bookmarks whose note or book matches: the one place to search them.
+    @ViewBuilder private var bookmarkSection: some View {
+        if !bookmarkResults.isEmpty {
+            Section("Bookmarks") {
+                ForEach(bookmarkResults) { entry in
+                    Button {
+                        remember()
+                        model.play(bookmark: entry.bookmark)
+                    } label: {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(entry.bookmark.displayTitle).lineLimit(2)
+                                Text([entry.bookTitle, TimeFormat.clock(entry.bookmark.time)].compactMap { $0 }.joined(separator: " · "))
+                                    .font(.footnote.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        } icon: {
+                            Image(systemName: "bookmark")
+                        }
+                    }
+                    .foregroundStyle(.primary)
+                    .accessibilityHint("Plays from this bookmark")
+                    .accessibilityIdentifier("search.bookmark")
+                }
+            }
+        }
+    }
+
+    private func searchBookmarks(_ text: String) {
+        bookmarkResults = BookmarkEntry.matching(text, in: bookmarks.all().filter { model.knownBook(id: $0.bookmark.libraryItemId) != nil })
     }
 
     private func remember() {

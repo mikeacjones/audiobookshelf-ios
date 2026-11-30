@@ -6,7 +6,8 @@ struct LibraryOptions: Codable, Equatable {
     enum Scope: String, Codable, CaseIterable, Identifiable {
         case books, series, authors, collections
         var id: String { rawValue }
-        var label: String { rawValue.capitalized }
+        /// "Lists": playlists and collections. Short, so four segments fit.
+        var label: String { self == .collections ? "Lists" : rawValue.capitalized }
     }
 
     enum Sort: String, Codable, CaseIterable, Identifiable {
@@ -41,6 +42,18 @@ struct LibraryOptions: Codable, Equatable {
     var sort: Sort = .title
     var filter: Filter = .all
     var grid = true
+
+    init() {}
+
+    /// Options saved before a field existed still load: a missing field
+    /// takes its default instead of discarding the rest.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        scope = (try? c.decodeIfPresent(Scope.self, forKey: .scope)) ?? .books
+        sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .title
+        filter = (try? c.decodeIfPresent(Filter.self, forKey: .filter)) ?? .all
+        grid = (try? c.decodeIfPresent(Bool.self, forKey: .grid)) ?? true
+    }
 
     static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
         guard let libraryID, let data = defaults.data(forKey: "library.options.\(libraryID)"),
@@ -108,6 +121,7 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(DownloadStore.self) private var downloads
+    @Environment(Accounts.self) private var accounts
     @State private var options = LibraryOptions()
 
     var body: some View {
@@ -124,6 +138,11 @@ struct LibraryView: View {
         }
         .navigationTitle(cache.selectedLibrary?.name ?? "Library")
         .toolbarTitleMenu {
+            // With more than one account: every account's books together.
+            if accounts.saved.count > 1, !model.isDemo {
+                Button("All Accounts", systemImage: "person.2") { model.show(.allAccounts) }
+                    .accessibilityIdentifier("library.allAccounts")
+            }
             if cache.libraries.count > 1 {
                 ForEach(cache.libraries) { library in
                     Button {
@@ -135,6 +154,14 @@ struct LibraryView: View {
             }
         }
         .toolbar {
+            // Bookmarks are not another way to browse the books, and a fifth
+            // segment below does not fit an iPhone: they have their own
+            // screen, one tap from here.
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink(value: Route.bookmarks) { Image(systemName: "bookmark") }
+                    .accessibilityLabel("Bookmarks")
+                    .accessibilityIdentifier("library.bookmarksButton")
+            }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu }
         }
         .themedScreen()
@@ -150,9 +177,9 @@ struct LibraryView: View {
             .padding(.bottom, Spacing.s)
             .accessibilityIdentifier("library.scope")
         }
-        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
-        .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.defaults) }
-        .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
+        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
+        .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.settingsDefaults) }
+        .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
     }
 
     @ViewBuilder private var content: some View {
@@ -166,7 +193,7 @@ struct LibraryView: View {
             )
         case .series: SeriesList()
         case .authors: AuthorList()
-        case .collections: CollectionList()
+        case .collections: ListsOverview()
         }
     }
 
@@ -194,6 +221,76 @@ struct LibraryView: View {
         .accessibilityLabel("Sort and filter")
         .accessibilityValue("\(options.sort.label), \(options.filter.label)")
         .accessibilityIdentifier("library.options")
+    }
+}
+
+/// How the Bookmarks screen is ordered.
+enum BookmarkSort: String, CaseIterable, Identifiable {
+    case newest, book
+    var id: String { rawValue }
+    var label: String { self == .newest ? "Newest" : "Book" }
+}
+
+/// Every bookmark in this library's books, grouped by book. Tap one to
+/// play from there. Reached from Library's top bar, the Home Screen quick
+/// action and deep links.
+struct BookmarksView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+    @Environment(BookmarkStore.self) private var bookmarks
+    @AppStorage("bookmarks.sort") private var sort = BookmarkSort.newest
+
+    var body: some View {
+        let entries = Self.entries(bookmarks.all(), sort: sort) { model.knownBook(id: $0) != nil }
+        Group {
+            if entries.isEmpty {
+                ContentUnavailableView("No Bookmarks", systemImage: "bookmark",
+                                       description: Text("Bookmarks you add in the player are listed here."))
+                    .themedScreen()
+            } else {
+                BookmarkList(groups: BookmarkGroup.byBook(entries)) { model.play(bookmark: $0.bookmark) }
+            }
+        }
+        .accessibilityIdentifier("library.bookmarks")
+        .navigationTitle("Bookmarks")
+        .toolbar {
+            if !entries.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Picker("Sort", selection: $sort) {
+                            ForEach(BookmarkSort.allCases) { Text($0.label).tag($0) }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                    }
+                    .accessibilityLabel("Sort")
+                    .accessibilityValue(sort.label)
+                    .accessibilityIdentifier("bookmarks.sort")
+                }
+            }
+        }
+    }
+
+    /// The bookmarks of books this device has (the library on screen, and
+    /// downloads): newest first with each book's kept together, or by
+    /// book title and then by time. A bookmark in another library, or in
+    /// a book that has gone, is left out: it could not be played.
+    static func entries(_ all: [BookmarkEntry], sort: BookmarkSort, isKnown: (String) -> Bool) -> [BookmarkEntry] {
+        let mine = all.filter { isKnown($0.bookmark.libraryItemId) }
+        switch sort {
+        case .newest:
+            return mine
+        case .book:
+            return mine.sorted { a, b in
+                let ta = SortKey.ignoringArticle(a.bookTitle ?? ""), tb = SortKey.ignoringArticle(b.bookTitle ?? "")
+                // A book with no title goes last, not first.
+                if ta.isEmpty != tb.isEmpty { return tb.isEmpty }
+                let order = ta.localizedCaseInsensitiveCompare(tb)
+                if order != .orderedSame { return order == .orderedAscending }
+                if a.bookmark.libraryItemId != b.bookmark.libraryItemId { return a.bookmark.libraryItemId < b.bookmark.libraryItemId }
+                return a.bookmark.time < b.bookmark.time
+            }
+        }
     }
 }
 
@@ -355,51 +452,22 @@ enum TitleCoverColor {
     }
 }
 
-private struct CollectionList: View {
-    @Environment(LibraryCache.self) private var cache
-
-    var body: some View {
-        if cache.collections.isEmpty {
-            ContentUnavailableView("No Collections", systemImage: "rectangle.stack",
-                                   description: Text("Collections made on the server appear here."))
-        } else {
-            List(cache.collections) { collection in
-                NavigationLink(value: Route.collection(collection.id)) {
-                    HStack(spacing: Spacing.l) {
-                        CoverStack(items: collection.bookIDs.prefix(3).compactMap { cache.book(id: $0) })
-                            .frame(width: 72, height: 64)
-                        VStack(alignment: .leading) {
-                            Text(collection.name).font(.body.weight(.medium))
-                            Text(collection.bookIDs.count == 1 ? "1 book" : "\(collection.bookIDs.count) books")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                    .themedText()
-                    .accessibilityElement(children: .combine)
-                }
-                .themedPlainRows()
-            }
-            .listStyle(.plain)
-            .accessibilityIdentifier("library.collections")
-        }
-    }
-}
-
-/// An author's, narrator's or collection's books, with the same cell and
+/// An author's or narrator's books, or the downloaded ones, with the same cell and
 /// menu as the library.
 struct BookGroupView: View {
     enum Kind: Hashable {
         case author(String)
         case narrator(String)
-        case collection(String)
+        case downloaded
     }
 
     let kind: Kind
     @Environment(LibraryCache.self) private var cache
+    @Environment(DownloadStore.self) private var downloads
     @State private var grid = true
 
     var body: some View {
-        BooksCollection(books: books, grid: grid)
+        BooksCollection(books: books, grid: grid, emptyMessage: kind == .downloaded ? "No downloaded books." : "No books.")
             .themedScreen()
             .navigationTitle(title)
             .toolbar {
@@ -415,7 +483,7 @@ struct BookGroupView: View {
     private var title: String {
         switch kind {
         case .author(let name), .narrator(let name): name
-        case .collection(let id): cache.collections.first { $0.id == id }?.name ?? "Collection"
+        case .downloaded: "Downloads"
         }
     }
 
@@ -428,8 +496,9 @@ struct BookGroupView: View {
         case .narrator(let name):
             let ids = Set(cache.narrators.first { $0.name.lowercased() == name.lowercased() }?.bookIDs ?? [])
             return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
-        case .collection(let id):
-            return (cache.collections.first { $0.id == id }?.bookIDs ?? []).compactMap { cache.book(id: $0) }
+        case .downloaded:
+            let books = downloads.completed.compactMap { cache.book(id: $0.id) ?? downloads.cachedItem(for: $0.id) }
+            return LibraryQuery.sorted(books, by: .title, progress: cache.progress)
         }
     }
 }

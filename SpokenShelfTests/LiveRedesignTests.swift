@@ -37,6 +37,13 @@ final class LiveRedesignTests: XCTestCase {
         return auth
     }
 
+    /// Removes the progress a test made on a book. The server deletes a
+    /// progress entry by its own id, not the book's, so it is looked up.
+    private func removeProgress(of itemID: String, _ auth: AuthStore) async {
+        guard let entry: MediaProgress = try? await auth.client.get("/api/me/progress/\(itemID)") else { return }
+        try? await auth.client.delete("/api/me/progress/\(entry.id)")
+    }
+
     /// A book with no progress on the account, so the test can remove the
     /// progress it creates.
     private func untouchedBook(_ service: LibraryService) async throws -> ShelfCore.LibraryItem {
@@ -94,7 +101,7 @@ final class LiveRedesignTests: XCTestCase {
         defer {
             Task { @MainActor in
                 for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
-                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                await removeProgress(of: book.id, auth)
                 auth.signOut()
             }
         }
@@ -118,8 +125,147 @@ final class LiveRedesignTests: XCTestCase {
         XCTAssertLessThanOrEqual(after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.count, 3)
         createdSessions = after.sessions.filter { $0.id.hasPrefix("local-\(book.id.prefix(36))") }.map(\.id)
         for id in createdSessions { try? await auth.client.delete("/api/sessions/\(id)") }
-        try? await auth.client.delete("/api/me/progress/\(book.id)")
+        await removeProgress(of: book.id, auth)
         createdSessions = []
+    }
+
+    /// The real socket: sign in on it, then see this account's own
+    /// changes come back as events.
+    func test_serverEventsReportABookmarkAndASessionsProgress() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let book = try await untouchedBook(service)
+        let events = ServerEvents()
+        await events.start(address: auth.client.baseURL, token: { rejected in
+            if let rejected { return await auth.recoverToken(rejected: rejected) }
+            return await auth.token
+        })
+        let seen = SeenEvents()
+        let listening = Task { for await event in events.events { await seen.add(event) } }
+        defer { listening.cancel() }
+        func next(_ what: String, where match: @escaping @Sendable (ServerEvent) -> Bool) async throws {
+            for _ in 0..<150 {
+                if await seen.take(match) { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("no event: \(what)")
+        }
+        try await next("signed in on the socket") { if case .connected = $0 { return true } else { return false } }
+
+        try await service.createBookmark(itemID: book.id, time: 12, title: "socket test")
+        try await next("the user event carries the bookmark") { event in
+            if case .userChanged(let user) = event { return user.bookmarks?.contains { $0.title == "socket test" } == true }
+            return false
+        }
+        try await service.deleteBookmark(itemID: book.id, time: 12)
+
+        let session = try await service.startPlaybackSession(itemId: book.id, deviceId: "socket-test")
+        try await service.syncSession(sessionId: session.id, body: SessionSyncBody(currentTime: 33, timeListened: 5, duration: book.duration))
+        try await next("the session's progress arrives with its session id") { event in
+            if case .progressChanged(let progress, let sessionID) = event {
+                return progress.libraryItemId == book.id && sessionID == session.id && abs(progress.currentTime - 33) < 1
+            }
+            return false
+        }
+        try await service.closeSession(sessionId: session.id, body: SessionCloseBody(currentTime: 33, timeListened: 0, duration: book.duration))
+        await events.stop()
+        try? await auth.client.delete("/api/sessions/\(session.id)")
+        await removeProgress(of: book.id, auth)
+    }
+
+    /// Playlists and collections against the real server: made offline and
+    /// saved later as one request, edited, synced back, and deleted.
+    func test_listsMadeOfflineReachTheServerAndEditsRoundTrip() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await service.itemsPage(libraryId: library.id, limit: 3, page: 0).results.map(\.id)
+        try XCTSkipIf(books.count < 2, "needs two books")
+        let database = try LibraryDatabase.temporary()
+        var online = false
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { online ? LibraryServiceTransport(service: service, database: database) : nil })
+        let lists = BookLists(database: database, outbox: outbox)
+        lists.canEditCollections = true
+        let stamp = Int.random(in: 1000...9999)
+
+        for kind in BookList.Kind.allCases {
+            online = false
+            let name = "SpokenShelf live \(kind.rawValue) \(stamp)"
+            let made = try XCTUnwrap(lists.create(kind: kind, name: name, libraryID: library.id, bookIDs: [books[0]]))
+            lists.add(bookIDs: [books[1]], to: made)
+            lists.move(in: made, from: IndexSet(integer: 1), to: 0)
+            var onServer = try await service.lists(kind, libraryID: library.id)
+            XCTAssertFalse(onServer.contains { $0.name == name }, "nothing sent while offline")
+
+            online = true
+            await outbox.flush()
+            onServer = try await service.lists(kind, libraryID: library.id)
+            let saved = try XCTUnwrap(onServer.first { $0.name == name }, "\(kind.rawValue) saved")
+            XCTAssertEqual(saved.bookIDs, [books[1], books[0]], "with the edits made while offline, in order")
+            XCTAssertEqual(lists.list(id: made.id)?.serverID, saved.id)
+            XCTAssertEqual(onServer.filter { $0.name == name }.count, 1)
+
+            // Edits to a saved list, and a sync that reads them back.
+            let current = try XCTUnwrap(lists.list(id: made.id))
+            lists.rename(current, to: name + " renamed")
+            lists.remove(bookID: books[1], from: current)
+            await outbox.flush()
+            try await Task.sleep(for: .milliseconds(300))
+            onServer = try await service.lists(kind, libraryID: library.id)
+            let edited = try XCTUnwrap(onServer.first { $0.id == saved.id })
+            XCTAssertEqual(edited.name, name + " renamed")
+            XCTAssertEqual(edited.bookIDs, [books[0]])
+            try database.replaceServerLists(libraryID: library.id, kind: kind, onServer)
+            XCTAssertEqual(lists.list(id: made.id)?.name, name + " renamed", "a sync keeps the list under the same key")
+
+            lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+            await outbox.flush()
+            try await Task.sleep(for: .milliseconds(300))
+            onServer = try await service.lists(kind, libraryID: library.id)
+            XCTAssertFalse(onServer.contains { $0.id == saved.id }, "\(kind.rawValue) deleted on the server")
+        }
+    }
+
+    /// Edits made one after another with no pause used to be sent each
+    /// from its own task and reach the server in any order: the server
+    /// ended with S, P where the phone showed P, S, ten times out of ten.
+    func test_quickEditsToASavedListReachTheServerInTheOrderTheyWereMade() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await service.itemsPage(libraryId: library.id, limit: 3, page: 0).results.map(\.id)
+        try XCTSkipIf(books.count < 3, "needs three books")
+        let (p, h, s) = (books[0], books[1], books[2])
+        let database = try LibraryDatabase.temporary()
+        let outbox = Outbox(queue: PendingOperations(database: database), transport: { LibraryServiceTransport(service: service, database: database) })
+        let lists = BookLists(database: database, outbox: outbox)
+
+        for round in 1...5 {
+            let name = "SpokenShelf quick \(Int.random(in: 1000...9999))"
+            let made = try XCTUnwrap(lists.create(kind: .playlist, name: name, libraryID: library.id, bookIDs: [p, h, s]))
+            await outbox.flush()
+            let serverID = try XCTUnwrap(lists.list(id: made.id)?.serverID, "saved")
+
+            lists.move(in: made, from: IndexSet(integer: 2), to: 0)     // S, P, H
+            lists.rename(made, to: name + " b")
+            lists.remove(bookID: h, from: made)                          // S, P
+            lists.move(in: made, from: IndexSet(integer: 1), to: 0)     // P, S
+            XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
+            await outbox.flush()
+
+            let onServer = try await service.lists(.playlist, libraryID: library.id)
+            let saved = try XCTUnwrap(onServer.first { $0.id == serverID })
+            XCTAssertEqual(saved.bookIDs, [p, s], "round \(round): the order on the phone")
+            XCTAssertEqual(saved.name, name + " b")
+            // A sync now agrees with the phone, not the other way about.
+            try database.replaceServerLists(libraryID: library.id, kind: .playlist, onServer)
+            XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
+
+            lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+            await outbox.flush()
+        }
     }
 
     func test_bookmarkCreateEditDeleteRoundTrip() async throws {
@@ -165,7 +311,7 @@ final class LiveRedesignTests: XCTestCase {
         engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
         defer {
             Task { @MainActor in
-                try? await auth.client.delete("/api/me/progress/\(book.id)")
+                await removeProgress(of: book.id, auth)
                 auth.signOut()
             }
         }
@@ -192,6 +338,18 @@ final class LiveRedesignTests: XCTestCase {
         await engine.waitForPendingServerCalls()
         if let sessionID { try? await auth.client.delete("/api/sessions/\(sessionID)") }
         manager.remove(id: book.id)
-        try? await auth.client.delete("/api/me/progress/\(book.id)")
+        await removeProgress(of: book.id, auth)
+    }
+}
+
+/// Events as they arrive, for a test to look through.
+private actor SeenEvents {
+    private var events: [ServerEvent] = []
+    func add(_ event: ServerEvent) { events.append(event) }
+    /// True, removing everything up to it, when an event matches.
+    func take(_ match: (ServerEvent) -> Bool) -> Bool {
+        guard let index = events.firstIndex(where: match) else { return false }
+        events.removeFirst(index + 1)
+        return true
     }
 }

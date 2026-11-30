@@ -52,6 +52,14 @@ struct AppShell: View {
             SettingsView()
                 .themed()
         }
+        .sheet(item: $model.addingToList) { item in
+            AddToListSheet(item: item)
+                // Full height: at half height the library's titles show
+                // above the sheet, visible but out of reach of VoiceOver,
+                // which the accessibility audit rightly objects to.
+                .presentationDragIndicator(.visible)
+                .themed()
+        }
         .overlay(alignment: .top) { ToastView() }
     }
 }
@@ -78,7 +86,10 @@ extension View {
             case .series(let id): SeriesDetailView(seriesID: id)
             case .author(let name): BookGroupView(kind: .author(name))
             case .narrator(let name): BookGroupView(kind: .narrator(name))
-            case .collection(let id): BookGroupView(kind: .collection(id))
+            case .collection(let id): BookListView(listID: id)
+            case .allAccounts: AllAccountsView()
+            case .bookmarks: BookmarksView()
+            case .downloaded: BookGroupView(kind: .downloaded)
             }
         }
     }

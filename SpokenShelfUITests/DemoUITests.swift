@@ -75,11 +75,22 @@ final class DemoUITests: XCTestCase {
         let start = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0)).withOffset(CGVector(dx: 0, dy: 16))
         start.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0)).withOffset(CGVector(dx: 0, dy: 16)))
 
+        // A sideways drag that starts on the times, just under the bar,
+        // does not close the player.
+        let onTimes = scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0)).withOffset(CGVector(dx: 0, dy: 52))
+        onTimes.press(forDuration: 0.1, thenDragTo: scrubber.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0)).withOffset(CGVector(dx: 0, dy: 52)))
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 2) && scrubber.isHittable, "the player is still open")
+
         // Switch the bar to the whole book and back: the label follows.
         XCTAssertEqual(scrubber.label, "Chapter position")
-        app.buttons["Chapter"].firstMatch.tap()
+        // A two-segment control: each segment names a scope and the selected
+        // one is what the bar covers now.
+        let scope = app.segmentedControls["player.scope"]
+        XCTAssertTrue(scope.buttons["Chapter"].isSelected, "the control shows the current scope")
+        scope.buttons["Book"].tap()
         XCTAssertTrue(scrubber.waitForLabel("Position", timeout: 3), "the bar covers the whole book")
-        app.buttons["Book"].firstMatch.tap()
+        XCTAssertTrue(scope.buttons["Book"].isSelected)
+        scope.buttons["Chapter"].tap()
         XCTAssertTrue(scrubber.waitForLabel("Chapter position", timeout: 3))
 
         // Change chapter.
@@ -117,6 +128,365 @@ final class DemoUITests: XCTestCase {
         attachment.name = "H1-Home-Loaded"
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Bookmarks can be found: added from the player's sheet, listed in
+    /// Library, found from Search, and each of those plays from there.
+    func testBookmarksAreAddedListedSearchedAndPlayed() {
+        let app = launchHome()
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.player").tap()
+        let button = app.element("player.bookmark")
+        XCTAssertTrue(button.waitForExistence(timeout: 5), "player didn't open")
+
+        // Tap shows the sheet, whose primary action adds one.
+        button.tap()
+        let add = app.element("bookmarks.add")
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the bookmarks sheet has Add Bookmark")
+        let rows = app.descendants(matching: .any).matching(identifier: "bookmark.row")
+        let before = rows.count
+        add.tap()
+        let grew = NSPredicate { _, _ in rows.count == before + 1 }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: grew, object: nil)], timeout: 5), .completed,
+                       "the new bookmark is listed")
+        let row = rows.firstMatch
+
+        // Give it a note through Edit, with no swipe or long press.
+        app.buttons["Edit"].firstMatch.tap()
+        row.tap()
+        let field = app.textFields["Note"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "tapping a row in edit mode edits its note")
+        field.tap()
+        let existing = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count) + "Zanzibar passage")
+        app.buttons["Save"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        // A row is one element whose label starts with its note.
+        let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zanzibar passage'")).firstMatch
+        XCTAssertTrue(noted.waitForExistence(timeout: 5), "the note was saved")
+        app.element("bookmarks.close").tap()
+
+        // A long press adds one at once, while the finger is still down,
+        // and does not open the sheet. (Held for a second: the message is
+        // shown from the half-second mark and would be gone again after a
+        // much longer hold.)
+        button.press(forDuration: 1.0)
+        XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("bookmarks.add").exists, "the long press is not also a tap")
+        // Just over half a second is a hold too: 0.6 to 0.7 s used to
+        // open the sheet.
+        app.element("player.skipForward").tap()
+        button.press(forDuration: 0.65)
+        XCTAssertTrue(app.staticTexts["Bookmark added"].waitForExistence(timeout: 5), "0.65 s is a hold")
+        XCTAssertFalse(app.element("bookmarks.add").exists, "a short hold is not a tap")
+        // And a quarter of a second is a tap.
+        button.press(forDuration: 0.25)
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "0.25 s is a tap")
+        app.element("bookmarks.close").tap()
+        // And the next tap is a tap.
+        button.tap()
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5), "a tap after a long press opens the sheet")
+
+        // Deleting every bookmark while editing leaves edit mode, so a
+        // bookmark added next is a row to tap, not one stuck with a
+        // delete control.
+        while rows.count > 1 {
+            rows.firstMatch.swipeLeft()
+            let delete = app.buttons["Delete"].firstMatch
+            guard delete.waitForExistence(timeout: 3) else { break }
+            delete.tap()
+            _ = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !delete.exists }, object: nil)], timeout: 3)
+        }
+        app.buttons["Edit"].firstMatch.tap()
+        // The list's own delete control at the row's leading edge, then
+        // its confirmation.
+        rows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 22, dy: 0)).tap()
+        let confirm = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 3), "the delete control asks to confirm")
+        confirm.tap()
+        XCTAssertTrue(app.element("bookmarks.empty").waitForExistence(timeout: 5), "every bookmark deleted")
+        app.element("bookmarks.addFirst").tap()
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Edit"].firstMatch.exists, "edit mode ended with the last row: the button says Edit, not Done")
+        // Put the noted bookmark back for the rest of the test.
+        app.buttons["Edit"].firstMatch.tap()
+        rows.firstMatch.tap()
+        let again = app.textFields["Note"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
+        let old = (again.value as? String) ?? ""
+        again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Zanzibar passage")
+        app.buttons["Save"].tap()
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(noted.waitForExistence(timeout: 5))
+        app.element("bookmarks.close").tap()
+        // Paused, so that playing from a bookmark later is visible.
+        app.element("player.playPause").tap()
+        XCTAssertTrue(app.element("player.playPause").waitForLabel("Play", timeout: 10))
+        app.buttons["Close player"].firstMatch.tap()
+
+        // Library lists them.
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 5), "Library's top bar has Bookmarks")
+        app.element("library.bookmarksButton").tap()
+        XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
+        XCTAssertTrue(noted.waitForExistence(timeout: 5), "Library lists the bookmark")
+
+        // Search finds the note, and tapping the result plays from there.
+        app.tab("Search").tap()
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+        search.tap()
+        search.typeText("zanz")
+        let found = app.element("search.bookmark")
+        XCTAssertTrue(found.waitForExistence(timeout: 5), "Search has a Bookmarks section")
+        found.tap()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 20), "the bookmark plays")
+    }
+
+    /// The Home Screen quick actions, started the way a cold launch from
+    /// the icon's menu starts them. (A test cannot press the icon.)
+    func testQuickActionsOpenWhatTheyName() {
+        var app = XCUIApplication.demo(["-quickAction", "bookmarks"])
+        app.launch()
+        XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 20), "Bookmarks opens the list of bookmarks")
+        XCTAssertTrue(app.navigationBars["Bookmarks"].exists)
+        app.terminate()
+
+        app = XCUIApplication.demo(["-quickAction", "downloads"])
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Downloads"].waitForExistence(timeout: 20), "Downloads opens the downloaded books")
+        app.terminate()
+
+        app = XCUIApplication.demo(["-quickAction", "search"])
+        app.launch()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 20), "Search opens the Search tab")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "with the field ready to type in")
+        app.terminate()
+
+        // Resume with nothing listened to yet in this launch's fresh demo
+        // state plays the book the demo left off in, or just opens Home.
+        app = XCUIApplication.demo(["-quickAction", "resume"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Resume leaves the app on Home")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "and shows no error")
+    }
+
+    /// A playlist: made from a book's menu, added to from another book,
+    /// listed in Library, renamed, and played through Up Next.
+    func testPlaylistIsMadeFilledRenamedAndPlayed() {
+        let app = launchHome()
+        makePlaylist(in: app, named: "Night Drive")
+
+        // A second book, added to the playlist that now exists.
+        let second = app.element("library.grid").buttons.element(boundBy: 1)
+        second.press(forDuration: 1.2)
+        app.buttons["Add to Playlist…"].firstMatch.tap()
+        let row = app.descendants(matching: .any).matching(identifier: "addToList.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "the playlist is offered")
+        row.tap()
+        XCTAssertTrue(row.waitForValue("Contains this book", timeout: 3))
+        app.element("addToList.close").tap()
+
+        // Library lists it, under Playlists.
+        app.buttons["Lists"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
+        let listed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Night Drive' AND label CONTAINS '2 books'")).firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: 5), "Night Drive, 2 books")
+        listed.tap()
+        XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 5))
+
+        // Rename it.
+        app.element("list.more").tap()
+        app.buttons["Rename"].firstMatch.tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText(" Home")
+        app.buttons["Save"].tap()
+        XCTAssertTrue(app.navigationBars["Night Drive Home"].waitForExistence(timeout: 5))
+
+        // Play: the first book plays and the other waits in Up Next.
+        app.element("list.play").tap()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 15), "the list plays")
+        app.tab("Home").tap()
+        XCTAssertTrue(app.staticTexts["Up Next"].waitForExistence(timeout: 10), "the rest of the list is in Up Next")
+    }
+
+    /// Made with no connection, a playlist exists at once and says it is
+    /// waiting to be saved.
+    func testPlaylistMadeOfflineWaitsToSync() {
+        // Online once, so there is a library to make a playlist from.
+        var app = launchHome()
+        app.terminate()
+        app = XCUIApplication.demo(["-demo-keep", "-demo-offline"])
+        app.launch()
+        XCTAssertTrue(app.element("home.offline").waitForExistence(timeout: 15), "offline")
+        makePlaylist(in: app, named: "Offline Mix")
+        app.buttons["Lists"].firstMatch.tap()
+        let listed = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Offline Mix' AND label CONTAINS 'Waiting to sync'")).firstMatch
+        XCTAssertTrue(listed.waitForExistence(timeout: 5), "listed, and waiting")
+        listed.tap()
+        XCTAssertTrue(app.element("list.state").waitForExistence(timeout: 5))
+        app.element("list.state").tap()
+        XCTAssertTrue(app.staticTexts["Waiting to Sync"].waitForExistence(timeout: 5), "tapping the line explains it")
+    }
+
+    /// From Library: the first book's menu, Add to Playlist, New Playlist.
+    private func makePlaylist(in app: XCUIApplication, named name: String) {
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        app.element("library.grid").buttons.firstMatch.press(forDuration: 1.2)
+        let add = app.buttons["Add to Playlist…"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: 5), "the book menu offers Add to Playlist")
+        add.tap()
+        XCTAssertTrue(app.element("addToList.new").waitForExistence(timeout: 5))
+        app.element("addToList.new").tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.typeText(name)
+        app.buttons["Create"].tap()
+        XCTAssertFalse(app.element("addToList.new").waitForExistence(timeout: 2), "the sheet closes when the playlist is made")
+    }
+
+    /// Transcribe puts the passage into a bookmark's note. The simulator
+    /// has no speech model, so the recogniser is a scripted one; what is
+    /// tested is the path around it. A book that is not downloaded offers
+    /// the download first.
+    func testTranscribingABookmarkFillsItsNoteAndNeedsTheDownload() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        let button = app.element("player.bookmark")
+        XCTAssertTrue(button.waitForExistence(timeout: 5))
+        button.tap()
+        XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5))
+        app.element("bookmarks.add").tap()
+        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+
+        // Playing a book downloads it (the demo copies it from the app),
+        // so by now it can be heard.
+        row.press(forDuration: 1.2)
+        let transcribe = app.buttons["Transcribe"].firstMatch
+        XCTAssertTrue(transcribe.waitForExistence(timeout: 5), "the row's menu offers Transcribe")
+        transcribe.tap()
+        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) {
+            // Not downloaded yet after all: take the offer, and ask again.
+            app.buttons["Download Book"].tap()
+            sleep(4)
+            row.press(forDuration: 1.2)
+            app.buttons["Transcribe"].firstMatch.tap()
+        }
+        let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")).firstMatch
+        XCTAssertTrue(noted.waitForExistence(timeout: 10), "the passage is in the note")
+    }
+
+    /// After a jump the mini player offers the way back as a button of its
+    /// own; a tap on the rest of the bar still opens the player.
+    func testMiniPlayerUndoIsItsOwnButtonAndTheBarStillOpensThePlayer() {
+        let app = launchHome()
+        // Playing from a bookmark of another book is a jump from where
+        // that book stood.
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
+        app.element("library.bookmarksButton").tap()
+        let rows = app.descendants(matching: .any).matching(identifier: "bookmark.row")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        rows.element(boundBy: rows.count - 1).tap()
+        let mini = app.element("mini.player")
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        let undo = app.element("mini.undo")
+        guard undo.waitForExistence(timeout: 5) else {
+            // The demo's bookmarks sit within a minute of where its books
+            // stand, and a move that small is not offered back: nothing to
+            // test, but the bar must still open the player.
+            mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+            XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
+            return
+        }
+        mini.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+        XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5), "a tap on the title opens the player, not the undo")
+        app.buttons["Close player"].firstMatch.tap()
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), "the undo is still offered")
+        undo.tap()
+        XCTAssertFalse(undo.waitForExistence(timeout: 3), "and one tap on it takes the jump back")
+        XCTAssertFalse(app.element("player.scrubber").exists)
+    }
+
+    /// At the largest text size the undo showed only "…": the bar does not
+    /// grow, so its text stops growing and the time is kept whole.
+    func testMiniPlayerUndoShowsItsTimeAtTheLargestTextSize() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        app.playFromHome()
+        let mini = app.element("mini.player")
+        XCTAssertTrue(mini.waitForExistence(timeout: 15))
+        mini.tap()
+        let chapters = app.element("player.chapters")
+        for _ in 0..<4 where !chapters.waitForExistence(timeout: 2) || !chapters.isHittable { app.swipeUp() }
+        chapters.tap()
+        // The demo's book stands in its second chapter: back to the first
+        // is a jump of more than a minute, which is offered back.
+        let first = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Chapter 1'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        first.tap()
+        app.buttons["Close player"].firstMatch.tap()
+        let undo = app.element("mini.undo")
+        XCTAssertTrue(undo.waitForExistence(timeout: 5))
+        XCTAssertTrue(undo.label.hasPrefix("Back to "))
+        XCTAssertGreaterThan(undo.frame.width, 80, "wide enough for the arrow and a time")
+        XCTAssertTrue(mini.frame.contains(undo.frame), "inside the bar")
+        XCTAssertGreaterThanOrEqual(undo.frame.height, 44)
+        // Taking a jump back is a jump too, so the capsule then offers
+        // the way forward again, with another time.
+        let before = undo.label
+        undo.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !undo.exists || undo.label != before }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 5), .completed, "a tap on it takes the jump back")
+    }
+
+    /// The Bookmarks control times its own touch. It must not keep a drag
+    /// that starts on it from scrolling the player (which scrolls at the
+    /// largest text sizes) or from swiping the player away.
+    func testADragStartingOnTheBookmarksControlStillScrollsAndDismisses() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 15))
+        app.element("mini.player").tap()
+        let control = app.element("player.bookmark")
+        for _ in 0..<4 where !control.waitForExistence(timeout: 2) || !control.isHittable { app.swipeUp() }
+        XCTAssertTrue(control.isHittable)
+        let before = control.frame.midY
+        let start = control.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 220)))
+        XCTAssertFalse(app.element("bookmarks.add").exists, "a drag is not a tap")
+        XCTAssertFalse(app.staticTexts["Bookmark added"].exists, "nor a hold")
+        XCTAssertTrue(!control.exists || abs(control.frame.midY - before) > 40, "the drag moved the player (it scrolled, or began to leave)")
+    }
+
+    /// At the largest text sizes Home shows one book to a row: side by
+    /// side under fixed-width covers, titles had a few letters a line.
+    func testHomeShowsOneBookPerRowAtTheLargestTextSize() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        let books = shelf.buttons
+        XCTAssertGreaterThanOrEqual(books.count, 2)
+        let first = books.element(boundBy: 0).frame, second = books.element(boundBy: 1).frame
+        XCTAssertGreaterThanOrEqual(second.minY, first.maxY - 1, "the second book is under the first, not beside it")
+        XCTAssertGreaterThan(first.width, app.windows.firstMatch.frame.width * 0.8, "and a row is the width of the screen")
+        // A row still opens its book.
+        books.element(boundBy: 0).tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 10))
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
@@ -256,9 +626,9 @@ final class DemoUITests: XCTestCase {
         let app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
-        for scope in ["Series", "Authors", "Collections"] {
+        for (scope, identifier) in [("Series", "series"), ("Authors", "authors"), ("Lists", "collections")] {
             app.buttons[scope].firstMatch.tap()
-            XCTAssertTrue(app.element("library.\(scope.lowercased())").waitForExistence(timeout: 5), "\(scope) scope")
+            XCTAssertTrue(app.element("library.\(identifier)").waitForExistence(timeout: 5), "\(scope) scope")
         }
         app.buttons["Books"].firstMatch.tap()
 

@@ -37,7 +37,16 @@ public struct ServerConfig: Equatable, Sendable {
     public static func normalize(_ raw: String) -> URL? {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        let normalized = trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") ? trimmed : "https://" + trimmed
+        // "HTTP://host" is typed as often as "http://host".
+        let lowered = trimmed.lowercased()
+        let normalized: String
+        if lowered.hasPrefix("http://") {
+            normalized = "http://" + trimmed.dropFirst("http://".count)
+        } else if lowered.hasPrefix("https://") {
+            normalized = "https://" + trimmed.dropFirst("https://".count)
+        } else {
+            normalized = "https://" + trimmed
+        }
         guard let url = URL(string: normalized), url.host?.isEmpty == false else { return nil }
         return url
     }

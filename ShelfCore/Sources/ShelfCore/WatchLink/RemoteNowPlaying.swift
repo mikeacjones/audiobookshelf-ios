@@ -23,11 +23,31 @@ public struct RemoteNowPlaying: Equatable, Sendable {
         chapters.chapter(at: position(at: now))
     }
 
-    /// The stretch the progress bar covers: the current chapter, or the
-    /// whole book when there are no chapters.
+    /// The stretch the progress bar covers, by the same rule and setting
+    /// as the phone's: the current chapter, or the whole book when that is
+    /// the setting or there are no chapters.
     public func span(at now: Date) -> (start: Double, end: Double) {
-        if let chapter = chapter(at: now), chapter.end > chapter.start { return (chapter.start, chapter.end) }
-        return (0, state.duration)
+        let range = ScrubberRange.make(scope: state.progressScope, chapter: chapter(at: now), duration: state.duration)
+        return (range.start, range.end)
+    }
+
+    /// The scope the phone last asked for, remembered on the watch so its
+    /// own player (a book played with the phone away) covers the same.
+    public enum RememberedScope {
+        private static let key = "watch.progressScope"
+        public static func remember(_ scope: ScrubberScope?, defaults: UserDefaults = .standard) {
+            guard let scope, defaults.string(forKey: key) != scope.rawValue else { return }
+            defaults.set(scope.rawValue, forKey: key)
+        }
+        public static func current(defaults: UserDefaults = .standard) -> ScrubberScope {
+            defaults.string(forKey: key).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
+        }
+    }
+
+    /// True when the bar covers a chapter and not the whole book.
+    public func coversChapter(at now: Date) -> Bool {
+        let span = span(at: now)
+        return ScrubberRange(start: span.start, end: span.end).isPartOfBook(duration: state.duration)
     }
 
     /// 0 to 1 through `span`.
@@ -47,6 +67,12 @@ public struct RemoteNowPlaying: Equatable, Sendable {
         max(span(at: now).end - position(at: now), 0)
     }
 
+    /// What is left as the watch shows it: at the speed the phone gave
+    /// when its Show Time at Playback Speed is on.
+    public func timeLeft(at now: Date) -> Double {
+        PhonePlayerState.shown(remaining(at: now), at: state.timeRate)
+    }
+
     /// "Sleep in 12 min", "Sleep at end of chapter", or nil when off.
     public func sleepTimerLabel(at now: Date) -> String? {
         switch state.sleepTimer {
@@ -55,7 +81,9 @@ public struct RemoteNowPlaying: Equatable, Sendable {
             let left = deadline.timeIntervalSince(now)
             guard left > 0 else { return nil }
             return left < 60 ? "Sleep in under a minute" : "Sleep in \(Int((left / 60).rounded(.up))) min"
-        case .endOfChapter: return "Sleep at end of chapter"
+        case .endOfChapter:
+            guard let left = state.sleepChaptersLeft, left > 1 else { return "Sleep at end of chapter" }
+            return "Sleep after \(left) chapters"
         case .endOfBook: return "Sleep at end of book"
         }
     }

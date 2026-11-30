@@ -1,3 +1,4 @@
+import ShelfCore
 import SwiftUI
 
 /// The few constants the screens share. Colours are the system's semantic
@@ -39,4 +40,9 @@ extension View {
     func hitTarget() -> some View {
         frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
     }
+}
+
+extension EnvironmentValues {
+    /// How durations are shown: book time, or time at the playback speed.
+    @Entry var listeningTime = ListeningTime.bookTime
 }
