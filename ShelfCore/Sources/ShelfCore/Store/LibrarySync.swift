@@ -5,11 +5,17 @@ import os
 /// actor; the cache reloads from the database when a sync finishes.
 ///
 /// Per book library:
-/// - First sync: a full paged load, newest-updated first.
-/// - Later syncs: pages sorted by `updatedAt` descending until an item is
-///   no newer than the cursor, so only changes travel.
-/// - At most once a day, a full id pass removes books deleted on the
-///   server.
+/// - First sync: a full paged load.
+/// - Later syncs: pages newest-added first, until a book is no newer
+///   than the newest already here, so only new books travel. The server
+///   can order by when a book was added; it cannot order by when one
+///   was last changed, and asked to, it answers in an order of its own.
+/// - If the server then counts a different number of books than are
+///   here, something was missed or removed, and a full pass follows at
+///   once.
+/// - A full pass also runs at most once a day, and whenever the listener
+///   asks for a refresh: it brings changes to books already here and
+///   removes books deleted on the server.
 /// - Series and author ids come from `/filterdata`; series membership and
 ///   order come from each book's series field, so no endpoint that embeds
 ///   whole books is needed.
@@ -36,7 +42,10 @@ public actor LibrarySync {
 
     /// Syncs every book library. `onProgress` reports the share of a first
     /// full load done, from 0 to 1; incremental syncs report nothing.
-    public func sync(service: LibraryService, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
+    ///
+    /// - Parameter full: read every book again, not only new ones: what
+    ///   a refresh the listener asked for does.
+    public func sync(service: LibraryService, full: Bool = false, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
         let signpost = Self.signposter.beginInterval("Library sync")
         defer { Self.signposter.endInterval("Library sync", signpost) }
 
@@ -46,7 +55,7 @@ public actor LibrarySync {
 
         for library in libraries where !library.isPodcast {
             try Task.checkCancellation()
-            try await syncBooks(libraryID: library.id, service: service, report: &report, onProgress: onProgress)
+            try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
             try await syncGroups(libraryID: library.id, service: service)
             report.librariesSynced += 1
         }
@@ -59,11 +68,11 @@ public actor LibrarySync {
 
     // MARK: - Books
 
-    private func syncBooks(libraryID: String, service: LibraryService, report: inout Report, onProgress: @Sendable (Double) -> Void) async throws {
+    private func syncBooks(libraryID: String, service: LibraryService, full: Bool, report: inout Report, onProgress: @Sendable (Double) -> Void) async throws {
         var state = try database.syncState(libraryID: libraryID)
             ?? LibrarySyncState(libraryId: libraryID, cursor: 0, lastFullReconcile: nil, isComplete: false)
 
-        let needsFullPass = !state.isComplete
+        let needsFullPass = full || !state.isComplete
             || state.lastFullReconcile.map { now().timeIntervalSince($0) > 24 * 3600 } ?? true
 
         var newestSeen = state.cursor
@@ -76,12 +85,12 @@ public actor LibrarySync {
             total = response.total
             let items = response.results.filter { $0.mediaType == "book" }
             for item in response.results { seenIDs.insert(item.id) }
-            newestSeen = max(newestSeen, items.compactMap(\.updatedAt).max() ?? 0)
+            newestSeen = max(newestSeen, items.map(\.addedAt).max() ?? 0)
 
             if state.isComplete && !needsFullPass {
-                // Incremental: keep the items newer than the cursor and
-                // stop at the first one that isn't.
-                let fresh = items.filter { ($0.updatedAt ?? $0.addedAt) > state.cursor }
+                // Incremental: keep the books added since the cursor and
+                // stop at the first one that was not.
+                let fresh = items.filter { $0.addedAt > state.cursor }
                 try database.upsertBooks(fresh)
                 report.booksUpserted += fresh.count
                 if fresh.count < items.count { break pages }
@@ -97,6 +106,12 @@ public actor LibrarySync {
             if response.results.count < pageSize || page * pageSize >= total { break }
         }
 
+        if !needsFullPass, try database.bookIDs(libraryID: libraryID).count != total {
+            // The server has more or fewer books than are here: one was
+            // added in a way the pass above did not see, or removed.
+            // Everything is read again, now.
+            return try await syncBooks(libraryID: libraryID, service: service, full: true, report: &report, onProgress: onProgress)
+        }
         if needsFullPass {
             // Every id the server has was seen above; the rest are gone.
             let local = try database.bookIDs(libraryID: libraryID)

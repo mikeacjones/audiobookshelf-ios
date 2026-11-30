@@ -351,7 +351,9 @@ enum DemoServer {
             case "media.metadata.authorNameLF": return (b.authors.map(DemoCatalog.lastFirst).joined(separator: ", "), nil)
             case "media.metadata.publishedYear": return (nil, Double(b.year) ?? 0)
             case "addedAt", "birthtimeMs", "mtimeMs": return (nil, Double(b.addedAt.demoMillis))
-            case "updatedAt": return (nil, Double(catalog.updatedAt(of: b)))
+            // No "updatedAt": the real server does not order by it, and
+            // answers such a request in an order of its own (here, by
+            // title). The stand-in must not be kinder than the server.
             case "media.duration": return (nil, catalog.duration(of: b))
             case "size": return (nil, Double(catalog.size(of: b)))
             default: return (b.title, nil)

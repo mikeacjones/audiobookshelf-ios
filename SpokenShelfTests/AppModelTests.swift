@@ -77,6 +77,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(removed.continueListening.contains { $0.id == later.id }, "Remove from Continue wins over being loaded")
     }
 
+    /// Reported from use: a book marked as played stayed under Continue,
+    /// because it was the one in the mini player, and the loaded book
+    /// was listed there whatever its state.
+    func test_aBookMarkedAsPlayedLeavesContinueEvenWhileItIsTheLoadedBook() throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let playing = try XCTUnwrap(idle.continueListening.first)
+        model.markFinished(playing, true)
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: playing.id)
+        XCTAssertFalse(after.continueListening.contains { $0.id == playing.id }, "played is not to be continued")
+        // Marked unplayed again, it is the loaded book with no progress: back, and first.
+        model.markFinished(playing, false)
+        let again = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: playing.id)
+        XCTAssertEqual(again.continueListening.first?.id, playing.id)
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)

@@ -398,13 +398,15 @@ final class AppModel {
         liveUpdates.stop()
     }
 
-    func syncNow() async {
+    /// - Parameter full: the listener asked for a refresh: every book is
+    ///   read again, so changes to books already here come too.
+    func syncNow(full: Bool = false) async {
         // With the session ended there is nothing to sync with until the
         // listener signs in again; the account works as it does offline.
         guard isSignedIn, !auth.sessionEnded else { return }
         let svc = service
         await outbox.flush()
-        await cache.refresh(service: svc)
+        await cache.refresh(service: svc, full: full)
         preloadCovers()
         guard !cache.isOffline else { return }
         if let me = try? await svc.me() { apply(user: me) }

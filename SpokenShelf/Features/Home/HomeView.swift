@@ -77,7 +77,7 @@ struct HomeView: View {
                 .accessibilityIdentifier("home.settings")
             }
         }
-        .refreshable { await model.syncNow() }
+        .refreshable { await model.syncNow(full: true) }
         .onAppear { PerfSignpost.endLaunch() }
         .themedScreen()
     }
@@ -183,13 +183,14 @@ struct HomeSections {
         let recent = books.sorted { $0.addedAt > $1.addedAt }
 
         // Continue is in order of last played. The loaded book is in it
-        // even before it has any progress or after it is finished, since
-        // it is what the mini player is showing: it then has no place in
-        // that order and goes first. Removing it from Continue still
-        // removes it.
+        // even before it has any progress, since it is what the mini
+        // player is showing: it then has no place in that order and
+        // goes first. Not once it is finished: a book marked as played,
+        // or played to its end, is not one to continue, whatever the
+        // player still holds. Removing it from Continue still removes it.
         let loaded = loadedID.flatMap { cache.book(id: $0) ?? downloads.cachedItem(for: $0) }
             .flatMap { progress[$0.id]?.hideFromContinueListening == true ? nil : $0 }
-        if let loaded, !inProgress.contains(where: { $0.id == loaded.id }) {
+        if let loaded, progress[loaded.id]?.isFinished != true, !inProgress.contains(where: { $0.id == loaded.id }) {
             continueListening = [loaded] + inProgress
         } else {
             continueListening = inProgress
