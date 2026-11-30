@@ -32,10 +32,11 @@ final class FakeListServer: @unchecked Sendable {
     var requests: [String] { lock.withLock { log } }
     func refuseNextCreate(_ status: Int) { lock.withLock { createOutcomes.append(status) } }
     func loseTheNextCreateAnswer() { lock.withLock { loseNextCreateAnswer = true } }
-    func add(kind: String, name: String, books: [String]) -> String {
+    /// `secondsAgo`: how long before now the list says it was made.
+    func add(kind: String, name: String, books: [String], secondsAgo: Int64 = 0) -> String {
         lock.withLock {
             serial += 1
-            stored.append(Stored(id: "srv-\(serial)", kind: kind, name: name, books: books, createdAt: PlaybackProgressStore.nowMillis()))
+            stored.append(Stored(id: "srv-\(serial)", kind: kind, name: name, books: books, createdAt: PlaybackProgressStore.nowMillis() - secondsAgo * 1000))
             return "srv-\(serial)"
         }
     }
@@ -496,8 +497,10 @@ final class BookListsTests: XCTestCase {
     /// After a lost answer the retry must pick its own copy, not a list
     /// with the same name and books that another device made earlier.
     func test_aLostCreateTakesItsOwnCopyNotAnEarlierLookAlike() async throws {
-        let theirs = server.add(kind: "playlists", name: "Same", books: ["a"])
-        try await Task.sleep(for: .milliseconds(5))
+        // Made half a minute before. (The rule is "nearest in time to when
+        // the create was sent": a few milliseconds apart, on a busy
+        // machine, would be testing the machine.)
+        let theirs = server.add(kind: "playlists", name: "Same", books: ["a"], secondsAgo: 30)
         let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Same", libraryID: "lib", bookIDs: ["a"]))
         server.loseTheNextCreateAnswer()
         await goOnline()
