@@ -300,8 +300,8 @@ final class AdversarialDownloadTests: XCTestCase {
           "fileName": "../victim.txt", "remoteURL": "https://x/y?token=leak",
           "downloadedBytes": 1, "status": "completed", "startedAt": 0,
           "parts": [
-            {"index": 1, "fileName": "../victim.txt", "startOffset": 0, "duration": 5, "downloadedBytes": 1, "isComplete": true},
-            {"index": 2, "fileName": "/etc/hosts", "startOffset": 5, "duration": 5, "downloadedBytes": 1, "isComplete": true}
+            {"index": 1, "fileName": "../victim.txt", "startOffset": 0, "duration": 5, "downloadedBytes": 1, "state": "complete"},
+            {"index": 2, "fileName": "/etc/hosts", "startOffset": 5, "duration": 5, "downloadedBytes": 1, "state": "complete"}
           ]
         }]
         """

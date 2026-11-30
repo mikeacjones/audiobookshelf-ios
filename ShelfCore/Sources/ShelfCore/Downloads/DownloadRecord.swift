@@ -218,10 +218,9 @@ public struct DownloadPart: Codable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case index, fileName, startOffset, duration, totalBytes, downloadedBytes
-        case isComplete, state, remoteURL, expectedBytes, attempts
+        case state, remoteURL, expectedBytes, attempts
     }
 
-    /// Records written before part states existed only carry `isComplete`.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         index = try c.decode(Int.self, forKey: .index)
@@ -230,11 +229,7 @@ public struct DownloadPart: Codable, Hashable, Sendable {
         duration = try c.decode(Double.self, forKey: .duration)
         totalBytes = try c.decodeIfPresent(Int64.self, forKey: .totalBytes)
         downloadedBytes = try c.decode(Int64.self, forKey: .downloadedBytes)
-        if let state = try? c.decodeIfPresent(State.self, forKey: .state) {
-            self.state = state
-        } else {
-            self.state = (try c.decodeIfPresent(Bool.self, forKey: .isComplete) ?? false) ? .complete : .queued
-        }
+        state = try c.decode(State.self, forKey: .state)
         remoteURL = try c.decodeIfPresent(String.self, forKey: .remoteURL)
         expectedBytes = try c.decodeIfPresent(Int64.self, forKey: .expectedBytes)
         attempts = try c.decodeIfPresent(Int.self, forKey: .attempts) ?? 0
@@ -248,8 +243,6 @@ public struct DownloadPart: Codable, Hashable, Sendable {
         try c.encode(duration, forKey: .duration)
         try c.encodeIfPresent(totalBytes, forKey: .totalBytes)
         try c.encode(downloadedBytes, forKey: .downloadedBytes)
-        // Kept so an older build reading this file still sees finished files.
-        try c.encode(isComplete, forKey: .isComplete)
         try c.encode(state, forKey: .state)
         try c.encodeIfPresent(remoteURL, forKey: .remoteURL)
         try c.encodeIfPresent(expectedBytes, forKey: .expectedBytes)
