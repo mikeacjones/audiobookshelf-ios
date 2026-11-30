@@ -1,0 +1,1400 @@
+{
+  "narrator": "LibriVox Volunteers",
+  "publisher": "LibriVox",
+  "designs": {
+    "Jane Austen": {
+      "panel": "#4A5D4E",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A"
+    },
+    "Sherlock Holmes": {
+      "panel": "#22303A",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#16212A",
+      "paper": "#F1E8D6"
+    },
+    "Voyages Extraordinaires": {
+      "panel": "#16365C",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#0F2744",
+      "paper": "#F1E8D6"
+    },
+    "H. G. Wells": {
+      "panel": "#7A3418",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#3A1608",
+      "paper": "#F3E6D3"
+    },
+    "Tom Sawyer and Huckleberry Finn": {
+      "panel": "#5B4424",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#33250F",
+      "paper": "#F1E8D6"
+    },
+    "Mark Twain": {
+      "panel": "#5B4424",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#33250F",
+      "paper": "#F1E8D6"
+    },
+    "Little Women": {
+      "panel": "#7C3F4C",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#44202A",
+      "paper": "#F4E7E2"
+    },
+    "Oz": {
+      "panel": "#0E5A45",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A"
+    },
+    "Alice": {
+      "panel": "#2B5F7E",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A"
+    },
+    "Charles Dickens": {
+      "panel": "#5E1B21",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#2E0C10",
+      "paper": "#F1E8D6"
+    },
+    "Victor Hugo": {
+      "panel": "#2A3554",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#151C33",
+      "paper": "#F1E8D6"
+    },
+    "Mary Shelley": {
+      "panel": "#2A2A31",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#141418",
+      "paper": "#F1E8D6"
+    },
+    "Bram Stoker": {
+      "panel": "#3F0D12",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A",
+      "ink": "#240609",
+      "paper": "#EFE2D0"
+    },
+    "Robert Louis Stevenson": {
+      "panel": "#174A52",
+      "text": "#F6F0E4",
+      "accent": "#D9B45A"
+    }
+  },
+  "books": [
+    {
+      "id": "pride-and-prejudice",
+      "title": "Pride and Prejudice",
+      "author": "Jane Austen",
+      "year": "1813",
+      "duration": "11:35",
+      "chapters": 61,
+      "genres": [
+        "Romance",
+        "Classics"
+      ],
+      "description": "The five Bennet sisters face a world that measures them by their marriages. Elizabeth, the sharpest of them, takes an instant dislike to the proud Mr. Darcy. A comedy of manners about first impressions and how wrong they can be.",
+      "cover": {
+        "file": "pride-and-prejudice.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Marie_Jos%C3%A9phine_Charlotte_du_Val_d%27Ognes_%28died_1868%29_MET_DP-416-001.jpg/1280px-Marie_Jos%C3%A9phine_Charlotte_du_Val_d%27Ognes_%28died_1868%29_MET_DP-416-001.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Marie_Jos%C3%A9phine_Charlotte_du_Val_d%27Ognes_(died_1868)_MET_DP-416-001.jpg",
+        "sha256": "25b0e12c168a67f3581c75eec6bb419406c8bac4e681a9e17031058e1a8ba8d5",
+        "artist": "Marie Denise Villers (1774-1821), attributed",
+        "work": "Marie Joséphine Charlotte du Val d'Ognes, oil painting, The Metropolitan Museum of Art",
+        "year": "1801",
+        "licence": "CC0",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.36
+        }
+      }
+    },
+    {
+      "id": "emma",
+      "title": "Emma",
+      "author": "Jane Austen",
+      "year": "1815",
+      "duration": "14:20",
+      "chapters": 55,
+      "genres": [
+        "Romance",
+        "Classics"
+      ],
+      "description": "Handsome, clever and rich, Emma Woodhouse is sure she knows best whom her friends should marry. Her matchmaking goes wrong in ways she never sees coming.",
+      "cover": {
+        "file": "emma.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/42/Self-Portrait_with_a_Harp_MET_DP164843.jpg/1280px-Self-Portrait_with_a_Harp_MET_DP164843.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Self-Portrait_with_a_Harp_MET_DP164843.jpg",
+        "sha256": "c4d6b4dd0d78139bfc0b396d4320ba92fd098b786e09e74b9daa716caa4110ee",
+        "artist": "Rose Adélaïde Ducreux (1761-1802)",
+        "work": "Self-Portrait with a Harp, oil painting, The Metropolitan Museum of Art",
+        "year": "1791",
+        "licence": "CC0",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.3
+        }
+      }
+    },
+    {
+      "id": "sense-and-sensibility",
+      "title": "Sense and Sensibility",
+      "author": "Jane Austen",
+      "year": "1811",
+      "duration": "11:25",
+      "chapters": 50,
+      "genres": [
+        "Romance",
+        "Classics"
+      ],
+      "description": "Two sisters, one ruled by her head and one by her heart, lose their home and have to make their way with very little money and a great deal of feeling.",
+      "cover": {
+        "file": "sense-and-sensibility.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/a1/Gainsborough%2C_Thomas_-_Elizabeth_and_Mary_Linley_-_Google_Art_Project.jpg/1280px-Gainsborough%2C_Thomas_-_Elizabeth_and_Mary_Linley_-_Google_Art_Project.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Gainsborough,_Thomas_-_Elizabeth_and_Mary_Linley_-_Google_Art_Project.jpg",
+        "sha256": "5be4a28f6c765313d05a6214ff5afc1842206367c7cd421c59c56154bbf94e4c",
+        "artist": "Thomas Gainsborough (1727-1788)",
+        "work": "Elizabeth and Mary Linley (the Linley Sisters), oil painting, Dulwich Picture Gallery",
+        "year": "about 1772",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.36
+        }
+      }
+    },
+    {
+      "id": "persuasion",
+      "title": "Persuasion",
+      "author": "Jane Austen",
+      "year": "1817",
+      "duration": "8:05",
+      "chapters": 24,
+      "genres": [
+        "Romance",
+        "Classics"
+      ],
+      "description": "Eight years after she was talked out of marrying a young naval officer, Anne Elliot meets him again, now a captain with a fortune and a long memory.",
+      "cover": {
+        "file": "persuasion.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9e/Mondaufgang_am_Meer_%28C_D_Friedrich%29.jpg/1280px-Mondaufgang_am_Meer_%28C_D_Friedrich%29.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Mondaufgang_am_Meer_(C_D_Friedrich).jpg",
+        "sha256": "f0903834d86e82a4b670d7396a85b9fa68371ef8185a52becdd4a9b50b1e773b",
+        "artist": "Caspar David Friedrich (1774-1840)",
+        "work": "Mondaufgang am Meer (Moonrise over the Sea), oil painting, Alte Nationalgalerie, Berlin",
+        "year": "1822",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.55
+        }
+      }
+    },
+    {
+      "id": "a-study-in-scarlet",
+      "title": "A Study in Scarlet",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "1"
+      },
+      "year": "1887",
+      "duration": "4:25",
+      "chapters": 14,
+      "genres": [
+        "Mystery",
+        "Classics"
+      ],
+      "description": "A doctor back from the war takes rooms in Baker Street with a strange young man who seems to know everything about everyone. Then a body turns up in an empty house.",
+      "cover": {
+        "file": "a-study-in-scarlet.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/07/A_study_in_scarlet%2C_Plate_1.png/1280px-A_study_in_scarlet%2C_Plate_1.png",
+        "page": "https://commons.wikimedia.org/wiki/File:A_study_in_scarlet,_Plate_1.png",
+        "sha256": "bbc3f03e81e1510d16e701373471506298bf960876b5523a498bb71879498553",
+        "artist": "George Hutchinson (1852-1942)",
+        "work": "Plate from A Study in Scarlet, second edition, Ward, Lock & Bowden, London",
+        "year": "1891",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.35
+        }
+      }
+    },
+    {
+      "id": "the-sign-of-the-four",
+      "title": "The Sign of the Four",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "2"
+      },
+      "year": "1890",
+      "duration": "4:20",
+      "chapters": 12,
+      "genres": [
+        "Mystery",
+        "Classics"
+      ],
+      "description": "A young woman has received a single pearl in the post every year since her father vanished. This year the letter asks her to come to a meeting, and to bring two friends.",
+      "cover": {
+        "file": "the-sign-of-the-four.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b9/The_Sign_of_Four_cover_1892.jpg/960px-The_Sign_of_Four_cover_1892.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:The_Sign_of_Four_cover_1892.jpg",
+        "sha256": "f292a8c91484559e1faeebe4521fcc7c27528a4c602c51057afdadf3fab4d330",
+        "artist": "Unknown artist",
+        "work": "Front cover of The Sign of Four, George Newnes edition, London",
+        "year": "1892",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.58
+        }
+      }
+    },
+    {
+      "id": "the-adventures-of-sherlock-holmes",
+      "title": "The Adventures of Sherlock Holmes",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "3"
+      },
+      "year": "1892",
+      "duration": "10:30",
+      "chapters": [
+        "A Scandal in Bohemia",
+        "The Red-Headed League",
+        "A Case of Identity",
+        "The Boscombe Valley Mystery",
+        "The Five Orange Pips",
+        "The Man with the Twisted Lip",
+        "The Adventure of the Blue Carbuncle",
+        "The Adventure of the Speckled Band",
+        "The Adventure of the Engineer's Thumb",
+        "The Adventure of the Noble Bachelor",
+        "The Adventure of the Beryl Coronet",
+        "The Adventure of the Copper Beeches"
+      ],
+      "files": "chapters",
+      "genres": [
+        "Mystery",
+        "Short Stories"
+      ],
+      "description": "Twelve cases from the files of Dr. Watson, beginning with A Scandal in Bohemia, in which Holmes meets the one woman who outwits him.",
+      "cover": {
+        "file": "the-adventures-of-sherlock-holmes.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0a/Sherlock_Holmes_-_The_Man_with_the_Twisted_Lip.jpg/1280px-Sherlock_Holmes_-_The_Man_with_the_Twisted_Lip.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Sherlock_Holmes_-_The_Man_with_the_Twisted_Lip.jpg",
+        "sha256": "cef431bd3e897605e2d3e46faa93786312d62e2f77fa7a3fd004c82d77e9d242",
+        "artist": "Sidney Paget (1860-1908)",
+        "work": "Illustration to The Man with the Twisted Lip, The Strand Magazine",
+        "year": "1891",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "the-memoirs-of-sherlock-holmes",
+      "title": "The Memoirs of Sherlock Holmes",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "4"
+      },
+      "year": "1894",
+      "duration": "8:20",
+      "chapters": [
+        "Silver Blaze",
+        "The Yellow Face",
+        "The Stockbroker's Clerk",
+        "The Gloria Scott",
+        "The Musgrave Ritual",
+        "The Reigate Squires",
+        "The Crooked Man",
+        "The Resident Patient",
+        "The Greek Interpreter",
+        "The Naval Treaty",
+        "The Final Problem"
+      ],
+      "genres": [
+        "Mystery",
+        "Short Stories"
+      ],
+      "description": "More cases from Baker Street, ending at the Reichenbach Falls with the meeting Holmes has been dreading.",
+      "cover": {
+        "file": "the-memoirs-of-sherlock-holmes.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/38/Sherlock_Holmes_and_Professor_Moriarty_at_the_Reichenbach_Falls_-_Sidney_Paget.jpg/1280px-Sherlock_Holmes_and_Professor_Moriarty_at_the_Reichenbach_Falls_-_Sidney_Paget.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Sherlock_Holmes_and_Professor_Moriarty_at_the_Reichenbach_Falls_-_Sidney_Paget.jpg",
+        "sha256": "7cec26883fc94aa03194575ca70d12906ecad0237beb9bbbafa5b96f177cfac9",
+        "artist": "Sidney Paget (1860-1908)",
+        "work": "The Death of Sherlock Holmes, illustration to The Final Problem, The Strand Magazine",
+        "year": "1893",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.3
+        }
+      }
+    },
+    {
+      "id": "the-hound-of-the-baskervilles",
+      "title": "The Hound of the Baskervilles",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "5"
+      },
+      "year": "1902",
+      "duration": "5:50",
+      "chapters": 15,
+      "genres": [
+        "Mystery",
+        "Classics"
+      ],
+      "description": "The heir to a Devon estate arrives to find a family legend about a spectral hound, a moor full of mist, and footprints that should not be there.",
+      "cover": {
+        "file": "the-hound-of-the-baskervilles.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d1/Houn-05_-_Hound_of_Baskervilles%2C_page_24.jpg/1280px-Houn-05_-_Hound_of_Baskervilles%2C_page_24.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Houn-05_-_Hound_of_Baskervilles,_page_24.jpg",
+        "sha256": "8274076b6346b486eec169bfd7e444a1f260192c0ef313ba1141c0519156ae65",
+        "artist": "Sidney Paget (1860-1908)",
+        "work": "The hound and Sir Hugo, illustration to The Hound of the Baskervilles, The Strand Magazine",
+        "year": "1901",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.55
+        }
+      }
+    },
+    {
+      "id": "the-return-of-sherlock-holmes",
+      "title": "The Return of Sherlock Holmes",
+      "author": "Arthur Conan Doyle",
+      "series": {
+        "name": "Sherlock Holmes",
+        "sequence": "6"
+      },
+      "year": "1905",
+      "duration": "11:10",
+      "chapters": [
+        "The Adventure of the Empty House",
+        "The Adventure of the Norwood Builder",
+        "The Adventure of the Dancing Men",
+        "The Adventure of the Solitary Cyclist",
+        "The Adventure of the Priory School",
+        "The Adventure of Black Peter",
+        "The Adventure of Charles Augustus Milverton",
+        "The Adventure of the Six Napoleons",
+        "The Adventure of the Three Students",
+        "The Adventure of the Golden Pince-Nez",
+        "The Adventure of the Missing Three-Quarter",
+        "The Adventure of the Abbey Grange",
+        "The Adventure of the Second Stain"
+      ],
+      "genres": [
+        "Mystery",
+        "Short Stories"
+      ],
+      "description": "Three years after Watson mourned him, Holmes walks back into his life, and a new run of cases begins.",
+      "cover": {
+        "file": "the-return-of-sherlock-holmes.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cb/The_Adventure_of_the_Empty_House_-_The_Arrest_of_Colonel_Moran.jpg/1280px-The_Adventure_of_the_Empty_House_-_The_Arrest_of_Colonel_Moran.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:The_Adventure_of_the_Empty_House_-_The_Arrest_of_Colonel_Moran.jpg",
+        "sha256": "926461112f45c744bfdf6f03213f405e9611d7c0bdc9f3296d8eefdce927e7ac",
+        "artist": "Sidney Paget (1860-1908)",
+        "work": "Illustration to The Adventure of the Empty House, The Strand Magazine",
+        "year": "1903",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.3
+        }
+      }
+    },
+    {
+      "id": "journey-to-the-center-of-the-earth",
+      "title": "Journey to the Center of the Earth",
+      "author": "Jules Verne",
+      "series": {
+        "name": "Voyages Extraordinaires",
+        "sequence": "3"
+      },
+      "year": "1864",
+      "duration": "7:40",
+      "chapters": 45,
+      "genres": [
+        "Adventure",
+        "Science Fiction"
+      ],
+      "description": "A coded note in an old manuscript sends a professor, his nephew and an Icelandic guide down an extinct volcano and into a world below.",
+      "cover": {
+        "file": "journey-to-the-center-of-the-earth.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/a/ac/Journey_to_the_Center_of_the_Earth_by_Edouard_Riou_%28151477037%29.jpg/1280px-Journey_to_the_Center_of_the_Earth_by_Edouard_Riou_%28151477037%29.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Journey_to_the_Center_of_the_Earth_by_Edouard_Riou_(151477037).jpg",
+        "sha256": "0f3d9266f53babffe885d0c5d0e8c15f7f37bd21bfbfdde7e313c104a330b5eb",
+        "artist": "Édouard Riou (1833-1900)",
+        "work": "Illustration to Voyage au centre de la Terre, Hetzel, Paris",
+        "year": "1867",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.47
+        }
+      }
+    },
+    {
+      "id": "from-the-earth-to-the-moon",
+      "title": "From the Earth to the Moon",
+      "author": "Jules Verne",
+      "series": {
+        "name": "Voyages Extraordinaires",
+        "sequence": "4"
+      },
+      "year": "1865",
+      "duration": "5:20",
+      "chapters": 28,
+      "genres": [
+        "Adventure",
+        "Science Fiction"
+      ],
+      "description": "With the war over and nothing left to shoot at, the Baltimore Gun Club decides to build a cannon big enough to hit the Moon.",
+      "cover": {
+        "file": "from-the-earth-to-the-moon.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6a/Arrivee_Projectile_DTAL.jpg/960px-Arrivee_Projectile_DTAL.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Arrivee_Projectile_DTAL.jpg",
+        "sha256": "f85f653ed3df14a755ef7deccea7b3fa2962c95103576fc9b1b1025400a5a38d",
+        "artist": "Henri de Montaut (1825-1890), engraved by François Pannemaker",
+        "work": "Illustration to De la Terre à la Lune, Hetzel, Paris",
+        "year": "1868",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.42
+        }
+      }
+    },
+    {
+      "id": "twenty-thousand-leagues-under-the-sea",
+      "title": "Twenty Thousand Leagues Under the Sea",
+      "author": "Jules Verne",
+      "series": {
+        "name": "Voyages Extraordinaires",
+        "sequence": "6"
+      },
+      "year": "1870",
+      "duration": "12:50",
+      "chapters": 47,
+      "genres": [
+        "Adventure",
+        "Science Fiction"
+      ],
+      "description": "Hunting a sea monster, a naturalist and his companions are taken aboard the Nautilus, the submarine of the mysterious Captain Nemo.",
+      "cover": {
+        "file": "twenty-thousand-leagues-under-the-sea.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/3/39/20000_squid_Nautilus_viewbay.jpg/1280px-20000_squid_Nautilus_viewbay.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:20000_squid_Nautilus_viewbay.jpg",
+        "sha256": "091d449c1c473548d65593b1548678b025f0337c51ac9b3674f0e9d21d24612b",
+        "artist": "Alphonse de Neuville (1835-1885) and Édouard Riou (1833-1900)",
+        "work": "Illustration to Vingt mille lieues sous les mers, Hetzel, Paris",
+        "year": "1870",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.42
+        }
+      }
+    },
+    {
+      "id": "around-the-world-in-eighty-days",
+      "title": "Around the World in Eighty Days",
+      "author": "Jules Verne",
+      "series": {
+        "name": "Voyages Extraordinaires",
+        "sequence": "11"
+      },
+      "year": "1873",
+      "duration": "6:35",
+      "chapters": 37,
+      "genres": [
+        "Adventure",
+        "Classics"
+      ],
+      "description": "Phileas Fogg bets his fortune that he can circle the globe in eighty days, and sets off that evening with his new valet and a detective close behind.",
+      "cover": {
+        "file": "around-the-world-in-eighty-days.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Around_the_World_in_Eighty_Days_%281873%29_20.png/1280px-Around_the_World_in_Eighty_Days_%281873%29_20.png",
+        "page": "https://commons.wikimedia.org/wiki/File:Around_the_World_in_Eighty_Days_(1873)_20.png",
+        "sha256": "b42eb22aa268b35093f485228ee0dcd8a1b6be9d1da6fceb4c87a16c92803d93",
+        "artist": "Alphonse de Neuville (1835-1885) and Léon Benett (1839-1916)",
+        "work": "Illustration to Le Tour du monde en quatre-vingts jours, Hetzel, Paris",
+        "year": "1873",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "the-time-machine",
+      "title": "The Time Machine",
+      "author": "H. G. Wells",
+      "year": "1895",
+      "duration": "3:20",
+      "chapters": 12,
+      "genres": [
+        "Science Fiction",
+        "Classics"
+      ],
+      "description": "A Victorian inventor travels to the year 802,701 and finds humanity divided into two strange races.",
+      "cover": {
+        "file": "the-time-machine.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/cd/White_Sphinx.png/960px-White_Sphinx.png",
+        "page": "https://commons.wikimedia.org/wiki/File:White_Sphinx.png",
+        "sha256": "d706e1ee759d3e04966139977e083aaece979844d05372c706df0d0c107f9c95",
+        "artist": "Unknown artist",
+        "work": "The sphinx stamped on the cover of The Time Machine, William Heinemann, London",
+        "year": "1895",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "the-war-of-the-worlds",
+      "title": "The War of the Worlds",
+      "author": "H. G. Wells",
+      "year": "1898",
+      "duration": "6:10",
+      "chapters": 27,
+      "genres": [
+        "Science Fiction",
+        "Classics"
+      ],
+      "description": "Cylinders fall on the English countryside, and what climbs out of them is not friendly.",
+      "cover": {
+        "file": "the-war-of-the-worlds.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/16/H_G_Wells_La_guerre_des_mondes_1906_%28page_75_crop%29.jpg/1280px-H_G_Wells_La_guerre_des_mondes_1906_%28page_75_crop%29.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:H_G_Wells_La_guerre_des_mondes_1906_(page_75_crop).jpg",
+        "sha256": "8798f4dcced825f22bd13e654577d2bc86cd247cfece974fe16d52a5f732dfaf",
+        "artist": "Henrique Alvim Corrêa (1876-1910)",
+        "work": "Illustration to La Guerre des mondes, L. Vandamme, Brussels",
+        "year": "1906",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.42
+        }
+      }
+    },
+    {
+      "id": "the-invisible-man",
+      "title": "The Invisible Man",
+      "author": "H. G. Wells",
+      "year": "1897",
+      "duration": "5:05",
+      "chapters": 28,
+      "genres": [
+        "Science Fiction",
+        "Horror"
+      ],
+      "description": "A bandaged stranger takes a room at a village inn in midwinter and refuses to show his face. He has good reason.",
+      "cover": {
+        "file": "the-invisible-man.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/76/TheInvisibleManonbookcover.jpg/960px-TheInvisibleManonbookcover.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:TheInvisibleManonbookcover.jpg",
+        "sha256": "21803f58b744bd88fcef39167f0f91188568a88b95de5a489f26938a2fcbfff6",
+        "artist": "Unknown artist",
+        "work": "Front cover of The Invisible Man, C. Arthur Pearson, London",
+        "year": "1897",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.42
+        }
+      }
+    },
+    {
+      "id": "the-adventures-of-tom-sawyer",
+      "title": "The Adventures of Tom Sawyer",
+      "author": "Mark Twain",
+      "series": {
+        "name": "Tom Sawyer and Huckleberry Finn",
+        "sequence": "1"
+      },
+      "year": "1876",
+      "duration": "6:45",
+      "chapters": 35,
+      "genres": [
+        "Adventure",
+        "Classics"
+      ],
+      "description": "A boy on the Mississippi whitewashes a fence, runs away to an island, and sees something in a graveyard at midnight that he cannot unsee.",
+      "cover": {
+        "file": "the-adventures-of-tom-sawyer.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/b6/Tom_Sawyer_1876_frontispiece_%28cropped%29.jpg/1280px-Tom_Sawyer_1876_frontispiece_%28cropped%29.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Tom_Sawyer_1876_frontispiece_(cropped).jpg",
+        "sha256": "ab056e9bc46935b6467bf1d2aa6371e93e0a598544530b020b514485cc5ac9d2",
+        "artist": "True Williams (1839-1897)",
+        "work": "Frontispiece to The Adventures of Tom Sawyer, American Publishing Company",
+        "year": "1876",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.27
+        }
+      }
+    },
+    {
+      "id": "adventures-of-huckleberry-finn",
+      "title": "Adventures of Huckleberry Finn",
+      "author": "Mark Twain",
+      "series": {
+        "name": "Tom Sawyer and Huckleberry Finn",
+        "sequence": "2"
+      },
+      "year": "1884",
+      "duration": "10:40",
+      "chapters": 43,
+      "genres": [
+        "Adventure",
+        "Classics"
+      ],
+      "description": "Huck fakes his own death and heads down the river on a raft with Jim, a man escaping slavery, in one of the great American journeys.",
+      "cover": {
+        "file": "adventures-of-huckleberry-finn.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/5/5b/Adventures_of_Huckleberry_Finn_1885-Frontispiece_01.png/1280px-Adventures_of_Huckleberry_Finn_1885-Frontispiece_01.png",
+        "page": "https://commons.wikimedia.org/wiki/File:Adventures_of_Huckleberry_Finn_1885-Frontispiece_01.png",
+        "sha256": "13929c2c02de8af3cd02a482f8d2d04ddc0d008b8bdd34e8fb8a0e914a8f7a4a",
+        "artist": "E. W. Kemble (1861-1933)",
+        "work": "Frontispiece to Adventures of Huckleberry Finn, Charles L. Webster, New York",
+        "year": "1885",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.35
+        }
+      }
+    },
+    {
+      "id": "a-connecticut-yankee-in-king-arthurs-court",
+      "title": "A Connecticut Yankee in King Arthur's Court",
+      "author": "Mark Twain",
+      "year": "1889",
+      "duration": "11:50",
+      "chapters": 44,
+      "genres": [
+        "Humor",
+        "Science Fiction"
+      ],
+      "description": "A factory superintendent from Hartford is knocked out and wakes up in Camelot, where he sets about modernising the place.",
+      "cover": {
+        "file": "a-connecticut-yankee-in-king-arthurs-court.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/97/Connecticut_Yankee_frontispiece_by_Beard.jpg/1280px-Connecticut_Yankee_frontispiece_by_Beard.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Connecticut_Yankee_frontispiece_by_Beard.jpg",
+        "sha256": "5e7c7b73a1ee4a1b64bb50ff0dc222581faa7e457765410cd23a65d4010f1866",
+        "artist": "Daniel Carter Beard (1850-1941)",
+        "work": "Frontispiece to A Connecticut Yankee in King Arthur's Court, Charles L. Webster, New York",
+        "year": "1889",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "little-women",
+      "title": "Little Women",
+      "author": "Louisa May Alcott",
+      "series": {
+        "name": "Little Women",
+        "sequence": "1"
+      },
+      "year": "1868",
+      "duration": "18:40",
+      "chapters": 47,
+      "genres": [
+        "Family",
+        "Classics"
+      ],
+      "description": "Meg, Jo, Beth and Amy March grow up in New England while their father is away at war.",
+      "cover": {
+        "file": "little-women.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9c/Little_Women_-_frontispiece.png/1280px-Little_Women_-_frontispiece.png",
+        "page": "https://commons.wikimedia.org/wiki/File:Little_Women_-_frontispiece.png",
+        "sha256": "e51e9a9a3b1b41f3cfd1688236b2fc43a71982d0d657d219945ea42e429c0e1e",
+        "artist": "May Alcott (1840-1879)",
+        "work": "Frontispiece to Little Women, Roberts Brothers, Boston",
+        "year": "1868",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.33
+        }
+      }
+    },
+    {
+      "id": "little-men",
+      "title": "Little Men",
+      "author": "Louisa May Alcott",
+      "series": {
+        "name": "Little Women",
+        "sequence": "2"
+      },
+      "year": "1871",
+      "duration": "9:50",
+      "chapters": 21,
+      "genres": [
+        "Family",
+        "Classics"
+      ],
+      "description": "Jo and her husband run a lively school at Plumfield for a dozen boys who need a home as much as an education.",
+      "cover": {
+        "file": "little-men.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/ee/Little_Men%2C_by_Louisa_May_Alcott_%281871%29_-_frontispiece.jpg/960px-Little_Men%2C_by_Louisa_May_Alcott_%281871%29_-_frontispiece.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Little_Men,_by_Louisa_May_Alcott_(1871)_-_frontispiece.jpg",
+        "sha256": "9a7e849af00cf020bb16b1309deab5312ab8eb1c405ec4fd922994c428cd618b",
+        "artist": "Unknown artist",
+        "work": "Frontispiece to Little Men, Roberts Brothers, Boston",
+        "year": "1871",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.45
+        }
+      }
+    },
+    {
+      "id": "jos-boys",
+      "title": "Jo's Boys",
+      "author": "Louisa May Alcott",
+      "series": {
+        "name": "Little Women",
+        "sequence": "3"
+      },
+      "year": "1886",
+      "duration": "9:20",
+      "chapters": 22,
+      "genres": [
+        "Family",
+        "Classics"
+      ],
+      "description": "Ten years on, the Plumfield boys are grown and scattered, and Jo watches each of them find, or lose, his way.",
+      "cover": {
+        "file": "jos-boys.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/df/Little_Men%2C_by_Louisa_May_Alcott_%281871%29_-_Nat.jpg/960px-Little_Men%2C_by_Louisa_May_Alcott_%281871%29_-_Nat.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Little_Men,_by_Louisa_May_Alcott_(1871)_-_Nat.jpg",
+        "sha256": "1eb2ddc0b0c2a5731854861ee96bf81db373525cc828c099d38708f142d9622d",
+        "artist": "Unknown artist",
+        "work": "Illustration to Little Men (Nat with his violin), Roberts Brothers, Boston",
+        "year": "1871",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "the-wonderful-wizard-of-oz",
+      "title": "The Wonderful Wizard of Oz",
+      "author": "L. Frank Baum",
+      "series": {
+        "name": "Oz",
+        "sequence": "1"
+      },
+      "year": "1900",
+      "duration": "3:50",
+      "chapters": 24,
+      "genres": [
+        "Fantasy",
+        "Children"
+      ],
+      "description": "A cyclone carries Dorothy and her dog Toto from Kansas to a strange land, where she sets off along a yellow brick road to find a way home.",
+      "cover": {
+        "file": "the-wonderful-wizard-of-oz.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/2c/The_Wonderful_Wizard_of_Oz_Book_Cover.jpg/1280px-The_Wonderful_Wizard_of_Oz_Book_Cover.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:The_Wonderful_Wizard_of_Oz_Book_Cover.jpg",
+        "sha256": "6d4dae0dfc8e73ed7e5f45468d34abe65fc2635dcf3da261c95a5794af25b4f3",
+        "artist": "W. W. Denslow (1856-1915)",
+        "work": "Front cover of The Wonderful Wizard of Oz, George M. Hill, Chicago",
+        "year": "1900",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.72
+        }
+      }
+    },
+    {
+      "id": "the-marvelous-land-of-oz",
+      "title": "The Marvelous Land of Oz",
+      "author": "L. Frank Baum",
+      "series": {
+        "name": "Oz",
+        "sequence": "2"
+      },
+      "year": "1904",
+      "duration": "4:35",
+      "chapters": 24,
+      "genres": [
+        "Fantasy",
+        "Children"
+      ],
+      "description": "Young Tip escapes his guardian with a pumpkin-headed man he brought to life, and lands in the middle of a revolution in the Emerald City.",
+      "cover": {
+        "file": "the-marvelous-land-of-oz.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/2/20/Marvelous_land_of_oz.jpg/960px-Marvelous_land_of_oz.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Marvelous_land_of_oz.jpg",
+        "sha256": "d9313e71ab92528bedd2400085501a227bd6f4400bbbeaced6050f2dacac8554",
+        "artist": "John R. Neill (1877-1943)",
+        "work": "Front cover of The Marvelous Land of Oz, Reilly & Britton, Chicago",
+        "year": "1904",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.64
+        }
+      }
+    },
+    {
+      "id": "ozma-of-oz",
+      "title": "Ozma of Oz",
+      "author": "L. Frank Baum",
+      "series": {
+        "name": "Oz",
+        "sequence": "3"
+      },
+      "year": "1907",
+      "duration": "4:05",
+      "chapters": 21,
+      "genres": [
+        "Fantasy",
+        "Children"
+      ],
+      "description": "Washed overboard with a talking hen, Dorothy reaches the land of Ev and helps Ozma rescue a royal family from the Nome King.",
+      "cover": {
+        "file": "ozma-of-oz.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9f/Ozma_of_Oz_%281907%29_p136.jpg/1280px-Ozma_of_Oz_%281907%29_p136.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Ozma_of_Oz_(1907)_p136.jpg",
+        "sha256": "34b82076bc70e867ae44625b9ac47f20a162a90ddee81760aece6a6e4ed6d04c",
+        "artist": "John R. Neill (1877-1943)",
+        "work": "\"Dorothy related to them her own adventures\", colour plate in Ozma of Oz, Reilly & Britton, Chicago",
+        "year": "1907",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "alices-adventures-in-wonderland",
+      "title": "Alice's Adventures in Wonderland",
+      "author": "Lewis Carroll",
+      "series": {
+        "name": "Alice",
+        "sequence": "1"
+      },
+      "year": "1865",
+      "duration": "2:45",
+      "chapters": [
+        "Down the Rabbit-Hole",
+        "The Pool of Tears",
+        "A Caucus-Race and a Long Tale",
+        "The Rabbit Sends in a Little Bill",
+        "Advice from a Caterpillar",
+        "Pig and Pepper",
+        "A Mad Tea-Party",
+        "The Queen's Croquet-Ground",
+        "The Mock Turtle's Story",
+        "The Lobster Quadrille",
+        "Who Stole the Tarts?",
+        "Alice's Evidence"
+      ],
+      "genres": [
+        "Fantasy",
+        "Children"
+      ],
+      "description": "Alice follows a white rabbit with a pocket watch down a hole and into a place where nothing, least of all her own size, stays the same for long.",
+      "cover": {
+        "file": "alices-adventures-in-wonderland.png",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/f/f1/Alice_with_Mad_Hatter_%2C_March_Hare_and_Dormouse_%28Illustration_by_John_Tenniel%29.png/960px-Alice_with_Mad_Hatter_%2C_March_Hare_and_Dormouse_%28Illustration_by_John_Tenniel%29.png",
+        "page": "https://commons.wikimedia.org/wiki/File:Alice_with_Mad_Hatter_,_March_Hare_and_Dormouse_(Illustration_by_John_Tenniel).png",
+        "sha256": "e50b37579755a11f3fee06f224eb2f364e2ea51466a2b0fb4810975109d8b98a",
+        "artist": "John Tenniel (1820-1914)",
+        "work": "A Mad Tea-Party, coloured illustration to Alice's Adventures in Wonderland",
+        "year": "1865, coloured about 1890",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "through-the-looking-glass",
+      "title": "Through the Looking-Glass",
+      "author": "Lewis Carroll",
+      "series": {
+        "name": "Alice",
+        "sequence": "2"
+      },
+      "year": "1871",
+      "duration": "3:10",
+      "chapters": [
+        "Looking-Glass House",
+        "The Garden of Live Flowers",
+        "Looking-Glass Insects",
+        "Tweedledum and Tweedledee",
+        "Wool and Water",
+        "Humpty Dumpty",
+        "The Lion and the Unicorn",
+        "\"It's My Own Invention\"",
+        "Queen Alice",
+        "Shaking",
+        "Waking",
+        "Which Dreamed It?"
+      ],
+      "genres": [
+        "Fantasy",
+        "Children"
+      ],
+      "description": "Alice climbs through the mirror over the mantelpiece into a country laid out like a chessboard, and sets off across it to become a queen.",
+      "cover": {
+        "file": "through-the-looking-glass.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/d/d0/Jabberwocky.jpg/1280px-Jabberwocky.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Jabberwocky.jpg",
+        "sha256": "0660f6cedcf5578a4f4bada680c86ca6266ecf1c1b01355d232443b36ccb2ed4",
+        "artist": "John Tenniel (1820-1914)",
+        "work": "The Jabberwock, illustration to Through the Looking-Glass, Macmillan, London",
+        "year": "1871",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "a-christmas-carol",
+      "title": "A Christmas Carol",
+      "author": "Charles Dickens",
+      "year": "1843",
+      "duration": "2:55",
+      "chapters": [
+        "Stave One: Marley's Ghost",
+        "Stave Two: The First of the Three Spirits",
+        "Stave Three: The Second of the Three Spirits",
+        "Stave Four: The Last of the Spirits",
+        "Stave Five: The End of It"
+      ],
+      "files": "chapters",
+      "genres": [
+        "Classics",
+        "Holiday"
+      ],
+      "description": "On Christmas Eve, the miser Ebenezer Scrooge is visited by the ghost of his old partner and three spirits who show him his life.",
+      "cover": {
+        "file": "a-christmas-carol.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/c/c1/Scrooges_third_visitor-John_Leech%2C1843.jpg/1280px-Scrooges_third_visitor-John_Leech%2C1843.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Scrooges_third_visitor-John_Leech,1843.jpg",
+        "sha256": "38de7ac7ec0663887e6f80b0e8c4c40ebb43bcae2ba34b8a7fc4c93d66980ab6",
+        "artist": "John Leech (1817-1864)",
+        "work": "Scrooge's Third Visitor, hand-coloured etching in A Christmas Carol, Chapman & Hall, London",
+        "year": "1843",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "great-expectations",
+      "title": "Great Expectations",
+      "author": "Charles Dickens",
+      "year": "1861",
+      "duration": "18:30",
+      "chapters": 59,
+      "genres": [
+        "Classics"
+      ],
+      "description": "An orphan who once helped an escaped convict on the marshes is told he has a secret benefactor and will become a gentleman.",
+      "cover": {
+        "file": "great-expectations.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1d/You-Young-Dog-Said-The-Man_Harpers-Weekly_1860.jpg/960px-You-Young-Dog-Said-The-Man_Harpers-Weekly_1860.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:You-Young-Dog-Said-The-Man_Harpers-Weekly_1860.jpg",
+        "sha256": "38652ba091ae02591f664800c6a18692ebf42ebfb78eda1ca8d971df688778e0",
+        "artist": "John McLenan (1827-1865)",
+        "work": "\"You young dog,\" said the man, illustration to Great Expectations in Harper's Weekly",
+        "year": "1860",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.5
+        }
+      }
+    },
+    {
+      "id": "a-tale-of-two-cities",
+      "title": "A Tale of Two Cities",
+      "author": "Charles Dickens",
+      "year": "1859",
+      "duration": "13:40",
+      "chapters": 45,
+      "genres": [
+        "Classics",
+        "Historical Fiction"
+      ],
+      "description": "London and Paris before and during the Revolution, and a man who finds a way to make his wasted life mean something.",
+      "cover": {
+        "file": "a-tale-of-two-cities.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/11/The_Writings_of_Charles_Dickens_v20_p162_%28engraving%29.jpg/1280px-The_Writings_of_Charles_Dickens_v20_p162_%28engraving%29.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:The_Writings_of_Charles_Dickens_v20_p162_(engraving).jpg",
+        "sha256": "c197a4c0b44195a50567c93eae71a8216cc0fd4dd3968bac046a76a33274a81d",
+        "artist": "Hablot Knight Browne, \"Phiz\" (1815-1882)",
+        "work": "The Wine-Shop, etching for A Tale of Two Cities, as reprinted in The Writings of Charles Dickens, Houghton Mifflin",
+        "year": "1859, reprinted 1894",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.47,
+          "zoom": 1.3
+        }
+      }
+    },
+    {
+      "id": "les-miserables",
+      "title": "Les Misérables",
+      "subtitle": "Volume 1: Fantine",
+      "author": "Victor Hugo",
+      "year": "1862",
+      "duration": "13:15",
+      "chapters": [
+        "Book First: A Just Man",
+        "Book Second: The Fall",
+        "Book Third: In the Year 1817",
+        "Book Fourth: To Confide Is Sometimes to Deliver into a Person's Power",
+        "Book Fifth: The Descent",
+        "Book Sixth: Javert",
+        "Book Seventh: The Champmathieu Affair",
+        "Book Eighth: A Counter-Blow"
+      ],
+      "files": "chapters",
+      "genres": [
+        "Classics",
+        "Historical Fiction"
+      ],
+      "description": "Released after nineteen years in prison for stealing bread, Jean Valjean is shown mercy by a bishop and resolves to become an honest man.",
+      "cover": {
+        "file": "les-miserables.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/95/Emile_Bayard_-_Cosette.jpg/1280px-Emile_Bayard_-_Cosette.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Emile_Bayard_-_Cosette.jpg",
+        "sha256": "d97a0fc4825901668c9710e1aa40dec7b108b7871ec697232e402c93f3409d61",
+        "artist": "Émile Bayard (1837-1891)",
+        "work": "Cosette, illustration to Les Misérables",
+        "year": "1862, as printed 1886",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "frankenstein",
+      "title": "Frankenstein",
+      "author": "Mary Shelley",
+      "year": "1818",
+      "duration": "8:35",
+      "chapters": [
+        "Letter 1",
+        "Letter 2",
+        "Letter 3",
+        "Letter 4",
+        "Chapter 1",
+        "Chapter 2",
+        "Chapter 3",
+        "Chapter 4",
+        "Chapter 5",
+        "Chapter 6",
+        "Chapter 7",
+        "Chapter 8",
+        "Chapter 9",
+        "Chapter 10",
+        "Chapter 11",
+        "Chapter 12",
+        "Chapter 13",
+        "Chapter 14",
+        "Chapter 15",
+        "Chapter 16",
+        "Chapter 17",
+        "Chapter 18",
+        "Chapter 19",
+        "Chapter 20",
+        "Chapter 21",
+        "Chapter 22",
+        "Chapter 23",
+        "Chapter 24"
+      ],
+      "genres": [
+        "Horror",
+        "Science Fiction"
+      ],
+      "description": "A young scientist builds a living being from dead matter, then abandons it, and spends the rest of his life paying for that choice.",
+      "cover": {
+        "file": "frankenstein.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/e/e6/Frontispiece_to_Frankenstein_1831.jpg/1280px-Frontispiece_to_Frankenstein_1831.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Frontispiece_to_Frankenstein_1831.jpg",
+        "sha256": "086cb954616280a87777205cb4172d934b1288fa3f98491af8c7b216f88e8d14",
+        "artist": "Theodor von Holst (1810-1844)",
+        "work": "Frontispiece to Frankenstein, Colburn and Bentley, London",
+        "year": "1831",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.55
+        }
+      }
+    },
+    {
+      "id": "dracula",
+      "title": "Dracula",
+      "author": "Bram Stoker",
+      "year": "1897",
+      "duration": "15:25",
+      "chapters": 27,
+      "genres": [
+        "Horror",
+        "Classics"
+      ],
+      "description": "Told in letters and diaries: a young solicitor travels to Transylvania on business, and the count he visits follows him back to England.",
+      "cover": {
+        "file": "dracula.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/b/bc/Burne-Jones-le-Vampire.jpg/1280px-Burne-Jones-le-Vampire.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:Burne-Jones-le-Vampire.jpg",
+        "sha256": "c428edc5f7fcf47709020786ee335403d7b012674d7a5041aec3537a956a1ba7",
+        "artist": "Philip Burne-Jones (1861-1926)",
+        "work": "The Vampire, painting exhibited in London in the year Dracula was published",
+        "year": "1897",
+        "licence": "Public domain",
+        "tone": "ink",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    },
+    {
+      "id": "treasure-island",
+      "title": "Treasure Island",
+      "author": "Robert Louis Stevenson",
+      "year": "1883",
+      "duration": "6:25",
+      "chapters": 34,
+      "genres": [
+        "Adventure",
+        "Children"
+      ],
+      "description": "Young Jim Hawkins finds a pirate's map in a dead man's sea chest and sails for the island it shows, with a one-legged cook who is not what he seems.",
+      "cover": {
+        "file": "treasure-island.jpg",
+        "source": "https://thumb.wikimedia.org/wikipedia/commons/thumb/4/40/NC_Wyeth_-_Jim_Hawkins%2C_Long_John_Silver_and_his_Parrot.jpg/1280px-NC_Wyeth_-_Jim_Hawkins%2C_Long_John_Silver_and_his_Parrot.jpg",
+        "page": "https://commons.wikimedia.org/wiki/File:NC_Wyeth_-_Jim_Hawkins,_Long_John_Silver_and_his_Parrot.jpg",
+        "sha256": "23abfcdfc666eb40459407f1e395abdf77c0efe1edec2feec3d3c849192d14c8",
+        "artist": "N. C. Wyeth (1882-1945)",
+        "work": "Jim Hawkins, Long John Silver and his parrot, illustration to Treasure Island, Charles Scribner's Sons",
+        "year": "1911",
+        "licence": "Public domain",
+        "tone": "colour",
+        "crop": {
+          "x": 0.5,
+          "y": 0.4
+        }
+      }
+    }
+  ],
+  "state": {
+    "progress": [
+      {
+        "book": "the-wonderful-wizard-of-oz",
+        "finished": true,
+        "daysAgo": 120
+      },
+      {
+        "book": "the-marvelous-land-of-oz",
+        "finished": true,
+        "daysAgo": 96
+      },
+      {
+        "book": "little-women",
+        "finished": true,
+        "daysAgo": 75
+      },
+      {
+        "book": "a-christmas-carol",
+        "finished": true,
+        "daysAgo": 340
+      },
+      {
+        "book": "journey-to-the-center-of-the-earth",
+        "finished": true,
+        "daysAgo": 51
+      },
+      {
+        "book": "a-study-in-scarlet",
+        "finished": true,
+        "daysAgo": 33
+      },
+      {
+        "book": "the-sign-of-the-four",
+        "finished": true,
+        "daysAgo": 21
+      },
+      {
+        "book": "frankenstein",
+        "finished": true,
+        "daysAgo": 14
+      },
+      {
+        "book": "twenty-thousand-leagues-under-the-sea",
+        "chapter": 7,
+        "into": 0.2,
+        "daysAgo": 9
+      },
+      {
+        "book": "pride-and-prejudice",
+        "chapter": 57,
+        "into": 0.6,
+        "daysAgo": 4
+      },
+      {
+        "book": "treasure-island",
+        "chapter": 13,
+        "into": 0.45,
+        "daysAgo": 2
+      },
+      {
+        "book": "the-adventures-of-sherlock-holmes",
+        "chapter": 8,
+        "into": 0.38,
+        "daysAgo": 0.04
+      }
+    ],
+    "bookmarks": [
+      {
+        "book": "the-adventures-of-sherlock-holmes",
+        "time": "0:02:05",
+        "title": "To Sherlock Holmes she is always the woman"
+      },
+      {
+        "book": "the-adventures-of-sherlock-holmes",
+        "time": "1:21:40",
+        "title": "The Red-Headed League is dissolved"
+      },
+      {
+        "book": "the-adventures-of-sherlock-holmes",
+        "time": "6:07:15",
+        "title": "A low whistle in the night"
+      },
+      {
+        "book": "pride-and-prejudice",
+        "time": "0:00:32",
+        "title": "A truth universally acknowledged"
+      }
+    ],
+    "collections": [
+      {
+        "name": "Rainy Day Mysteries",
+        "description": "Detectives, locked rooms and fog, for an afternoon indoors.",
+        "books": [
+          "the-hound-of-the-baskervilles",
+          "a-study-in-scarlet",
+          "the-sign-of-the-four",
+          "dracula",
+          "the-invisible-man",
+          "frankenstein"
+        ]
+      },
+      {
+        "name": "Grand Voyages",
+        "description": "Submarines, balloons, rafts and cannon shells.",
+        "books": [
+          "around-the-world-in-eighty-days",
+          "twenty-thousand-leagues-under-the-sea",
+          "journey-to-the-center-of-the-earth",
+          "from-the-earth-to-the-moon",
+          "treasure-island",
+          "adventures-of-huckleberry-finn"
+        ]
+      }
+    ],
+    "playlists": [
+      {
+        "name": "Winter Evenings",
+        "description": "Short ones for dark nights.",
+        "books": [
+          "a-christmas-carol",
+          "the-hound-of-the-baskervilles",
+          "alices-adventures-in-wonderland",
+          "the-time-machine",
+          "persuasion"
+        ]
+      }
+    ]
+  }
+}

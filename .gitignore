@@ -77,3 +77,7 @@ fastlane/test_output
 
 # Local test servers (scripts/live_servers.sh)
 .live-servers/
+
+# The screenshot library and its server's data (scripts/screenshots/)
+.screenshot-library/
+__pycache__/
