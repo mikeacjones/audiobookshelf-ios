@@ -81,58 +81,72 @@ public struct ListeningUpload {
         // here were to go up with that session's sync or its close. They
         // are still here because no answer came back, and from here a
         // request that never arrived looks the same as one that did and
-        // lost its answer. Sent as a session of their own they would be
-        // counted twice in the second case. So the session is closed
-        // again, with their time:
-        // - the server still has it open: it adds the time and closes
-        //   it, exactly as the first close would have;
-        // - it has no such open session (404): the first close arrived,
-        //   or the server let the session go. Its saved copy says
-        //   which: at the position these entries end, they arrived and
-        //   are not sent; elsewhere, they update that saved session,
-        //   its time the server's plus theirs (set, not added, so a
-        //   repeat counts once; and safe now that nothing in the
-        //   server's memory can write over it);
-        // - it has never saved such a session: they go up as a session
-        //   of their own, as listening recorded offline does.
+        // lost its answer. Sent blindly as a session of their own they
+        // are counted twice in the second case. So, per session:
+        //
+        // 1. The server's saved record of it is read. At the position
+        //    these entries end, and holding at least their time: they
+        //    arrived, and are not sent.
+        // 2. Otherwise, if the server's position for the book is newer
+        //    than these entries (listened to further elsewhere since),
+        //    they go up as a session of their own, which adds their time
+        //    and leaves that position and its timestamp alone. A close
+        //    would set both.
+        // 3. Otherwise the session is closed again, with their time and
+        //    position, as the first close would have done. If the server
+        //    still has it open, that is the whole of it, and nothing is
+        //    written beside the copy in the server's memory for that
+        //    copy to write over later.
+        // 4. If there is nothing open to close (404, or 403: not ours),
+        //    the saved record, if any, is updated: its time the server's
+        //    plus theirs, which the server sets, so a repeat counts
+        //    once. With no saved record they go up as a session of
+        //    their own.
+        //
+        // No verdict at any step leaves the entries waiting.
         var remaining = entries
         let inSessions = Dictionary(grouping: entries.filter { $0.sessionID != nil }, by: { $0.sessionID ?? "" })
-        var saved: [ServerSession]?
+            .filter { $0.value.contains { $0.listened > 0 } }
+        var saved: [ServerSession] = []
+        if !inSessions.isEmpty {
+            do {
+                saved = try await service.recentSessions()
+            } catch APIError.http(let status, _) where status == 404 {
+                // A server with no such list: nothing is known to be saved.
+            } catch {
+                // No word on what the server holds: all of them wait.
+                remaining.removeAll { $0.sessionID.map { inSessions[$0] != nil } ?? false }
+                return await finish(remaining, payloads: payloads, seqsByID: seqsByID, serverBefore: serverBefore, entries: entries, journal: journal, loaded: loaded)
+            }
+            guard mayContinue() else { return }
+        }
         for (sessionID, group) in inSessions {
             guard let last = group.max(by: { $0.seq < $1.seq }) else { continue }
             let listened = group.reduce(0) { $0 + $1.listened }
-            // Position-only entries are carried by the progress update.
-            guard listened > 0 else { continue }
             let seqs = group.map(\.seq)
-            // A close sets the book's position. Where the server's is
-            // the newer (listened to further elsewhere since), it is
-            // given its own back.
-            let newer = serverBefore?[last.itemID].flatMap { ($0.lastUpdate ?? 0) > last.wallTime ? $0.currentTime : nil }
+            let record = saved.first { $0.id == sessionID }
+            if let record, let position = record.currentTime, abs(position - last.position) <= 1, (record.timeListening ?? 0) >= listened - 1 {
+                remaining.removeAll { $0.sessionID == sessionID }
+                seqsByID["arrived-\(sessionID)"] = seqs
+                continue
+            }
+            // Left in `remaining`, they go up as a session of their own.
+            if let before = serverBefore?[last.itemID], (before.lastUpdate ?? 0) > last.wallTime { continue }
             do {
-                try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: newer ?? last.position, timeListened: listened, duration: last.duration))
+                try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: last.position, timeListened: listened, duration: last.duration))
                 remaining.removeAll { $0.sessionID == sessionID }
                 seqsByID["closed-\(sessionID)"] = seqs
-            } catch APIError.http(let status, _) where status == 404 {
-                if saved == nil { saved = try? await service.recentSessions() }
-                guard let saved else {
-                    // No word on what the server saved: wait for one.
+            } catch APIError.http(let status, _) where status == 404 || status == 403 {
+                if let record {
                     remaining.removeAll { $0.sessionID == sessionID }
-                    continue
-                }
-                guard let server = saved.first(where: { $0.id == sessionID }) else { continue }
-                remaining.removeAll { $0.sessionID == sessionID }
-                if let position = server.currentTime, abs(position - last.position) <= 1 {
-                    seqsByID["arrived-\(sessionID)"] = seqs
-                    continue
-                }
-                let item = loaded?.id == last.itemID ? loaded : nil
-                if let payload = ProgressJournal.payload(for: group.sorted { $0.seq < $1.seq }, item: item, deviceID: deviceID,
-                                                         continuing: (sessionID, server.timeListening ?? 0)) {
-                    payloads.append(payload)
-                    seqsByID[payload.id] = seqs
+                    let item = loaded?.id == last.itemID ? loaded : nil
+                    if let payload = ProgressJournal.payload(for: group.sorted { $0.seq < $1.seq }, item: item, deviceID: deviceID,
+                                                             continuing: (sessionID, record.timeListening ?? 0)) {
+                        payloads.append(payload)
+                        seqsByID[payload.id] = seqs
+                    }
                 }
             } catch {
-                // No verdict (no connection, a busy server): these wait.
                 remaining.removeAll { $0.sessionID == sessionID }
             }
             guard mayContinue() else {
@@ -140,7 +154,15 @@ public struct ListeningUpload {
                 return
             }
         }
+        await finish(remaining, payloads: payloads, seqsByID: seqsByID, serverBefore: serverBefore, entries: entries, journal: journal, loaded: loaded)
+    }
 
+    /// Sends what is left as local sessions, sets each book's final
+    /// position, and marks what the server took.
+    private func finish(_ remaining: [JournalEntry], payloads: [LocalSessionPayload], seqsByID: [String: [Int64]],
+                        serverBefore: [String: MediaProgress]?, entries: [JournalEntry], journal: ProgressJournal, loaded: LibraryItem?) async {
+        var payloads = payloads
+        var seqsByID = seqsByID
         let stretches = ProgressJournal.stretches(from: remaining)
         for stretch in stretches {
             let item = loaded?.id == stretch.first?.itemID ? loaded : nil

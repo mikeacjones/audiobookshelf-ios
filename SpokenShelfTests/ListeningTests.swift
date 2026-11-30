@@ -697,14 +697,17 @@ final class ListeningUploadTests: XCTestCase {
     }
 
     /// A server that has `open` sessions in memory and `saved` ones in
-    /// its database, and records what it is sent.
+    /// its database, and records what it is sent. `progress` is the
+    /// book's position on the server and when it was set.
     private func serve(open: Set<String> = [], saved: [(id: String, position: Double, timeListening: Double)] = [],
+                       progress: (position: Double, at: Int64)? = nil, closeStatus: Int? = nil,
                        closes: @escaping @Sendable (String, [String: Any]) -> Void = { _, _ in },
                        sent: @escaping @Sendable ([String: Any]) -> Void = { _ in }) {
         OfflineURLProtocol.handler = { request in
             let path = request.url?.path ?? ""
             let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
             if path.hasPrefix("/api/session/"), path.hasSuffix("/close") {
+                if let closeStatus { return (closeStatus, Data()) }
                 let id = String(path.dropFirst("/api/session/".count).dropLast("/close".count))
                 guard open.contains(id) else { return (404, Data()) }
                 closes(id, body ?? [:])
@@ -720,7 +723,12 @@ final class ListeningUploadTests: XCTestCase {
                 let results = sessions.map { ["id": $0["id"] ?? "", "success": true] as [String: Any] }
                 return (200, (try? JSONSerialization.data(withJSONObject: ["results": results])) ?? Data())
             }
-            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+            var rows: [[String: Any]] = []
+            if let progress {
+                rows = [["id": "p", "libraryItemId": "b", "duration": 600, "progress": progress.position / 600, "currentTime": progress.position,
+                         "isFinished": false, "lastUpdate": progress.at, "startedAt": progress.at]]
+            }
+            return (200, (try? JSONSerialization.data(withJSONObject: ["id": "u", "username": "u", "mediaProgress": rows])) ?? Data())
         }
     }
 
@@ -781,15 +789,38 @@ final class ListeningUploadTests: XCTestCase {
     /// The server gives no verdict on the close: the entries wait.
     func test_listeningWaitsWhenTheServerGivesNoVerdictOnItsSession() async {
         journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
-        nonisolated(unsafe) var sent = 0
-        OfflineURLProtocol.handler = { request in
-            let path = request.url?.path ?? ""
-            if path.hasSuffix("/close") { return (503, Data()) }
-            if path == "/api/session/local-all" { sent += 1 }
-            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[],"results":[]}"#.utf8))
-        }
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(open: ["s1"], closeStatus: 503, sent: { sent.append($0) })
         await upload().sendListening()
-        XCTAssertEqual(sent, 0)
+        XCTAssertTrue(sent.isEmpty)
         XCTAssertEqual(journal.unsynced().count, 1, "still to send")
+    }
+
+    /// The book was listened to further on another device since: a
+    /// close would set the server's position and its time, and that
+    /// device's own newer position would then lose to it. The time goes
+    /// up as a session of its own, which leaves the position alone.
+    func test_listeningOlderThanTheServersPositionDoesNotCloseItsSession() async {
+        journal.append(itemID: "b", position: 90, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var closes = 0
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(open: ["s1"], progress: (400, 5_000), closes: { _, _ in closes += 1 }, sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(closes, 0)
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertTrue((sent.first?["id"] as? String)?.hasPrefix("local-") == true)
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 60)
+    }
+
+    /// The server let the session go where an earlier sync left it, and
+    /// the listener, having gone back, ended at that same place: the
+    /// saved record is at their position but cannot hold their time.
+    func test_aSavedRecordAtTheSamePlaceWithLessTimeIsNotTakenForArrival() async {
+        journal.append(itemID: "b", position: 100.5, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(saved: [("s1", 100, 30)], sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(sent.first?["id"] as? String, "s1")
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 90, "its thirty and their sixty")
     }
 }
