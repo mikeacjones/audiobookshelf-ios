@@ -29,13 +29,18 @@ struct NowListeningProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (NowListeningEntry) -> Void) {
-        completion(context.isPreview ? placeholder(in: context) : NowListeningEntry(date: .now, snapshot: .load()))
+        completion(context.isPreview ? placeholder(in: context) : NowListeningEntry(date: .now, snapshot: WatchWidgetSnapshot.load().at(.now)))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<NowListeningEntry>) -> Void) {
-        // The app reloads the timeline when the book, its play state or
-        // its progress changes.
-        completion(Timeline(entries: [NowListeningEntry(date: .now, snapshot: .load())], policy: .never))
+        // The app writes a new snapshot and reloads the timeline when
+        // the book changes, starts, stops or jumps. In between, a
+        // playing book is counted forward here, a minute at a time: the
+        // app may not be running, and a player is quiet while it plays.
+        let snapshot = WatchWidgetSnapshot.load()
+        let now = Date()
+        let entries = snapshot.moments(from: now).map { NowListeningEntry(date: $0, snapshot: snapshot.at($0)) }
+        completion(Timeline(entries: entries, policy: snapshot.isPlaying ? .atEnd : .never))
     }
 }
 

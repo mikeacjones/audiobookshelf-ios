@@ -195,7 +195,8 @@ final class WatchModel {
     var widgetSnapshot: WatchWidgetSnapshot {
         if source == .watch, let player = listening?.player, let item = player.loadedItem {
             return WatchWidgetSnapshot(bookID: item.id, title: item.title, author: item.authorName,
-                                       position: player.currentTime, duration: player.duration, isPlaying: player.isPlaying)
+                                       position: player.currentTime, duration: player.duration, isPlaying: player.isPlaying,
+                                       rate: Double(player.rate))
         }
         return WatchWidgetSnapshot(phone: link.player)
     }
@@ -208,22 +209,30 @@ final class WatchModel {
         let snapshot = withObservationTracking { widgetSnapshot } onChange: { [weak self] in
             Task { @MainActor in self?.keepWidget() }
         }
+        // Just launched, with no word from the phone yet and nothing
+        // playing here: what the widget shows from last time stands
+        // until there is something to say.
+        if lastWidgetSnapshot == nil, snapshot.bookID == nil, link.player == nil { return }
         guard lastWidgetSnapshot.map(snapshot.looksDifferent(from:)) ?? true else { return }
         lastWidgetSnapshot = snapshot
         snapshot.save()
         WidgetCenter.shared.reloadTimelines(ofKind: WatchWidgetSnapshot.kind)
     }
 
-    /// The widget was tapped: carry on listening. On the watch when the
-    /// book is here, else on the phone.
+    /// The widget was tapped: carry on listening. Whatever is already
+    /// playing is left alone; a tap never starts a second player. Else
+    /// on the watch when the book is here, else on the phone.
     func resumeFromWidget() async {
-        let snapshot = widgetSnapshot
-        guard let bookID = snapshot.bookID else { return }
+        if source == .watch, listening?.player.isPlaying == true { return }
+        if link.player?.isPlaying == true { return }
+        // Opened by the tap, the app may not have heard from the phone
+        // yet: the book is then the one the widget was showing.
+        guard let bookID = widgetSnapshot.bookID ?? WatchWidgetSnapshot.load().bookID else { return }
         if source == .watch, let player = listening?.player, player.loadedItem?.id == bookID {
-            if !player.isPlaying { player.play() }
+            player.play()
         } else if let listening, listening.state(of: bookID) == .downloaded {
             await playOnWatch(bookID)
-        } else if link.player?.isPlaying != true {
+        } else {
             send(.play)
         }
     }
