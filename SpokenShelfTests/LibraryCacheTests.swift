@@ -23,6 +23,8 @@ final class FakeLibraryServer: @unchecked Sendable {
     private var _progress: [[String: Any]] = []
     private var _failAfterPages: Int?
     private(set) var pageRequests = 0
+    /// Every path asked for, in order.
+    private(set) var paths: [String] = []
     /// The `limit` of each page request, in order.
     private(set) var pageLimits: [Int] = []
     /// Ids asked for one by one (`GET /api/items/<id>`).
@@ -51,6 +53,7 @@ final class FakeLibraryServer: @unchecked Sendable {
         let path = url.path
         let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         func json(_ object: Any) -> (Int, Data) { (200, try! JSONSerialization.data(withJSONObject: object)) }
+        lock.withLock { paths.append(path) }
         switch path {
         case "/api/libraries":
             return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
@@ -77,8 +80,8 @@ final class FakeLibraryServer: @unchecked Sendable {
                          "narrators": [], "bookCount": books.count])
         case "/api/libraries/lib/collections":
             return json(["results": [], "total": 0])
-        case "/api/me/progress":
-            return json(["mediaProgress": progress])
+        case "/api/me":
+            return json(["id": "u", "username": "u", "mediaProgress": progress])
         case let path where path.hasPrefix("/api/items/"):
             let id = String(path.dropFirst("/api/items/".count))
             lock.withLock { itemRequests.append(id) }
@@ -120,6 +123,21 @@ final class LibrarySyncTests: XCTestCase {
 
     private func sync(now: Date = Date(), pageSize: Int = 3) async throws -> LibrarySync.Report {
         try await LibrarySync(database: database, pageSize: pageSize, now: { now }).sync(service: service)
+    }
+
+    /// The user comes with their progress: one request, not two.
+    func test_aSyncAsksForTheUserOnceAndNotForProgressBesides() async throws {
+        server.books = (1...3).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: 1, addedAt: Int64($0)) }
+        server.progress = [["id": "p", "libraryItemId": "b2", "duration": 100, "progress": 0.5, "currentTime": 50, "isFinished": false, "lastUpdate": 5]]
+        _ = try await sync()
+        let from = server.paths.count
+        let report = try await sync()
+        let asked = Array(server.paths[from...])
+        XCTAssertEqual(asked.filter { $0 == "/api/me" }.count, 1)
+        XCTAssertFalse(asked.contains("/api/me/progress"))
+        XCTAssertEqual(report.user?.mediaProgress?.map(\.libraryItemId), ["b2"])
+        XCTAssertEqual(try database.progress()["b2"]?.currentTime, 50)
+        XCTAssertEqual(asked.count, 6, "libraries, the newest books, the series and authors, two kinds of list, the user: \(asked)")
     }
 
     // MARK: The first look

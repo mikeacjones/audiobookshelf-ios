@@ -23,13 +23,18 @@ import os
 /// - Series and author ids come from `/filterdata`; series membership and
 ///   order come from each book's series field, so no endpoint that embeds
 ///   whole books is needed.
-/// - Progress is replaced from `/api/me/progress` on every sync.
+/// - Progress is replaced from the user (`/api/me`) on every sync.
 public actor LibrarySync {
-    public struct Report: Sendable, Equatable {
+    public struct Report: Sendable {
         public var librariesSynced = 0
         public var booksUpserted = 0
         public var booksDeleted = 0
         public var progressEntries = 0
+        /// The user as the server had them at the end of the sync:
+        /// progress, bookmarks, hidden series, permissions. Asked for
+        /// once and handed on, where the progress and the user used to
+        /// be two requests for the same list.
+        public var user: MeResponse?
     }
 
     private let database: LibraryDatabase
@@ -126,9 +131,11 @@ public actor LibrarySync {
             report.librariesSynced += 1
         }
 
-        let progress = try await service.allProgress()
+        let user = try await service.me()
+        let progress = user.mediaProgress ?? []
         try database.upsertProgress(progress, replacingAll: true)
         report.progressEntries = progress.count
+        report.user = user
         return report
     }
 

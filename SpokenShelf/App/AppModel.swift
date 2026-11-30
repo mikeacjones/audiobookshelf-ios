@@ -458,7 +458,7 @@ final class AppModel {
         showLoadedBookAsTheLibraryHasIt()
         preloadCovers()
         guard !cache.isOffline else { return }
-        if let me = try? await svc.me() { apply(user: me) }
+        if let me = cache.lastSyncedUser { apply(user: me) }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
         bookLists.refresh()
