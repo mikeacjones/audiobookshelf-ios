@@ -143,8 +143,9 @@ public final class PhoneSideLink {
         case .storage(let report): onStorage?(report)
         case .requestToken(let refused):
             Task { [weak self] in
-                guard let self, let lent = await self.lendToken?(refused),
-                      let message = try? self.encoder.encode(WatchLinkMessage.lentToken(lent)) else { return }
+                guard let self else { return }
+                let answer: WatchLinkMessage = await self.lendToken?(refused).map(WatchLinkMessage.lentToken) ?? .noTokenToLend
+                guard let message = try? self.encoder.encode(answer) else { return }
                 try? await self.transport.send(message)
             }
         default: break

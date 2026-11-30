@@ -326,6 +326,10 @@ enum WatchLinkMessage: Codable, Equatable, Sendable {
     case requestToken(refused: String?)
     /// Phone to watch.
     case lentToken(WatchLentToken)
+    /// Phone to watch: there is no token to lend just now (the phone
+    /// could not renew its own, or is not on such an account). Said so
+    /// that the watch stops waiting and knows to ask again later.
+    case noTokenToLend
 }
 
 /// Keys of the application context the phone keeps current.

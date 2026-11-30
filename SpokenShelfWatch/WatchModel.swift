@@ -164,8 +164,12 @@ final class WatchModel {
     /// True when this watch has its own session with the server, which is
     /// what downloading and playing here need.
     var isSignedInOnWatch: Bool {
-        if case .signedIn = account?.status { return true }
-        return isSignedInForTest
+        switch account?.status {
+        // With a borrowed token that has run out, the watch is still on
+        // its account: what is on it plays, as its status line says.
+        case .signedIn, .needsPhoneToRenew: return true
+        default: return isSignedInForTest
+        }
     }
 
     private var isSignedInForTest = false

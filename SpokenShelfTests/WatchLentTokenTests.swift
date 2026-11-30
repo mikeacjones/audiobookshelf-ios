@@ -31,6 +31,8 @@ final class WatchLentTokenTests: XCTestCase {
     private var watchAuth: AuthStore!
     private var watchKeychain: Keychain!
     private var session: WatchAccountSession!
+    private var sessionDefaults: UserDefaults!
+    private var sessionSuite = ""
     /// What the phone lends next, and what it was asked with.
     private var phoneToken: String? = "t1"
     private var asked: [String?] = []
@@ -53,7 +55,9 @@ final class WatchLentTokenTests: XCTestCase {
             }
         }
         watchLink = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
-        session = WatchAccountSession(link: watchLink, auth: watchAuth, defaults: UserDefaults(suiteName: "lent-\(UUID().uuidString)")!)
+        sessionSuite = "lent-\(UUID().uuidString)"
+        sessionDefaults = UserDefaults(suiteName: sessionSuite)!
+        session = WatchAccountSession(link: watchLink, auth: watchAuth, defaults: sessionDefaults)
         session.lendingTimeout = .milliseconds(400)
         phoneToken = "t1"
         asked = []
@@ -61,6 +65,7 @@ final class WatchLentTokenTests: XCTestCase {
 
     override func tearDown() async throws {
         OfflineURLProtocol.handler = nil
+        UserDefaults().removePersistentDomain(forName: sessionSuite)
         for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
                     Keychain.Key.username, Keychain.Key.password, Keychain.Key.localURL, Keychain.Key.customHeaders] {
             watchKeychain.delete(key)
@@ -115,12 +120,52 @@ final class WatchLentTokenTests: XCTestCase {
         XCTAssertNotEqual(watchAuth.state, .signedOut, "the session is not thrown away: downloaded books still play")
         XCTAssertEqual(watchAuth.token, "t1")
 
-        // A relaunch in the same state keeps the session too.
-        await watchAuth.restore()
-        XCTAssertNotEqual(watchAuth.state, .signedOut)
-
         phoneWire.setReachable(true)
         await eventually("back in reach, it asks and carries on") { session.status == .signedIn(username: "sso-user") }
+        XCTAssertEqual(watchAuth.token, "t2")
+    }
+
+    /// The watch app is closed and opened again with a token the server
+    /// now refuses and the phone away: new objects over the same Keychain
+    /// and defaults, as a launch makes them. The session must survive.
+    func test_aRelaunchWithARefusedTokenAndThePhoneAwayKeepsTheSession() async {
+        await signWatchIn()
+        server.accept(only: "t2")
+        phoneToken = "t2"
+        phoneWire.setReachable(false)
+
+        let relaunchedAuth = AuthStore(keychain: watchKeychain, serverStore: ServerConfigStore(keychain: watchKeychain),
+                                       clientFactory: { config, token in offlineClient(config: config, token: token) })
+        let relaunched = WatchAccountSession(link: watchLink, auth: relaunchedAuth, defaults: sessionDefaults)
+        relaunched.lendingTimeout = .milliseconds(400)
+        await relaunched.start()
+        XCTAssertNotEqual(relaunchedAuth.state, .signedOut, "not signed out")
+        XCTAssertEqual(relaunchedAuth.token, "t1", "and the token is kept, to be replaced when the phone is back")
+        XCTAssertEqual(relaunched.status, .needsPhoneToRenew(username: "sso-user"))
+
+        phoneWire.setReachable(true)
+        let deadline = Date().addingTimeInterval(5)
+        while relaunched.status != .signedIn(username: "sso-user"), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(relaunched.status, .signedIn(username: "sso-user"))
+        XCTAssertEqual(relaunchedAuth.token, "t2")
+    }
+
+    /// The phone says it has nothing to lend, goes away, and comes back
+    /// able to: the watch must ask again, and must not have waited out
+    /// its whole timeout for the refusal.
+    func test_afterThePhoneCouldNotLendItIsAskedAgainWhenItReturns() async {
+        await signWatchIn()
+        server.accept(only: "t2")
+        phoneToken = nil
+        let began = Date()
+        do { let _: AuthUser = try await watchAuth.client.get("/api/me"); XCTFail("nothing to retry with") } catch {}
+        XCTAssertLessThan(Date().timeIntervalSince(began), 0.3, "the phone's no is an answer: no waiting for the timeout")
+        await eventually("it waits on the phone") { session.status == .needsPhoneToRenew(username: "sso-user") }
+
+        phoneWire.setReachable(false)
+        phoneToken = "t2"
+        phoneWire.setReachable(true)
+        await eventually("asked again on its return, and renewed") { session.status == .signedIn(username: "sso-user") }
         XCTAssertEqual(watchAuth.token, "t2")
     }
 

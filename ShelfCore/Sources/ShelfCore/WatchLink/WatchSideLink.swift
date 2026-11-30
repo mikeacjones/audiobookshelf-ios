@@ -29,6 +29,8 @@ public final class WatchSideLink {
     @ObservationIgnored public var onCredentials: ((WatchCredentials) -> Void)?
     /// The phone lent its access token.
     @ObservationIgnored public var onLentToken: ((WatchLentToken) -> Void)?
+    /// The phone has no token to lend just now.
+    @ObservationIgnored public var onNoTokenToLend: (() -> Void)?
     /// The phone asked what is on the watch.
     @ObservationIgnored public var onStorageRequest: (() -> Void)?
     /// The phone asked for a book to be taken off the watch.
@@ -151,6 +153,7 @@ public final class WatchSideLink {
         case .player(let state): take(state)
         case .credentials(let credentials): onCredentials?(credentials)
         case .lentToken(let lent): onLentToken?(lent)
+        case .noTokenToLend: onNoTokenToLend?()
         case .requestStorage: onStorageRequest?()
         case .removeDownload(let id): onRemoveDownload?(id)
         default: break

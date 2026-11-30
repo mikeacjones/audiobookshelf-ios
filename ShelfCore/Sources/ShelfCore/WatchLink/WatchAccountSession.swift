@@ -48,13 +48,40 @@ public final class WatchAccountSession {
     @ObservationIgnored private var requestedRevision: String?
     @ObservationIgnored private var isSigningIn = false
     @ObservationIgnored private static let revisionKey = "watch.account.revision"
+    /// Whether the session here is on a token lent by the phone. Kept
+    /// across launches: the store must know before it first talks to the
+    /// server, which is before the phone has said anything.
+    @ObservationIgnored private static let lentKey = "watch.account.lent"
+    /// When the phone last said it had no token to lend. For a while
+    /// after, the watch asks only when a request of its own is refused,
+    /// not each time it looks at its state.
+    @ObservationIgnored private var refusedAt: Date?
 
     public init(link: WatchSideLink, auth: AuthStore, defaults: UserDefaults = .standard) {
         self.link = link
         self.auth = auth
         self.defaults = defaults
-        link.onAccountChange = { [weak self] in self?.reconcile() }
-        link.onReachabilityChange = { [weak self] in self?.reconcile() }
+        link.onAccountChange = { [weak self] in
+            // Whatever was being waited for belonged to the account the
+            // phone was on.
+            self?.answerBorrowers(nil)
+            self?.requestedRevision = nil
+            self?.reconcile()
+        }
+        link.onReachabilityChange = { [weak self] in
+            // A request that went unanswered while the phone was away is
+            // not still out: back in reach, it may be made again.
+            self?.requestedRevision = nil
+            self?.refusedAt = nil
+            self?.reconcile()
+        }
+        link.onNoTokenToLend = { [weak self] in
+            guard let self else { return }
+            self.requestedRevision = nil
+            self.refusedAt = Date()
+            self.answerBorrowers(nil)
+            self.reconcile()
+        }
         link.onCredentials = { [weak self] credentials in
             Task { await self?.signIn(with: credentials) }
         }
@@ -82,34 +109,50 @@ public final class WatchAccountSession {
     /// Restores the watch's own session, then squares it with what the
     /// phone says. Call once at launch.
     public func start() async {
+        // Before the first request: a borrowed token the server refuses
+        // is a reason to ask the phone, never to sign out.
+        if defaults.bool(forKey: Self.lentKey) { installLender() }
         await auth.restore()
         reconcile()
+    }
+
+    private func installLender() {
+        guard auth.tokenLender == nil else { return }
+        auth.tokenLender = { [weak self] rejected in await self?.borrow(rejected: rejected) }
     }
 
     /// Brings the watch's session in line with the phone's account.
     private func reconcile() {
         guard !isSigningIn else { return }
+        // Not before the saved session has been looked at: until then
+        // "not signed in" only means "not known yet", and acting on it
+        // would throw a good session away.
+        if case .loading = auth.state { return }
         guard let marker = link.account else {
             // The phone has not spoken. A session the watch already has
             // stays: the phone may simply be elsewhere.
-            status = isSignedIn ? .signedIn(username: username) : .waitingForPhone
+            if isSignedIn {
+                status = auth.isWaitingForLender ? .needsPhoneToRenew(username: username) : .signedIn(username: username)
+            } else {
+                status = .waitingForPhone
+            }
             return
         }
         switch marker.kind {
         case .signedOut:
+            answerBorrowers(nil)
             auth.tokenLender = nil
             discardSession()
             status = .signedOut
         case .singleSignOn:
             // The phone lends its token; this watch must never renew one.
-            if auth.tokenLender == nil {
-                auth.tokenLender = { [weak self] rejected in await self?.borrow(rejected: rejected) }
-            }
+            installLender()
             if isSignedIn, signedInRevision == marker.revision {
                 status = auth.isWaitingForLender ? .needsPhoneToRenew(username: username) : .signedIn(username: username)
                 // Back in reach with a token that had run out: ask now,
                 // not at the next request that happens to fail.
-                if auth.isWaitingForLender, link.isPhoneReachable { requestToken(for: marker.revision, refused: auth.token) }
+                let justRefused = refusedAt.map { Date().timeIntervalSince($0) < 30 } ?? false
+                if auth.isWaitingForLender, link.isPhoneReachable, !justRefused { requestToken(for: marker.revision, refused: auth.token) }
             } else {
                 // A session from an earlier account is not this one.
                 if isSignedIn || signedInRevision != nil { discardSession() }
@@ -122,6 +165,7 @@ public final class WatchAccountSession {
             }
         case .password:
             auth.tokenLender = nil
+            defaults.removeObject(forKey: Self.lentKey)
             if isSignedIn, signedInRevision == marker.revision {
                 status = .signedIn(username: username)
             } else if link.isPhoneReachable {
@@ -137,6 +181,7 @@ public final class WatchAccountSession {
 
     private func discardSession() {
         requestedRevision = nil
+        defaults.removeObject(forKey: Self.lentKey)
         guard isSignedIn || auth.hasStoredSession || signedInRevision != nil else { return }
         auth.signOut()
         signedInRevision = nil
@@ -229,6 +274,7 @@ public final class WatchAccountSession {
             isSigningIn = false
             if isSignedIn {
                 signedInRevision = lent.revision
+                defaults.set(true, forKey: Self.lentKey)
             } else {
                 status = .failed(auth.lastError ?? "Couldn't sign in")
                 return
