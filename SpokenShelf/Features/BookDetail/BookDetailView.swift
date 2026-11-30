@@ -63,10 +63,7 @@ struct BookDetailView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
-                    Button(finished ? "Mark as Unfinished" : "Mark as Finished",
-                           systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
-                        model.markFinished(item, !finished)
-                    }
+                    PlayedMenuItems(item: item)
                     if queue.contains(item.id) {
                         Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
                     } else {

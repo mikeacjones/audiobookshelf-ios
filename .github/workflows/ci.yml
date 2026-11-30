@@ -66,6 +66,7 @@ jobs:
           xcrun simctl list devices | grep -q "$WATCH_SIMULATOR (" || xcrun simctl create "$WATCH_SIMULATOR" \
             com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-12-46mm \
             com.apple.CoreSimulator.SimRuntime.watchOS-27-2
+          rm -rf "$RUNNER_TEMP/WatchUITests.xcresult"
           xcodebuild -project SpokenShelf.xcodeproj \
             -scheme SpokenShelfWatch \
             -destination "$WATCH_DESTINATION" \
@@ -80,6 +81,7 @@ jobs:
       # themselves without SPOKENSHELF_LIVE_URL/USER/PASS.
       - name: Unit tests
         run: |
+          rm -rf "$RUNNER_TEMP/UnitTests.xcresult"
           xcodebuild -project SpokenShelf.xcodeproj \
             -scheme SpokenShelf \
             -destination "$DESTINATION" \
@@ -93,6 +95,7 @@ jobs:
       # flows (DemoUITests and the rest) are not run here; see ui-full.yml.
       - name: UI smoke tests
         run: |
+          rm -rf "$RUNNER_TEMP/SmokeUITests.xcresult"
           xcodebuild -project SpokenShelf.xcodeproj \
             -scheme SpokenShelfUITests \
             -destination "$DESTINATION" \

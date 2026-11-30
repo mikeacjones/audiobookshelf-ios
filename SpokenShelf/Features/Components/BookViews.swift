@@ -110,6 +110,27 @@ struct ProgressLine: View {
     }
 }
 
+/// Mark as Played and Mark as Unplayed, for any menu about a book. A
+/// book that has been started gets both: marking it played only to mark
+/// it unplayed straight after was the way to set it back to the start.
+struct PlayedMenuItems: View {
+    let item: LibraryItem
+    @Environment(AppModel.self) private var model
+    @Environment(LibraryCache.self) private var cache
+
+    var body: some View {
+        let progress = cache.progress(for: item.id)
+        let finished = progress?.isFinished == true
+        let started = (progress?.effectiveProgress ?? 0) > 0
+        if !finished {
+            Button("Mark as Played", systemImage: "checkmark.circle") { model.markFinished(item, true) }
+        }
+        if finished || started {
+            Button("Mark as Unplayed", systemImage: "arrow.counterclockwise") { model.markFinished(item, false) }
+        }
+    }
+}
+
 /// Where a book stands as a download, in the corner of its cover or
 /// beside its status: nothing when it is not on the device, a circle
 /// filling as it downloads, and the arrow once it is all here. The
@@ -236,10 +257,7 @@ struct BookMenu: ViewModifier {
                     Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                 }
                 Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
-                Button(finished ? "Mark as Unfinished" : "Mark as Finished",
-                       systemImage: finished ? "arrow.counterclockwise" : "checkmark.circle") {
-                    model.markFinished(item, !finished)
-                }
+                PlayedMenuItems(item: item)
                 switch removal {
                 case .continueListening:
                     Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }
