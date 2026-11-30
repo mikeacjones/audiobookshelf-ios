@@ -199,4 +199,12 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertLessThanOrEqual(storage.requests.unwanted.count, 200)
         XCTAssertTrue(held.allSatisfy(storage.requests.unwanted.contains), "the watch still has these: they are still asked off")
     }
+
+    func test_moreThanTwoHundredBooksOnTheWatchAllRemovedAreAllAskedOff() {
+        let held = (0..<201).map { "x\($0)" }
+        storage.heard(report(held.map { ($0, true) }))
+        for id in held { storage.remove(id) }
+        XCTAssertEqual(Set(storage.requests.unwanted), Set(held))
+        XCTAssertEqual(storage.state(of: "x0"), .notOnWatch)
+    }
 }

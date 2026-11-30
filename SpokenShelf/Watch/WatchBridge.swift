@@ -106,8 +106,9 @@ final class WatchStorageOnPhone {
         // last report can be older than its starting on the book.
         if wasWanted || report?.books.contains(where: { $0.id == id }) == true, !next.unwanted.contains(id) {
             next.unwanted.append(id)
-            // Not without end, for a watch that never reports. The
-            // oldest go first, and before any the watch is known to hold.
+            // Not without end, for a watch that never reports: past 200,
+            // the oldest the watch is not known to hold are let go. One
+            // it holds is always kept, however many there are.
             if next.unwanted.count > 200 {
                 let held = Set(report?.books.map(\.id) ?? [])
                 var over = next.unwanted.count - 200
@@ -116,7 +117,6 @@ final class WatchStorageOnPhone {
                     over -= 1
                     return true
                 }
-                if over > 0 { next.unwanted.removeFirst(over) }
             }
         }
         set(next)
