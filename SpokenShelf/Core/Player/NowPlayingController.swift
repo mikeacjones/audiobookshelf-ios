@@ -179,26 +179,38 @@ final class NowPlayingArtworkLoader {
         self.fetch = fetch
     }
 
+    /// Where the cover is fetched from now. Each try reads it afresh, so
+    /// a change of address while tries are pending is followed.
+    private var url: URL?
+    /// Which run of tries is the current one: a run that was cancelled
+    /// and wakes later must not take itself for it.
+    private var run = 0
+
     /// Makes sure the cover of `bookID` is loaded or being loaded.
     /// `onLoad` is called when one arrives later.
-    func load(bookID newID: String?, url: URL?, onLoad: @escaping @MainActor () -> Void) {
+    func load(bookID newID: String?, url newURL: URL?, onLoad: @escaping @MainActor () -> Void) {
         if newID != bookID {
             task?.cancel()
             task = nil
+            run += 1
             image = nil
             bookID = newID
         }
+        url = newURL
         // Have it, or fetching it, or nowhere to fetch it from.
-        guard image == nil, task == nil, let url, let newID else { return }
-        if let hit = cached(url) {
+        guard image == nil, task == nil, let newURL, let newID else { return }
+        if let hit = cached(newURL) {
             image = hit
             return
         }
+        run += 1
+        let thisRun = run
         task = Task { [weak self] in
             var waits = (self?.retryDelays ?? [])[...]
             while !Task.isCancelled {
-                let loaded = await self?.fetch(url)
-                guard let self, !Task.isCancelled, self.bookID == newID else { return }
+                guard let address = self?.url else { break }
+                let loaded = await self?.fetch(address)
+                guard let self, !Task.isCancelled, self.run == thisRun else { return }
                 if let loaded {
                     self.image = loaded
                     self.task = nil
@@ -209,14 +221,16 @@ final class NowPlayingArtworkLoader {
                 try? await Task.sleep(for: wait)
             }
             // Given up for now; the next refresh starts again.
-            if let self, self.bookID == newID { self.task = nil }
+            if let self, self.run == thisRun { self.task = nil }
         }
     }
 
     func reset() {
         task?.cancel()
         task = nil
+        run += 1
         bookID = nil
+        url = nil
         image = nil
     }
 }

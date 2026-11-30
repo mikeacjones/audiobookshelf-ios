@@ -645,7 +645,13 @@ final class AppModel {
         }
         player.progressStore.save(itemId: item.id, duration: item.duration, currentTime: finished ? item.duration : 0,
                                   isFinished: finished, pendingSync: false, updatedAt: now)
-        if player.loadedItem?.id == item.id, !finished, !player.isPlaying { player.seek(to: 0, cause: .reload) }
+        if player.loadedItem?.id == item.id, !finished {
+            // Unplayed means back at the start, also for the book in the
+            // player: it stops there, rather than playing on from where
+            // it was and saving that place again a moment later.
+            if player.isPlaying { player.pause() }
+            player.seek(to: 0, cause: .reload)
+        }
         cache.refreshLocalProgress()
         outbox.submit(.progress(itemID: item.id, update: ProgressPatch(
             duration: item.duration > 0 ? item.duration : nil,

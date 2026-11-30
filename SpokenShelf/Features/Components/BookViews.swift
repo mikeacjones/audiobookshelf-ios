@@ -26,7 +26,8 @@ struct BookGridCell: View {
                         ProgressLine(value: progress.effectiveProgress)
                             .padding(.horizontal, Spacing.s)
                             .padding(.bottom, Spacing.xs + 2)
-                            .padding(.trailing, downloaded ? 22 : 0)
+                            // Clear of the badge, whatever it shows.
+                            .padding(.trailing, downloads.record(for: item.id) != nil ? 22 : 0)
                     }
                 }
             Text(item.title)

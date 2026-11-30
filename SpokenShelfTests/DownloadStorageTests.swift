@@ -112,6 +112,45 @@ final class DownloadStorageTests: XCTestCase {
         XCTAssertEqual(cleanup.removeFinishedFirst(finishedAt: ["again": finished], loadedItemID: nil), ["again"])
     }
 
+    /// One record that cannot be read used to cost every download its
+    /// record, and then, at the sweep for unclaimed files, its audio.
+    func test_oneUnreadableRecordDoesNotLoseTheOthersOrTheirFiles() throws {
+        try seedBook("good", sizes: [1000])
+        try seedBook("other", sizes: [2000])
+        let file = store.directory.appendingPathComponent(DownloadStore.metadataFileName)
+        var list = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [[String: Any]])
+        list.append(["id": "broken", "title": 7])       // not a record
+        try JSONSerialization.data(withJSONObject: list).write(to: file)
+        try Data("audio".utf8).write(to: store.directory.appendingPathComponent("broken - 1.mp3"))
+
+        let reopened = DownloadStore(directory: store.directory)
+        XCTAssertEqual(Set(reopened.records.keys), ["good", "other"], "the readable records are kept")
+        XCTAssertTrue(reopened.couldNotReadRecords)
+        reopened.sweepOrphans()
+        XCTAssertTrue(exists("good - 1.mp3"))
+        XCTAssertTrue(exists("broken - 1.mp3"), "a file that may belong to the unreadable record is left alone")
+    }
+
+    func test_aFileThatIsNotAListOfRecordsLeavesTheAudioAlone() throws {
+        try seedBook("good", sizes: [1000])
+        try Data("not json".utf8).write(to: store.directory.appendingPathComponent(DownloadStore.metadataFileName))
+        let reopened = DownloadStore(directory: store.directory)
+        XCTAssertTrue(reopened.records.isEmpty)
+        reopened.sweepOrphans()
+        XCTAssertTrue(exists("good - 1.mp3"), "nothing is deleted on the evidence of a file that could not be read")
+    }
+
+    func test_aFailedOrPausedDownloadIsNotCountedAsHereOrComing() throws {
+        try seedBook("done", sizes: [10])
+        try seedBook("failed", sizes: [10], status: .failed)
+        try seedBook("paused", sizes: [10], status: .paused)
+        try seedBook("going", sizes: [10], status: .downloading)
+        XCTAssertEqual(store.record(for: "done")?.isHereOrComing, true)
+        XCTAssertEqual(store.record(for: "going")?.isHereOrComing, true)
+        XCTAssertEqual(store.record(for: "failed")?.isHereOrComing, false, "so a series menu offers it again")
+        XCTAssertEqual(store.record(for: "paused")?.isHereOrComing, false)
+    }
+
     func test_loadedBookIsNeverRemoved() throws {
         let finished = Date(timeIntervalSince1970: 1_000_000)
         try seedBook("playing", sizes: [100])
