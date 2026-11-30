@@ -18,6 +18,7 @@ final class AccessibilityAuditTests: XCTestCase {
     static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait]
 
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
+        var unplaced: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
             // Ignore issues in system-drawn views we don't control (the
             // tab bar, search field and AirPlay button).
@@ -40,9 +41,27 @@ final class AccessibilityAuditTests: XCTestCase {
                 if issue.compactDescription.localizedCaseInsensitiveContains("nearly") { return true }
                 if let frame = issue.element?.frame, frame.maxY > app.frame.height - 170 || frame.minY < 130 { return true }
             }
+            // "Potentially inaccessible text" with no element is the audit
+            // reading the screen's pixels: a heading cut in half by the
+            // translucent tab bar reads as text with nothing behind it.
+            // Looked at again below, with the page moved a little.
+            if issue.auditType == .elementDetection, issue.element == nil {
+                unplaced.append(issue.compactDescription)
+                return true
+            }
             XCTFail("\(screen): \(issue.compactDescription) — \(issue.element?.debugDescription.prefix(200) ?? "")")
             return true
         }
+        guard !unplaced.isEmpty else { return }
+        // Text that really is not exposed is still there after a nudge;
+        // text that was only half under the bar is not.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
+        try app.performAccessibilityAudit(for: .elementDetection) { issue in
+            if issue.element == nil { XCTFail("\(screen): \(issue.compactDescription), also with the page moved") }
+            return true
+        }
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 90)))
     }
 
     private func auditAllScreens(appearance: String) throws {
