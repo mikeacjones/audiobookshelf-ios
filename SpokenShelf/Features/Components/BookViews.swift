@@ -131,6 +131,39 @@ struct PlayedMenuItems: View {
     }
 }
 
+/// Send to Apple Watch, or Remove from Apple Watch, for any menu about a
+/// book. Only with a paired watch that has the app. The watch fetches
+/// the book itself, from the server, when its app next runs.
+struct WatchMenuItem: View {
+    let item: LibraryItem
+    @Environment(AppModel.self) private var model
+
+    /// UI tests run the demo library with a stand-in watch.
+    static let pretending = ProcessInfo.processInfo.arguments.contains("-pretendWatch")
+
+    var body: some View {
+        let watch = model.watchStorage
+        // Not in the demo library: a watch cannot sign in to it.
+        if watch.hasWatchApp, !model.isDemo || WatchMenuItem.pretending {
+            switch watch.state(of: item.id) {
+            case .notOnWatch:
+                Button("Send to Apple Watch", systemImage: "applewatch") {
+                    watch.send(item)
+                    model.showToast(watch.isWatchReachable ? "Sending to your watch" : "It will download when SpokenShelf is next open on your watch")
+                }
+            case .refused:
+                Button("Try Sending to Apple Watch Again", systemImage: "applewatch") { watch.send(item) }
+                Button("Don't Send to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
+            case .waiting, .downloading, .onWatch:
+                Button("Remove from Apple Watch", systemImage: "applewatch.slash", role: .destructive) {
+                    watch.remove(item.id)
+                    model.showToast("Removed from your watch")
+                }
+            }
+        }
+    }
+}
+
 /// Where a book stands as a download, in the corner of its cover or
 /// beside its status: nothing when it is not on the device, a circle
 /// filling as it downloads, and the arrow once it is all here. The
@@ -258,6 +291,7 @@ struct BookMenu: ViewModifier {
                 }
                 Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 PlayedMenuItems(item: item)
+                WatchMenuItem(item: item)
                 switch removal {
                 case .continueListening:
                     Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }

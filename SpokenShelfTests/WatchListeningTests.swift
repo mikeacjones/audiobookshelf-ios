@@ -46,6 +46,70 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(report.books[0].isComplete)
     }
 
+    // MARK: What the phone asked for
+
+    private func book(_ id: String) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author") }
+
+    func test_aBookThePhoneAsksForIsDownloadedAndOneItWantsOffIsRemoved() async throws {
+        let id = try await firstBookID()
+        await listening.carryOut(WatchRequests(wanted: [book(id)]))
+        await eventually("the book the phone asked for downloads") { listening.state(of: id) == .downloaded }
+        XCTAssertTrue(listening.refused.isEmpty)
+        XCTAssertTrue(logContains("Asked for by the phone"))
+        // Asked again, nothing more happens.
+        await listening.carryOut(WatchRequests(wanted: [book(id)]))
+        XCTAssertEqual(listening.storageReport.books.map(\.id), [id])
+
+        await listening.carryOut(WatchRequests(wanted: [], unwanted: [id]))
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(listening.dropped.isEmpty, "the phone asked for it to go: nothing to tell the phone")
+    }
+
+    func test_aBookThatDoesNotFitIsRefusedWithTheReasonAndTriedAgainWhenTheLimitIsRaised() async throws {
+        let id = try await firstBookID()
+        listening.storagePolicy.limitBytes = 1
+        await listening.carryOut(WatchRequests(wanted: [book(id)]))
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(listening.refused[id]?.contains("limit") == true, listening.refused[id] ?? "no reason")
+        XCTAssertEqual(listening.storageReport.refused[id], listening.refused[id], "and the phone is told")
+        let attempts = listening.log.entries.filter { $0.text.contains("Asked for by the phone") }.count
+        await listening.carryOut(WatchRequests(wanted: [book(id)]))
+        XCTAssertEqual(listening.log.entries.filter { $0.text.contains("Asked for by the phone") }.count, attempts, "not tried again while nothing has changed")
+
+        // Raised on the phone: the policy arrives with the requests.
+        await listening.carryOut(WatchRequests(wanted: [book(id)], policy: WatchStoragePolicy(limitBytes: nil, removesFinished: true)))
+        await eventually("with room it downloads") { listening.state(of: id) == .downloaded }
+        XCTAssertNil(listening.refused[id])
+        XCTAssertNil(listening.storagePolicy.limitBytes)
+    }
+
+    func test_aBookRemovedOnTheWatchIsNotFetchedAgainAndThePhoneIsTold() async throws {
+        let id = try await firstBookID()
+        let requests = WatchRequests(wanted: [book(id)])
+        await listening.carryOut(requests)
+        await eventually("downloaded") { listening.state(of: id) == .downloaded }
+        listening.removeDownload(bookID: id)          // by hand, on the watch
+        XCTAssertEqual(listening.dropped, [id])
+        XCTAssertEqual(listening.storageReport.dropped, [id])
+        await listening.carryOut(requests)
+        XCTAssertEqual(listening.state(of: id), .notDownloaded, "the phone still asks, and the watch does not fetch it again")
+        // The phone hears and stops asking; the note is cleared.
+        await listening.carryOut(WatchRequests())
+        XCTAssertTrue(listening.dropped.isEmpty)
+    }
+
+    func test_aPolicyFromThePhoneIsTakenOnceAndAChoiceMadeOnTheWatchThenStands() async {
+        let fromPhone = WatchStoragePolicy(limitBytes: 4 * WatchStoragePolicy.gigabyte, removesFinished: false)
+        await listening.carryOut(WatchRequests(policy: fromPhone))
+        XCTAssertEqual(listening.storagePolicy, fromPhone)
+        listening.storagePolicy.limitBytes = WatchStoragePolicy.gigabyte      // changed on the watch
+        await listening.carryOut(WatchRequests(policy: fromPhone))            // the same one arrives again
+        XCTAssertEqual(listening.storagePolicy.limitBytes, WatchStoragePolicy.gigabyte, "not undone by what the phone said before")
+        let newer = WatchStoragePolicy(limitBytes: nil, removesFinished: true)
+        await listening.carryOut(WatchRequests(policy: newer))
+        XCTAssertEqual(listening.storagePolicy, newer, "a new choice on the phone is taken")
+    }
+
     /// Two downloads started together each checked the limit before
     /// either had a record, and both were let through.
     func test_twoDownloadsStartedTogetherDoNotBothPassTheLimit() async throws {

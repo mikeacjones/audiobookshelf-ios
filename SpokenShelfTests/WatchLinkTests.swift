@@ -415,6 +415,17 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(removed, ["1"])
     }
 
+    func test_whatThePhoneAsksForReachesAWatchThatWasAway() async throws {
+        phone.start()
+        let asked = WatchRequests(wanted: [.init(id: "b1", title: "Book 1", author: "A")], unwanted: ["b9"],
+                                  policy: WatchStoragePolicy(limitBytes: nil, removesFinished: false))
+        phone.publish(requests: asked)          // the watch app is not running
+        XCTAssertTrue(watch.requests.isEmpty)
+        watch.start()
+        await settle()
+        XCTAssertEqual(watch.requests, asked, "it is in the context, and there when the watch app starts")
+    }
+
     func test_anUndoIsOfferedOnlyUntilItExpires() {
         let playing = nowPlaying(position: 200, undo: .init(position: 20, expires: t0.addingTimeInterval(15)))
         XCTAssertEqual(playing.undo(at: t0.addingTimeInterval(14))?.position, 20)

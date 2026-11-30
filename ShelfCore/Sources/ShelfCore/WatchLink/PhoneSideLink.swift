@@ -32,6 +32,7 @@ public final class PhoneSideLink {
     private var shelf: WatchShelf?
     private var player: PhonePlayerState?
     private var account: WatchAccountMarker?
+    private var requests: WatchRequests?
     private var context: [String: Data] = [:]
     /// A context the transport refused (the session was not up yet), to be
     /// sent when the watch can next be reached.
@@ -46,6 +47,17 @@ public final class PhoneSideLink {
     }
 
     public var isWatchReachable: Bool { transport.isReachable }
+    /// Whether there is a paired watch with the app on it.
+    public var hasWatchApp: Bool { transport.hasCounterpartApp }
+
+    /// Says what the phone wants on the watch and off it. Kept in the
+    /// context: a watch that is away hears of it when it is back.
+    public func publish(requests: WatchRequests) {
+        guard requests != self.requests else { return }
+        self.requests = requests
+        context[WatchLinkContextKey.requests] = try? encoder.encode(requests)
+        pushContext()
+    }
 
     public func start() {
         transport.activate()

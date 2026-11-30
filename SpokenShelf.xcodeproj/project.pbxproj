@@ -129,6 +129,7 @@
 		9BC2E08BE7DD29C3805D70EF /* CoverImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = FB80E3F6D3286BB5FF0D8737 /* CoverImage.swift */; };
 		9CF9C00341EF77E9F8FBF87C /* demo-cover-li-the-gods-of-mars.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 24AD4FB2C0D8E0A9A001DE97 /* demo-cover-li-the-gods-of-mars.jpg */; };
 		9ECEE5FAD30311AC2C6EABE1 /* demo-audio-scandal-in-bohemia-1.m4a in Resources */ = {isa = PBXBuildFile; fileRef = 4781360E5D3B503C1CE0AC53 /* demo-audio-scandal-in-bohemia-1.m4a */; };
+		9FAA2D3E528EE79EE660D7B7 /* WatchFromPhoneUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C7BFB12C4746896BF328E9 /* WatchFromPhoneUITests.swift */; };
 		A1252B8D48783F59049FB3A5 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11455C38FD8F3767C67BDB3A /* PlaybackIntents.swift */; };
 		A145BF503044AD9C49F73736 /* SettingsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82478FE7E5F716DF46B002F2 /* SettingsStore.swift */; };
 		A333189DD3254CACEEFD5D69 /* DemoCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2980B05C554A7D0F3567AB9D /* DemoCatalog.swift */; };
@@ -173,6 +174,7 @@
 		D19BB094414B70D7DAFA2AAE /* BookViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E4823F69C8AB7B48FCE9D15 /* BookViews.swift */; };
 		D29DA235D4B32D1717698014 /* NowPlayingArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B97429CDB8BFD3E804325B /* NowPlayingArtworkTests.swift */; };
 		D548C14E9E43FAFFA33BB440 /* OFL-JetBrainsMono.txt in Resources */ = {isa = PBXBuildFile; fileRef = D4E3C9DCD5F24B9108DBCAE7 /* OFL-JetBrainsMono.txt */; };
+		D593F8827786F86CD131C1A9 /* WatchStorageOnPhoneTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C27F6A10C29AA81E0185C11E /* WatchStorageOnPhoneTests.swift */; };
 		D6BCC7EF0AF6B5C534A730BE /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8013C41210A4F11496BE929 /* Style.swift */; };
 		D7C09AB81CAB789DB1AEADDE /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3E32248E9D231758686EF4F9 /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg */; };
 		D9331665BE328B89594E45A3 /* OpenIDSignIn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6BE212944B0FA6849E357CEA /* OpenIDSignIn.swift */; };
@@ -420,6 +422,7 @@
 		C089ED385534CF3D76AD4FAE /* demo-cover-li-the-adventures-of-sherlock-holmes.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-adventures-of-sherlock-holmes.jpg"; sourceTree = "<group>"; };
 		C1413D920A72F05C184F0839 /* demo-cover-li-the-secret-adversary.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-secret-adversary.jpg"; sourceTree = "<group>"; };
 		C27DF0FC0DA2BA5D5AA445CD /* SpokenShelfUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SpokenShelfUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C27F6A10C29AA81E0185C11E /* WatchStorageOnPhoneTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchStorageOnPhoneTests.swift; sourceTree = "<group>"; };
 		C3F4386B62BC94071CB3FFBA /* README.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		C808AAE0498B81B9C04183EA /* NowPlayingController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingController.swift; sourceTree = "<group>"; };
 		C9BA79D13D1C84531BB4917B /* BookmarkList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BookmarkList.swift; sourceTree = "<group>"; };
@@ -454,6 +457,7 @@
 		EBB1B4308D9E30EFCD67AF5B /* demo-cover-li-around-the-world-in-eighty-days.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-around-the-world-in-eighty-days.jpg"; sourceTree = "<group>"; };
 		EBBAC62BCE7193BB25D7748F /* demo-catalog.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = "demo-catalog.json"; sourceTree = "<group>"; };
 		EEF77D3D98ACABC05748C6E9 /* AutomaticDownloadsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomaticDownloadsTests.swift; sourceTree = "<group>"; };
+		F0C7BFB12C4746896BF328E9 /* WatchFromPhoneUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchFromPhoneUITests.swift; sourceTree = "<group>"; };
 		F0F4855274C68174B9A8F4D1 /* demo-cover-li-little-men.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-little-men.jpg"; sourceTree = "<group>"; };
 		F12AF08EE3D29D47737E44FD /* Literata-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Literata-SemiBold.ttf"; sourceTree = "<group>"; };
 		F152678A8EEAB9F5561ED78A /* IosevkaTerm-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IosevkaTerm-Bold.ttf"; sourceTree = "<group>"; };
@@ -525,6 +529,7 @@
 				3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */,
 				DFD839F769A6A182F258047C /* WatchLinkTests.swift */,
 				8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */,
+				C27F6A10C29AA81E0185C11E /* WatchStorageOnPhoneTests.swift */,
 			);
 			path = SpokenShelfTests;
 			sourceTree = "<group>";
@@ -713,6 +718,7 @@
 				6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */,
 				A86AC6EAB27C9210E47AF1D1 /* ScreenshotTests.swift */,
 				8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */,
+				F0C7BFB12C4746896BF328E9 /* WatchFromPhoneUITests.swift */,
 			);
 			path = SpokenShelfUITests;
 			sourceTree = "<group>";
@@ -1254,6 +1260,7 @@
 				3E700DF22EBBFBC67155B4A7 /* PerformanceTests.swift in Sources */,
 				BFDE79DE68EF125AE9E69FCB /* ScreenshotTests.swift in Sources */,
 				52D48EA29527FC66C4BFE476 /* SmokeUITests.swift in Sources */,
+				9FAA2D3E528EE79EE660D7B7 /* WatchFromPhoneUITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1362,6 +1369,7 @@
 				2D8C806A93994CC081A6F679 /* WatchLentTokenTests.swift in Sources */,
 				94FBE5DAF6762B274ABBB635 /* WatchLinkTests.swift in Sources */,
 				3DCFCA30F0DE0345542596DC /* WatchListeningTests.swift in Sources */,
+				D593F8827786F86CD131C1A9 /* WatchStorageOnPhoneTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

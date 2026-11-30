@@ -64,6 +64,7 @@ struct BookDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     PlayedMenuItems(item: item)
+                    WatchMenuItem(item: item)
                     if queue.contains(item.id) {
                         Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
                     } else {

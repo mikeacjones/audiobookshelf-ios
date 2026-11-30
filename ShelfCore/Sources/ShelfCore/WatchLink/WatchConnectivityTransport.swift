@@ -32,6 +32,14 @@ public final class WatchConnectivityTransport: NSObject, WatchLinkTransport {
         session.activationState == .activated && session.isReachable
     }
 
+    public var hasCounterpartApp: Bool {
+        #if os(iOS)
+        session.activationState == .activated && session.isPaired && session.isWatchAppInstalled
+        #else
+        true
+        #endif
+    }
+
     public var receivedContext: [String: Data] {
         Self.dataValues(session.receivedApplicationContext)
     }

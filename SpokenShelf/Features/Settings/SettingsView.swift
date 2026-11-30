@@ -133,8 +133,8 @@ struct SettingsView: View {
                 }
 
                 ServerSection()
-                // Only once a watch with the app has been heard from.
-                if model.watchStorage.report != nil {
+                // With a paired watch that has the app, or one heard from.
+                if model.watchStorage.hasWatchApp || model.watchStorage.report != nil {
                     Section {
                         NavigationLink("Apple Watch") { WatchStorageSettingsView() }
                             .accessibilityIdentifier("settings.watch")
@@ -559,41 +559,79 @@ enum DiagnosticsExport {
     }
 }
 
-/// The books on the Apple Watch, as the watch last reported them. The
-/// limit and the finished-book rule are set on the watch; from here a
-/// book can be taken off it while the watch is in reach.
+/// Everything about the Apple Watch's books, from the phone: what is on
+/// it, what is on its way, the room it may take and what happens to
+/// finished books. The watch does the work when its app next runs; this
+/// page says what it last reported and what is still waiting.
 private struct WatchStorageSettingsView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         let storage = model.watchStorage
+        let report = storage.report
+        let policy = storage.policy
         ThemedForm {
-            if let report = storage.report {
-                Section {
-                    LabeledContent("Used", value: report.summary)
-                    LabeledContent("Finished Books", value: report.policy.removesFinished ? "Removed" : "Kept")
-                } footer: {
-                    Text(storage.isWatchReachable
-                         ? "The limit and what happens to finished books are set in Storage on the watch."
-                         : "Your watch is out of reach, so this is what it last reported. Open SpokenShelf on the watch to make changes.")
+            Section {
+                if let report { LabeledContent("Used", value: WatchStorageReport.size(report.usedBytes)) }
+                Picker("Limit", selection: Binding(get: { policy.limitBytes }, set: { limit in
+                    storage.setPolicy(WatchStoragePolicy(limitBytes: limit, removesFinished: policy.removesFinished))
+                })) {
+                    ForEach(WatchStoragePolicy.limitChoices, id: \.self) { choice in
+                        Text(WatchStorageReport.limitName(choice)).tag(choice)
+                    }
                 }
-                Section("On the Watch") {
-                    if report.books.isEmpty {
-                        Text("No books are on the watch.").foregroundStyle(.secondary)
+                .accessibilityIdentifier("watch.settings.limit")
+                Toggle("Remove Finished Books", isOn: Binding(get: { policy.removesFinished }, set: { on in
+                    storage.setPolicy(WatchStoragePolicy(limitBytes: policy.limitBytes, removesFinished: on))
+                }))
+                .accessibilityIdentifier("watch.settings.removeFinished")
+            } footer: {
+                Text(storage.isWatchReachable
+                     ? "Your watch downloads books itself, over its own connection."
+                     : "Your watch is out of reach. Changes are carried out when SpokenShelf is next open on it.")
+            }
+            Section("On the Watch") {
+                let held = (report?.books ?? []).filter { !storage.requests.unwanted.contains($0.id) }
+                if held.isEmpty {
+                    Text(report == nil ? "Your watch has not reported yet." : "No books are on the watch.").foregroundStyle(.secondary)
+                }
+                ForEach(held) { book in
+                    LabeledContent(book.title, value: book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                        .accessibilityIdentifier("watch.settings.held")
+                }
+                // Swipe, or Edit: removing is never only a swipe.
+                .onDelete { offsets in offsets.map { held[$0].id }.forEach(storage.remove) }
+            }
+            let waiting = storage.waiting
+            if !waiting.isEmpty {
+                Section {
+                    ForEach(waiting) { book in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(book.title)
+                            if case .refused(let reason) = storage.state(of: book.id) {
+                                Text(reason).font(.footnote).foregroundStyle(.orange)
+                            } else {
+                                Text(book.author).font(.footnote).foregroundStyle(.secondary)
+                            }
+                        }
+                        .accessibilityIdentifier("watch.settings.waiting")
                     }
-                    ForEach(report.books) { book in
-                        LabeledContent(book.title, value: book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
-                    }
-                    // Swipe, or Edit: removing is never only a swipe.
-                    .onDelete { offsets in offsets.map { report.books[$0].id }.forEach(storage.remove) }
-                    .deleteDisabled(!storage.isWatchReachable)
+                    .onDelete { offsets in offsets.map { waiting[$0].id }.forEach(storage.remove) }
+                } header: {
+                    Text("Waiting to Download")
+                } footer: {
+                    Text("Send a book from its menu: touch and hold a book, or use the menu on its page.")
+                }
+            } else {
+                Section {} footer: {
+                    Text("To put a book on your watch, touch and hold it anywhere in the app, or use the menu on its page, and choose Send to Apple Watch.")
                 }
             }
         }
         .navigationTitle("Apple Watch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if storage.isWatchReachable, storage.report?.books.isEmpty == false { EditButton() }
+            if storage.report?.books.isEmpty == false || !storage.waiting.isEmpty { EditButton() }
         }
         .onAppear { storage.refresh() }
     }

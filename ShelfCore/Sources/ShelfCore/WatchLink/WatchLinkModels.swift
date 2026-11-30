@@ -302,6 +302,41 @@ public struct WatchLentToken: Codable, Equatable, Sendable {
     }
 }
 
+/// What the phone wants the watch to hold, chosen on the phone where
+/// there is room to browse. It travels in the context, so it reaches a
+/// watch whose app was not running, or was out of reach, when the choice
+/// was made; the watch carries it out when it next can.
+public struct WatchRequests: Codable, Equatable, Sendable {
+    public struct Book: Codable, Equatable, Identifiable, Sendable {
+        public let id: String
+        public var title: String
+        public var author: String
+
+        public init(id: String, title: String, author: String) {
+            self.id = id
+            self.title = title
+            self.author = author
+        }
+    }
+
+    /// Books to have on the watch, in the order they were asked for.
+    public var wanted: [Book]
+    /// Books to take off the watch.
+    public var unwanted: [String]
+    /// The storage limit and finished-book rule as last set on the phone;
+    /// nil until it has set them. The watch takes a change of this as its
+    /// own; one made on the watch stands until the phone changes it again.
+    public var policy: WatchStoragePolicy?
+
+    public init(wanted: [Book] = [], unwanted: [String] = [], policy: WatchStoragePolicy? = nil) {
+        self.wanted = wanted
+        self.unwanted = unwanted
+        self.policy = policy
+    }
+
+    public var isEmpty: Bool { wanted.isEmpty && unwanted.isEmpty }
+}
+
 /// A live message between the two ends.
 enum WatchLinkMessage: Codable, Equatable, Sendable {
     case player(PhonePlayerState)
@@ -337,6 +372,7 @@ enum WatchLinkContextKey {
     static let shelf = "shelf"
     static let player = "player"
     static let account = "account"
+    static let requests = "requests"
 }
 
 /// Names files are sent under.

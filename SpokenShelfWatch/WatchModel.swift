@@ -94,7 +94,7 @@ final class WatchModel {
     private func startStorage() {
         guard listening != nil else { return }
         link.onStorageRequest = { [weak self] in self?.reportStorage(evenIfUnchanged: true) }
-        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
+        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id, askedByPhone: true) }
         keepStorage()
     }
 
@@ -107,11 +107,22 @@ final class WatchModel {
             // here, not through the link's one reachability callback,
             // which belongs to the account session.
             _ = link.isPhoneReachable
+            // What the phone asked for, and whether this watch is signed
+            // in to fetch it.
+            _ = link.requests
+            _ = listening.refused
+            _ = listening.dropped
+            _ = account?.status
             return Set(link.shelf.books.filter(\.isFinished).map(\.id))
         } onChange: { [weak self] in
             Task { @MainActor in self?.keepStorage() }
         }
         listening.removeFinished(finished)
+        let requests = link.requests
+        Task { [weak self] in
+            await listening.carryOut(requests)
+            self?.reportStorage()
+        }
         reportStorage()
     }
 
