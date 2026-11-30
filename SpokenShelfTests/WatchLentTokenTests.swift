@@ -169,6 +169,41 @@ final class WatchLentTokenTests: XCTestCase {
         XCTAssertEqual(watchAuth.token, "t2")
     }
 
+    /// The phone has no token to lend and the watch is not signed in.
+    /// Each "no" used to be answered by asking again at once: 447,397
+    /// messages each way in ten seconds.
+    func test_aPhoneWithNothingToLendIsNotAskedOverAndOver() async {
+        phoneToken = nil
+        session.askAgainAfter = 0.5
+        phoneLink.start(); watchLink.start()
+        await session.start()
+        phoneLink.publish(account: marker)
+        try? await Task.sleep(for: .milliseconds(1800))
+        XCTAssertLessThanOrEqual(asked.count, 6, "asked once, then once per quiet period, not in a loop (asked \(asked.count) times)")
+        XCTAssertGreaterThanOrEqual(asked.count, 2, "and it does ask again by itself when the quiet period is over")
+        // The phone becomes able to lend: the next asking signs it in.
+        phoneToken = "t1"
+        await eventually("signed in once the phone can lend") { session.status == .signedIn(username: "sso-user") }
+    }
+
+    /// At launch the check of the saved session waits on the phone when
+    /// the token is refused. The token arriving must end that wait, not
+    /// the timeout.
+    func test_aRelaunchWithARefusedTokenAndThePhoneInReachDoesNotWaitOutTheTimeout() async {
+        await signWatchIn()
+        server.accept(only: "t2")
+        phoneToken = "t2"
+        let relaunchedAuth = AuthStore(keychain: watchKeychain, serverStore: ServerConfigStore(keychain: watchKeychain),
+                                       clientFactory: { config, token in offlineClient(config: config, token: token) })
+        let relaunched = WatchAccountSession(link: watchLink, auth: relaunchedAuth, defaults: sessionDefaults)
+        relaunched.lendingTimeout = .seconds(5)
+        let began = Date()
+        await relaunched.start()
+        XCTAssertLessThan(Date().timeIntervalSince(began), 2, "start returns when the token arrives")
+        XCTAssertEqual(relaunchedAuth.token, "t2")
+        XCTAssertEqual(relaunched.status, .signedIn(username: "sso-user"))
+    }
+
     func test_aPhoneThatCannotRenewLeavesTheWatchWaitingNotSignedOut() async {
         await signWatchIn()
         server.accept(only: "t2")

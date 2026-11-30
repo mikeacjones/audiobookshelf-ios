@@ -56,6 +56,8 @@ public final class WatchAccountSession {
     /// after, the watch asks only when a request of its own is refused,
     /// not each time it looks at its state.
     @ObservationIgnored private var refusedAt: Date?
+    /// How long after such a "no" before the watch asks again unprompted.
+    public var askAgainAfter: TimeInterval = 15
 
     public init(link: WatchSideLink, auth: AuthStore, defaults: UserDefaults = .standard) {
         self.link = link
@@ -78,9 +80,18 @@ public final class WatchAccountSession {
         link.onNoTokenToLend = { [weak self] in
             guard let self else { return }
             self.requestedRevision = nil
-            self.refusedAt = Date()
+            let refused = Date()
+            self.refusedAt = refused
             self.answerBorrowers(nil)
             self.reconcile()
+            // Once, when the quiet period is over: the phone may be able
+            // to lend by then, and nothing else might prompt the asking.
+            Task { [weak self] in
+                guard let wait = self?.askAgainAfter else { return }
+                try? await Task.sleep(for: .seconds(wait + 0.05))
+                guard let self, self.refusedAt == refused else { return }
+                self.reconcile()
+            }
         }
         link.onCredentials = { [weak self] credentials in
             Task { await self?.signIn(with: credentials) }
@@ -145,18 +156,21 @@ public final class WatchAccountSession {
             discardSession()
             status = .signedOut
         case .singleSignOn:
+            let justRefused = refusedAt.map { Date().timeIntervalSince($0) < askAgainAfter } ?? false
             // The phone lends its token; this watch must never renew one.
             installLender()
             if isSignedIn, signedInRevision == marker.revision {
                 status = auth.isWaitingForLender ? .needsPhoneToRenew(username: username) : .signedIn(username: username)
                 // Back in reach with a token that had run out: ask now,
                 // not at the next request that happens to fail.
-                let justRefused = refusedAt.map { Date().timeIntervalSince($0) < 30 } ?? false
                 if auth.isWaitingForLender, link.isPhoneReachable, !justRefused { requestToken(for: marker.revision, refused: auth.token) }
             } else {
                 // A session from an earlier account is not this one.
                 if isSignedIn || signedInRevision != nil { discardSession() }
-                if link.isPhoneReachable {
+                // Not straight after the phone said it has none to lend:
+                // asking again at once got the same answer at once, and
+                // the two went round hundreds of thousands of times.
+                if link.isPhoneReachable, !justRefused {
                     status = .signingIn
                     requestToken(for: marker.revision, refused: nil)
                 } else {
@@ -263,10 +277,16 @@ public final class WatchAccountSession {
         requestedRevision = nil
         auth.serverStore.setLocalURL(lent.localURL)
         auth.serverStore.setCustomHeaders(lent.customHeaders)
-        if isSignedIn, signedInRevision == lent.revision {
-            // Already on this account: a newer token for it. A request
-            // waiting on it stores it; with none waiting, store it here.
-            if borrowers.isEmpty { auth.acceptLentToken(lent.accessToken) } else { answerBorrowers(lent.accessToken) }
+        if !borrowers.isEmpty {
+            // A request is waiting on the phone (at launch, the check of
+            // the saved session itself). For this account, here is its
+            // token; for another, there is none for it, and what follows
+            // the check sorts out the change of account. Either way the
+            // wait ends now and not at the timeout.
+            answerBorrowers(signedInRevision == lent.revision ? lent.accessToken : nil)
+        } else if isSignedIn, signedInRevision == lent.revision {
+            // Already on this account: a newer token for it.
+            auth.acceptLentToken(lent.accessToken)
         } else if !isSigningIn {
             isSigningIn = true
             status = .signingIn
