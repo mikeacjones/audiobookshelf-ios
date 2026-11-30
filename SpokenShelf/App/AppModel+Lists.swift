@@ -46,7 +46,10 @@ extension AppModel {
         watchLists = next
         if keep {
             let count = min(1 + next.extra, unfinishedBooks(of: list).count)
-            showToast(count == 0 ? "Nothing unfinished in it to send yet" : (count == 1 ? "Its next book will be kept on your watch" : "Its next \(count) books will be kept on your watch"))
+            showToast(count == 0 ? "Nothing unfinished in “\(list.name)” to send yet"
+                      : (count == 1 ? "The next book of “\(list.name)” will be kept on your watch" : "The next \(count) books of “\(list.name)” will be kept on your watch"))
+        } else {
+            showToast("“\(list.name)” is no longer kept on your watch")
         }
     }
 
@@ -55,9 +58,18 @@ extension AppModel {
     /// changes. Cheap when nothing differs.
     func refreshWatchLists() {
         guard !watchLists.listIDs.isEmpty || !watchStorage.fromLists.isEmpty else { return }
-        let ids = watchLists.books(in: { [bookLists] in bookLists.list(id: $0)?.bookIDs },
-                                   isFinished: { [cache] in cache.progress(for: $0)?.isFinished == true })
-        watchStorage.setListBooks(ids.compactMap(knownBook))
+        // A list deleted since is no longer kept. Only once the library
+        // has been read: before that, a list not found is not yet gone.
+        if cache.lastSyncAt != nil, watchLists.listIDs.contains(where: { bookLists.list(id: $0) == nil }) {
+            watchLists.listIDs.removeAll { bookLists.list(id: $0) == nil }
+            return                                   // the change runs this again
+        }
+        let lists: (String) -> [String]? = { [bookLists] in bookLists.list(id: $0)?.bookIDs }
+        let isFinished: (String) -> Bool = { [cache] in cache.progress(for: $0)?.isFinished == true }
+        let skipped = watchStorage.skipped
+        let ids = watchLists.books(in: lists, isFinished: isFinished, isPassedOver: { [self] in skipped.contains($0) || knownBook(id: $0) == nil })
+        watchStorage.setListBooks(ids.compactMap { knownBook(id: $0) },
+                                  stillInLists: watchLists.everyUnfinishedBook(in: lists, isFinished: isFinished))
     }
 
     /// Re-resolves whenever a list changes, here or from the server.
@@ -73,7 +85,14 @@ extension AppModel {
     /// Every unfinished book of a series, in order, to the watch.
     func sendToWatch(series books: [LibraryItem]) {
         let unfinished = books.filter { cache.progress(for: $0.id)?.isFinished != true }
-        for book in unfinished where watchStorage.state(of: book.id) == .notOnWatch { watchStorage.send(book) }
-        showToast(unfinished.isEmpty ? "Every book in it is finished" : (unfinished.count == 1 ? "1 book sent to your watch" : "\(unfinished.count) books sent to your watch"))
+        let toSend = unfinished.filter { watchStorage.state(of: $0.id) == .notOnWatch }
+        toSend.forEach(watchStorage.send)
+        if unfinished.isEmpty {
+            showToast("Every book in it is finished")
+        } else if toSend.isEmpty {
+            showToast("Its unfinished books are already on your watch or on their way")
+        } else {
+            showToast(toSend.count == 1 ? "1 book sent to your watch" : "\(toSend.count) books sent to your watch")
+        }
     }
 }

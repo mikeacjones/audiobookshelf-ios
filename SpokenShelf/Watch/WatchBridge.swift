@@ -70,12 +70,16 @@ final class WatchStorageOnPhone {
     /// What the synced lists now call for, in order. Books they newly
     /// call for are asked for; books they no longer do are asked off,
     /// unless the listener sent them by hand.
-    func setListBooks(_ items: [LibraryItem]) {
+    ///
+    /// - Parameter stillInLists: every unfinished book the synced lists
+    ///   hold. A book the listener took off stays off while it is one
+    ///   of these, and the list keeps the next one in its place.
+    func setListBooks(_ items: [LibraryItem], stillInLists: Set<String>) {
         let called = Set(items.map(\.id))
         var next = requests
         var marks = (fromLists, skipped)
-        // A skip lasts while the lists still call for the book.
-        marks.1.formIntersection(called)
+        // A skip lasts while a synced list still holds the book.
+        marks.1.formIntersection(stillInLists)
         for id in marks.0.subtracting(called) {
             marks.0.remove(id)
             guard next.wanted.contains(where: { $0.id == id }) || report?.books.contains(where: { $0.id == id }) == true else { continue }

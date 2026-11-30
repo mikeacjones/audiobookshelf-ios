@@ -262,6 +262,24 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertTrue(storage.skipped.isEmpty)
     }
 
+    /// The on-deck book of a list is taken off by hand. It stays off
+    /// while the list still holds it, and the list's next book takes
+    /// its place on the watch.
+    func test_aSkippedListBookStaysSkippedWhileTheListHoldsItAndTheNextTakesItsPlace() {
+        storage.setListBooks([item("a")], stillInLists: ["a", "b", "c"])
+        storage.heard(report([("a", true)]))
+        storage.remove("a")
+        XCTAssertEqual(storage.skipped, ["a"])
+        // The lists now pass over "a" and call for "b".
+        storage.setListBooks([item("b")], stillInLists: ["a", "b", "c"])
+        XCTAssertEqual(storage.skipped, ["a"], "still in the list: still left off")
+        XCTAssertEqual(storage.state(of: "b"), .waiting)
+        XCTAssertEqual(storage.state(of: "a"), .notOnWatch)
+        // Finished, or gone from the list: the skip is forgotten.
+        storage.setListBooks([item("b")], stillInLists: ["b", "c"])
+        XCTAssertTrue(storage.skipped.isEmpty)
+    }
+
     func test_listMarksAreKeptAcrossLaunchesAndClearedOnSignOut() {
         storage.setListBooks([item("a"), item("b")])
         storage.heard(report([("a", true), ("b", true)]))
@@ -272,5 +290,12 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         storage.clear()
         XCTAssertTrue(make().fromLists.isEmpty)
         XCTAssertTrue(make().skipped.isEmpty)
+    }
+}
+
+private extension WatchStorageOnPhone {
+    /// With the lists holding exactly the books they call for.
+    func setListBooks(_ items: [ShelfCore.LibraryItem]) {
+        setListBooks(items, stillInLists: Set(items.map(\.id)))
     }
 }

@@ -564,6 +564,8 @@ final class AppModel {
         libraryPath = NavigationPath()
         searchPath = NavigationPath()
         auth.signOut()
+        // The account asks nothing more of the watch, by hand or by list.
+        watchLists = WatchListSync()
         watchStorage.clear()
         systemSearch.forget()
         bookLists.canEditCollections = false

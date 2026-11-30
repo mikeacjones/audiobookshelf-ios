@@ -42,4 +42,29 @@ final class WatchListSyncTests: XCTestCase {
         XCTAssertEqual(WatchListSync.name(extra: 0), "Next Book Only")
         XCTAssertEqual(WatchListSync.name(extra: 2), "Next 3 Books")
     }
+
+    /// A book this phone does not have (another library, or gone from
+    /// the server), or one the listener took off the watch, takes no
+    /// place: the list moves on to the next.
+    func test_aBookPassedOverTakesNoPlace() {
+        let sync = WatchListSync(listIDs: ["road"], extra: 0)
+        XCTAssertEqual(sync.books(in: { self.lists[$0] }, isFinished: { _ in false }, isPassedOver: { $0 == "a" }), ["b"])
+        let two = WatchListSync(listIDs: ["road"], extra: 1)
+        XCTAssertEqual(two.books(in: { self.lists[$0] }, isFinished: { $0 == "b" }, isPassedOver: { $0 == "a" }), ["c", "d"])
+        XCTAssertEqual(sync.everyUnfinishedBook(in: { self.lists[$0] }, isFinished: { $0 == "b" }), ["a", "c", "d"], "passed over or not, it is still in the list")
+    }
+
+    func test_aBookTwiceInAListHoldsOnePlace() {
+        let sync = WatchListSync(listIDs: ["twice"], extra: 1)
+        XCTAssertEqual(sync.books(in: { _ in ["a", "a", "c"] }, isFinished: { _ in false }), ["a", "c"])
+    }
+
+    func test_aStoredChoiceWithAMissingOrImpossibleNumberStillLoads() throws {
+        let missing = try JSONDecoder().decode(WatchListSync.self, from: Data(#"{"listIDs":["road"]}"#.utf8))
+        XCTAssertEqual(missing, WatchListSync(listIDs: ["road"], extra: 0))
+        let impossible = try JSONDecoder().decode(WatchListSync.self, from: Data(#"{"listIDs":["road"],"extra":-7}"#.utf8))
+        XCTAssertEqual(impossible.extra, 0)
+        XCTAssertTrue(WatchListSync(listIDs: [], extra: 2).explanation.contains("next 3 unfinished books"))
+        XCTAssertTrue(WatchListSync().explanation.contains("the next unfinished book"))
+    }
 }

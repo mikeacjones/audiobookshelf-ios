@@ -609,7 +609,7 @@ private struct WatchStorageSettingsView: View {
             } header: {
                 Text("Synced Lists")
             } footer: {
-                Text("Your watch keeps the next unfinished book of each list, and moves on as you finish them. To sync a playlist or collection, open it and choose Keep on Apple Watch from its menu.")
+                Text(model.watchLists.explanation)
             }
             Section("On the Watch") {
                 let held = (report?.books ?? []).filter { !storage.requests.unwanted.contains($0.id) }
@@ -617,8 +617,15 @@ private struct WatchStorageSettingsView: View {
                     Text(report == nil ? "Your watch has not reported yet." : "No books are on the watch.").foregroundStyle(.secondary)
                 }
                 ForEach(held) { book in
-                    LabeledContent(book.title, value: book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
-                        .accessibilityIdentifier("watch.settings.held")
+                    LabeledContent {
+                        Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                    } label: {
+                        Text(book.title)
+                        // Why it is there, when the listener did not
+                        // send it themselves.
+                        if storage.fromLists.contains(book.id) { Text("From a synced list") }
+                    }
+                    .accessibilityIdentifier("watch.settings.held")
                 }
                 // Swipe, or Edit: removing is never only a swipe.
                 .onDelete { offsets in offsets.map { held[$0].id }.forEach(storage.remove) }
@@ -632,7 +639,7 @@ private struct WatchStorageSettingsView: View {
                             if case .refused(let reason) = storage.state(of: book.id) {
                                 Text(reason).font(.footnote).foregroundStyle(.orange)
                             } else {
-                                Text(book.author).font(.footnote).foregroundStyle(.secondary)
+                                Text(storage.fromLists.contains(book.id) ? "From a synced list" : book.author).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         .accessibilityIdentifier("watch.settings.waiting")
