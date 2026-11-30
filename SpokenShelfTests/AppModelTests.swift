@@ -128,6 +128,35 @@ final class AppModelTests: XCTestCase {
                        "the player's own record says unfinished once more")
     }
 
+    /// The server keeps a part-played book's fraction when the book is
+    /// put back to its start; the book showed a third heard, at 0:00,
+    /// and stayed in Continue.
+    func test_aPartPlayedBookMarkedUnplayedShowsNothingHeardAndLeavesContinue() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        XCTAssertGreaterThan(model.cache.progress(for: book.id)?.effectiveProgress ?? 0, 0)
+
+        model.markFinished(book, false)
+        await model.syncNow()
+        let onServer = try await model.service.me().progressByItem[book.id]
+        XCTAssertGreaterThan(onServer?.progress ?? 0, 0, "the case being tested: the server still has the old fraction")
+        XCTAssertEqual(onServer?.currentTime, 0)
+        XCTAssertEqual(model.cache.progress(for: book.id)?.effectiveProgress, 0)
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        XCTAssertFalse(after.continueListening.contains { $0.id == book.id })
+    }
+
+    func test_theFractionHeardComesFromThePlaceWhereTheLengthIsKnown() {
+        func progress(time: Double, duration: Double, stored: Double, finished: Bool = false) -> Double {
+            MediaProgress(id: "p", libraryItemId: "b", episodeId: nil, duration: duration, progress: stored, currentTime: time, isFinished: finished,
+                          hideFromContinueListening: nil, lastUpdate: 1, startedAt: nil, finishedAt: nil).effectiveProgress
+        }
+        XCTAssertEqual(progress(time: 0, duration: 600, stored: 0.338), 0, "put back to its start")
+        XCTAssertEqual(progress(time: 150, duration: 600, stored: 0), 0.25)
+        XCTAssertEqual(progress(time: 150, duration: 0, stored: 0.4), 0.4, "with no length, the server's word")
+        XCTAssertEqual(progress(time: 150, duration: 600, stored: 0.1, finished: true), 1)
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)

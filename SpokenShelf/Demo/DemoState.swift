@@ -99,11 +99,16 @@ struct DemoState: Sendable {
         )
         if let duration, duration > 0 { p.duration = duration }
         if let currentTime { p.currentTime = max(0, currentTime) }
+        // As the real server (2.38): a book put back to its start keeps
+        // the fraction it had, whatever fraction is sent with it. Only
+        // a finished book being unfinished resets it.
+        let fractionBefore = p.progress
         if let newProgress {
             p.progress = min(max(newProgress, 0), 1)
         } else if currentTime != nil, p.duration > 0 {
             p.progress = min(p.currentTime / p.duration, 1)
         }
+        if let currentTime, currentTime <= 0 { p.progress = fractionBefore }
         if let isFinished {
             if isFinished, !p.isFinished { p.finishedAt = now }
             if !isFinished { p.finishedAt = nil }
