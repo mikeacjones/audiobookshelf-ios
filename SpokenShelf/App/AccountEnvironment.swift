@@ -81,7 +81,11 @@ struct AccountEnvironment: Sendable {
     /// is not on screen.
     @MainActor
     func makeAuth() -> AuthStore {
-        AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: clientFactory)
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: clientFactory)
+        // A session the server ends does not lock the listener out of
+        // what is already on the phone.
+        auth.keepsAccountWhenSessionEnds = !isDemo
+        return auth
     }
 
     /// The account's library as last synced, over an open store.

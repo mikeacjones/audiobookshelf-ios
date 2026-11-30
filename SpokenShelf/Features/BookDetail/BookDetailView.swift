@@ -254,7 +254,7 @@ private struct PrimaryActions: View {
             .accessibilityIdentifier("detail.play")
             .accessibilitySortPriority(6)
             if !playable {
-                Text("Not downloaded. You can play it when you're back online.")
+                Text(model.notPlayableNote)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

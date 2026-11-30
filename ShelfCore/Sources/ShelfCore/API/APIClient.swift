@@ -19,6 +19,11 @@ public struct APIClient: Sendable {
     /// can't be recovered.
     public var authRecovery: (@Sendable (String?) async -> String?)?
 
+    /// When set and true, nothing is sent: every request fails as it
+    /// would with no connection. For a session the server has ended,
+    /// where a request could only go out with no token and be refused.
+    public var isHeld: (@Sendable () -> Bool)?
+
     public init(
         baseURL: URL,
         token: String?,
@@ -102,6 +107,9 @@ public struct APIClient: Sendable {
     }
 
     private func perform(_ req: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        if isHeld?() == true {
+            throw APIError.transport(underlying: URLError(.userAuthenticationRequired))
+        }
         let (data, response): (Data, URLResponse)
         do {
             (data, response) = try await session.data(for: req)

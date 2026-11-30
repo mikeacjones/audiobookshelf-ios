@@ -206,7 +206,9 @@ private struct ServerSection: View {
                 NavigationLink("Accounts") { AccountsView() }
                     .accessibilityIdentifier("settings.accounts")
             }
-            if case .signedIn(let user) = auth.state {
+            if auth.sessionEnded {
+                SignInAgainNotice()
+            } else if case .signedIn(let user) = auth.state {
                 LabeledContent("Signed In As", value: user.username)
             }
             Button(model.isDemo ? "Leave Demo" : "Sign Out", role: .destructive) { confirmSignOut = true }
