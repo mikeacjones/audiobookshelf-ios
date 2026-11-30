@@ -15,6 +15,9 @@ Store Connect.
 
 - Xcode 27.2 or later (the App Store requires the iOS 27 SDK).
 - XcodeGen: `brew install xcodegen`.
+- Docker, only for regenerating the screenshots (step 4): the screenshot
+  server and the ffmpeg that builds its library run in the Audiobookshelf
+  image.
 - fastlane 2.242 or later, which needs Ruby 3 or later. The Ruby that ships
   with macOS is 2.6 and will not work. Either:
   - `brew install ruby`, put `$(brew --prefix ruby)/bin` first on your `PATH`,
@@ -154,15 +157,60 @@ workflow the exact version (for example `1.0.0`) instead.
    It fails on a missing required file or a field over its limit (name 30,
    subtitle 30, keywords 100, promotional text 170, description 4000, release
    notes 4000 characters) and warns about remaining `REPLACE-ME` placeholders.
-4. **Regenerate the screenshots** if the UI changed. They are taken from the
-   built-in demo library, so no server or credentials are needed:
+4. **Regenerate the screenshots** if the UI changed. They are taken with
+   the app signed in to a local Audiobookshelf server that the scripts
+   build: about 35 public-domain books with public-domain cover art and an
+   invented account (`scripts/screenshots/`, sources in its `SOURCES.md`).
+   Nobody's real server or library is involved. It needs Docker, and the
+   iPhone 18 Pro Max and iPhone 18 Pro simulators. Two more are created if
+   they are missing: "SpokenShelf Screenshots Duo" and "SpokenShelf
+   Screenshots Watch". The script boots what is not running and shuts
+   those down again when it ends.
 
    ```sh
    scripts/capture_screenshots.sh     # or: bundle exec fastlane ios screenshots
    ```
 
-   This writes `fastlane/screenshots/en-US/` for the iPhone 18 Pro Max (6.9")
-   and iPhone Duo simulators. Look through the PNGs and commit them.
+   This builds the library on first use (a few minutes; it downloads the
+   artwork), starts the server, runs `ScreenshotTests` on each iPhone
+   simulator and `WatchScreenshotTests` on the watch simulator, and stops
+   the server. It writes two folders:
+
+   - `fastlane/screenshots-raw/en-US/`: the captures as the simulators
+     took them, eight for each iPhone and up to four for the watch.
+   - `fastlane/screenshots/en-US/`: what is uploaded. Each iPhone capture
+     under its caption, at the capture's own size (1320 x 2868, 1206 x 2622
+     and 1398 x 2034); the watch captures unchanged (416 x 496).
+
+   Captions are in `fastlane/screenshots-raw/captions.json`. After editing
+   one, compose again without a simulator:
+
+   ```sh
+   scripts/capture_screenshots.sh compose   # or: bundle exec fastlane ios compose_screenshots
+   ```
+
+   Look through both folders and commit the second; the raw captures are
+   not kept in the repository. `docs/listing-style.md` says
+   why the set is what it is (sizes, order, captions, the three dark
+   screenshots). To look at the library or the account by hand:
+   `scripts/screenshots/server.sh up`, then the address it prints;
+   `scripts/screenshots/server.sh down` when done.
+
+   Three things to know:
+
+   - The iPhone Duo set is of its outer display. A Duo simulator shows
+     that display only while folded: a new one is, one that has been
+     opened in the Simulator app is not, and no command folds it again.
+     So do not open "SpokenShelf Screenshots Duo" in Simulator; if its
+     captures come out 2006 x 2852 and the composer refuses them, delete
+     that simulator and run again. The inner display (2007 x 2853) is not
+     captured; App Store Connect lists it beside the outer one.
+   - The watch screenshots show the time they were taken. `simctl
+     status_bar` cannot set a watch simulator's clock.
+   - The dark screenshots are made by choosing Dark in the app's own
+     Appearance setting, with the simulator in light. The tests put the
+     setting back to System when they finish; a run that stops half-way
+     can leave it, and the next run resets it before its first capture.
 5. **Archive and upload the binary by hand** (only if Xcode Cloud was not
    used). Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
    `project.yml`, run `xcodegen generate`, and commit both files. In Xcode: select the SpokenShelf scheme
@@ -178,7 +226,7 @@ workflow the exact version (for example `1.0.0`) instead.
    or from GitHub: Actions, "App Store listing", Run workflow. This uploads
    the text, review notes, age rating and screenshots to the version being
    prepared, and replaces all screenshots in App Store Connect with the ones in
-   the repo. Set `DELIVER_SKIP_SCREENSHOTS=true` (or tick the workflow's
+   `fastlane/screenshots/`. Set `DELIVER_SKIP_SCREENSHOTS=true` (or tick the workflow's
    checkbox) to leave the screenshots alone. It never submits for review and
    never releases.
 7. **Submit in App Store Connect.** On the version page, select the build from
@@ -191,6 +239,9 @@ workflow the exact version (for example `1.0.0`) instead.
 App Review does not need an account: the sign-in screen has "Try the Demo
 Library", which opens public-domain audiobooks built into the app with no
 server. `fastlane/metadata/review_information/notes.txt` tells the reviewer so.
+The demo library is separate from the screenshot library above: it ships in
+the app and is kept small, while the screenshot library is only ever on the
+Mac that takes the screenshots.
 
 If you want App Review to see a real server as well, set up a throwaway
 account on a reachable Audiobookshelf server that holds only public-domain
