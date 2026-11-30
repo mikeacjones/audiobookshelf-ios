@@ -152,14 +152,43 @@ targets:
           NSAllowsArbitraryLoads: true
     dependencies:
       - package: ShelfCore
+      # The Smart Stack widget and complication.
+      - target: SpokenShelfWatchWidgets
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf.watchkitapp
+        # The app group holds only the widget's snapshot.
+        CODE_SIGN_ENTITLEMENTS: SpokenShelfWatch/SpokenShelfWatch.entitlements
         # The project-wide settings above describe the iPhone targets.
         SUPPORTED_PLATFORMS: "watchos watchsimulator"
         TARGETED_DEVICE_FAMILY: "4"
         SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+  SpokenShelfWatchWidgets:
+    type: app-extension
+    platform: watchOS
+    deploymentTarget: "26.1"
+    sources:
+      - path: SpokenShelfWatchWidgets
+    info:
+      path: SpokenShelfWatchWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: SpokenShelf
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    dependencies:
+      - package: ShelfCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf.watchkitapp.widgets
+        CODE_SIGN_ENTITLEMENTS: SpokenShelfWatchWidgets/SpokenShelfWatchWidgets.entitlements
+        SUPPORTED_PLATFORMS: "watchos watchsimulator"
+        TARGETED_DEVICE_FAMILY: "4"
+        SKIP_INSTALL: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
   SpokenShelfWatchUITests:
     type: bundle.ui-testing

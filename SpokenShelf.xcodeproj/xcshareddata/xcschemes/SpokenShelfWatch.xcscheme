@@ -1,12 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Scheme
    LastUpgradeVersion = "2700"
-   version = "1.7">
+   version = "1.3">
    <BuildAction
       parallelizeBuildables = "YES"
       buildImplicitDependencies = "YES"
-      buildArchitectures = "Automatic"
-      runPostActionsOnFailure = "NO">
+      buildArchitectures = "Automatic">
       <BuildActionEntries>
          <BuildActionEntry
             buildForTesting = "YES"
@@ -42,8 +41,7 @@
       buildConfiguration = "Debug"
       selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB"
       selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB"
-      shouldUseLaunchSchemeArgsEnv = "YES"
-      onlyGenerateCoverageForSpecifiedTargets = "NO">
+      shouldUseLaunchSchemeArgsEnv = "YES">
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
@@ -55,8 +53,7 @@
       </MacroExpansion>
       <Testables>
          <TestableReference
-            skipped = "NO"
-            parallelizable = "NO">
+            skipped = "NO">
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "71E044B97FF2410C369D84CA"
@@ -66,8 +63,6 @@
             </BuildableReference>
          </TestableReference>
       </Testables>
-      <CommandLineArguments>
-      </CommandLineArguments>
    </TestAction>
    <LaunchAction
       buildConfiguration = "Debug"
@@ -85,7 +80,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AEE592F7ED3B80A18EF4605F"
             BuildableName = "SpokenShelfWatch.app"
-            BlueprintName = "SpokenShelfWatch"
             ReferencedContainer = "container:SpokenShelf.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -102,7 +96,6 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "AEE592F7ED3B80A18EF4605F"
             BuildableName = "SpokenShelfWatch.app"
-            BlueprintName = "SpokenShelfWatch"
             ReferencedContainer = "container:SpokenShelf.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>

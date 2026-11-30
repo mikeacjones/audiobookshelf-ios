@@ -1,6 +1,7 @@
 import Observation
 import ShelfCore
 import WatchKit
+import WidgetKit
 
 /// What the watch app's screens draw from: the link to the phone, and one
 /// place to send a command from with the same feedback everywhere.
@@ -68,6 +69,7 @@ final class WatchModel {
     func start() async {
         link.start()
         demoPhone?.start()
+        keepWidget()
         #if DEBUG
         if let (server, auth, phone) = testServer {
             await auth.signIn(url: server.url, username: server.user, password: server.password)
@@ -183,6 +185,46 @@ final class WatchModel {
         if let error = listening.lastError {
             notice = error
             WKInterfaceDevice.current().play(.failure)
+        }
+    }
+
+    // MARK: The widget
+
+    /// What the widget should show now: the watch's own player when Now
+    /// Playing is on it, else the phone's.
+    var widgetSnapshot: WatchWidgetSnapshot {
+        if source == .watch, let player = listening?.player, let item = player.loadedItem {
+            return WatchWidgetSnapshot(bookID: item.id, title: item.title, author: item.authorName,
+                                       position: player.currentTime, duration: player.duration, isPlaying: player.isPlaying)
+        }
+        return WatchWidgetSnapshot(phone: link.player)
+    }
+
+    @ObservationIgnored private var lastWidgetSnapshot: WatchWidgetSnapshot?
+
+    /// Writes the widget's snapshot whenever it would look different,
+    /// and asks the system to redraw it.
+    private func keepWidget() {
+        let snapshot = withObservationTracking { widgetSnapshot } onChange: { [weak self] in
+            Task { @MainActor in self?.keepWidget() }
+        }
+        guard lastWidgetSnapshot.map(snapshot.looksDifferent(from:)) ?? true else { return }
+        lastWidgetSnapshot = snapshot
+        snapshot.save()
+        WidgetCenter.shared.reloadTimelines(ofKind: WatchWidgetSnapshot.kind)
+    }
+
+    /// The widget was tapped: carry on listening. On the watch when the
+    /// book is here, else on the phone.
+    func resumeFromWidget() async {
+        let snapshot = widgetSnapshot
+        guard let bookID = snapshot.bookID else { return }
+        if source == .watch, let player = listening?.player, player.loadedItem?.id == bookID {
+            if !player.isPlaying { player.play() }
+        } else if let listening, listening.state(of: bookID) == .downloaded {
+            await playOnWatch(bookID)
+        } else if link.player?.isPlaying != true {
+            send(.play)
         }
     }
 
