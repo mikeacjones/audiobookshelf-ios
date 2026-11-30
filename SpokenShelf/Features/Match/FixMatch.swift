@@ -31,6 +31,7 @@ struct FixMatchSheet: View {
     @State private var isSearching = false
     @State private var message: String?
     @State private var search: Task<Void, Never>?
+    @FocusState private var isTyping: Bool
 
     private static let providerKey = "match.provider"
 
@@ -45,8 +46,10 @@ struct FixMatchSheet: View {
                 } else {
                     Section {
                         TextField("Title", text: $title)
+                            .focused($isTyping)
                             .accessibilityIdentifier("match.title")
                         TextField("Author", text: $author)
+                            .focused($isTyping)
                             .textContentType(.name)
                             .accessibilityIdentifier("match.author")
                         if !providers.isEmpty {
@@ -102,7 +105,11 @@ struct FixMatchSheet: View {
         title = item.title
         author = item.authorName
         guard !cache.isOffline, !auth.sessionEnded else { return }
-        providers = (try? await model.service.matchProviders()) ?? []
+        do {
+            providers = try await model.service.matchProviders()
+        } catch {
+            message = "Your server couldn't be reached just now."
+        }
         let remembered = model.settingsDefaults.string(forKey: Self.providerKey)
         provider = providers.first { $0.value == remembered }?.value
             ?? providers.first { $0.value == "audible" }?.value
@@ -113,6 +120,10 @@ struct FixMatchSheet: View {
         guard !isSearching else { return }
         isSearching = true
         message = nil
+        // The last search's answer is not this one's, and the keyboard
+        // would sit over the results.
+        results = nil
+        isTyping = false
         model.settingsDefaults.set(provider, forKey: Self.providerKey)
         let service = model.service
         let (title, author, provider, id) = (title, author, provider, item.id)
@@ -125,7 +136,7 @@ struct FixMatchSheet: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 results = nil
-                message = "The search didn't work. Your server may not be able to reach that source just now."
+                message = "The search didn't work, or took too long. Try again, or try another source."
             }
         }
     }
@@ -134,17 +145,23 @@ struct FixMatchSheet: View {
 /// One search result: enough to tell editions apart.
 private struct MatchRow: View {
     let match: BookMatch
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At the accessibility sizes there is no room for the picture
+        // beside the words, and the words are not cut short.
+        let large = typeSize.isAccessibilitySize
         HStack(alignment: .top, spacing: Spacing.m) {
-            MatchCover(address: match.cover)
-                .frame(width: 56, height: 56)
+            if !large {
+                MatchCover(address: match.cover)
+                    .frame(width: 56, height: 56)
+            }
             VStack(alignment: .leading, spacing: 2) {
-                Text(match.title ?? "Untitled").lineLimit(2)
-                if let author = match.author { Text(author).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
-                if let narrator = match.narrator { Text("Read by \(narrator)").font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                Text(match.title ?? "Untitled").lineLimit(large ? nil : 2)
+                if let author = match.author { Text(author).font(.footnote).foregroundStyle(.secondary).lineLimit(large ? nil : 1) }
+                if let narrator = match.narrator { Text("Read by \(narrator)").font(.footnote).foregroundStyle(.secondary).lineLimit(large ? nil : 1) }
                 let facts = [match.publishedYear, match.durationMinutes.map(Self.length), match.series.first.map(MatchChanges.shown)].compactMap { $0 }
-                if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                if !facts.isEmpty { Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(large ? nil : 1) }
             }
         }
         .accessibilityElement(children: .combine)
@@ -218,7 +235,7 @@ private struct MatchReview: View {
                             Toggle(isOn: binding(field)) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(field.new)
-                                    Text(Self.seriesNote(field)).font(.footnote).foregroundStyle(.secondary)
+                                    Text(Self.seriesNote(changes.fields.first { $0.id == field.id } ?? field)).font(.footnote).foregroundStyle(.secondary)
                                 }
                             }
                             .accessibilityIdentifier("match.series")
@@ -263,9 +280,12 @@ private struct MatchReview: View {
         }
     }
 
+    /// What the line means as it is set: where the book stands, and
+    /// what leaving the switch as it is will do.
     private static func seriesNote(_ field: MatchChanges.Field) -> String {
-        if field.old.isEmpty { return "Not in it now" }
-        return field.old == field.new ? "In it now" : "Now \(field.old)"
+        if field.old.isEmpty { return field.isOn ? "Not in it now · will be added" : "Not in it now" }
+        if !field.isOn { return "In it now · will be taken out" }
+        return field.old.caseInsensitiveCompare(field.new) == .orderedSame ? "In it now" : "Now \(field.old)"
     }
 
     private func binding(_ field: MatchChanges.Field) -> Binding<Bool> {
@@ -297,16 +317,18 @@ private struct MatchReview: View {
 /// A field's name, what it is now, and what it would become.
 private struct FieldLabel: View {
     let field: MatchChanges.Field
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        let large = typeSize.isAccessibilitySize
         VStack(alignment: .leading, spacing: 2) {
             Text(field.label).font(.footnote).foregroundStyle(.secondary)
             if field.kind == .cover {
                 MatchCover(address: field.new).frame(width: 96, height: 96)
             } else {
-                Text(shown(field.new)).lineLimit(field.kind == .description ? 4 : 2)
+                Text(shown(field.new)).lineLimit(field.kind == .description ? (large ? 8 : 4) : (large ? nil : 2))
                 if !field.old.isEmpty {
-                    Text("Now: \(shown(field.old))").font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    Text("Now: \(shown(field.old))").font(.footnote).foregroundStyle(.secondary).lineLimit(large ? 4 : 2)
                 }
             }
         }

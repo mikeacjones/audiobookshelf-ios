@@ -42,22 +42,30 @@ public struct MatchChanges: Equatable, Sendable {
     private let currentSeries: [BookMatch.Series]
 
     public init(current: LibraryItem, match: BookMatch, mayChangeCover: Bool) {
+        // A series a result names twice is one series: the first stands.
+        var match = match
+        var named = Set<String>()
+        match.series = match.series.filter { named.insert(SeriesKey.of($0.name)).inserted }
         self.match = match
         let metadata = current.media.metadata
         var fields: [Field] = []
-        func add(_ kind: Kind, _ label: String, old: String?, new: String?) {
+        /// - Parameter same: how the two are compared, where being
+        ///   written differently is not being different.
+        func add(_ kind: Kind, _ label: String, old: String?, new: String?, same: (String, String) -> Bool = { $0 == $1 }) {
             let new = new?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let old = old?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !new.isEmpty, new != old else { return }
+            guard !new.isEmpty, !same(new, old) else { return }
             fields.append(Field(kind: kind, label: label, old: old, new: new, isOn: true))
         }
+        // The same names in another order are the same names.
+        let sameNames: (String, String) -> Bool = { Set(Self.names($0).map { $0.lowercased() }) == Set(Self.names($1).map { $0.lowercased() }) }
         if mayChangeCover, let cover = match.cover, URL(string: cover) != nil {
             fields.append(Field(kind: .cover, label: "Cover", old: "", new: cover, isOn: true))
         }
         add(.title, "Title", old: metadata.title, new: match.title)
         add(.subtitle, "Subtitle", old: metadata.subtitle, new: match.subtitle)
-        add(.author, "Author", old: current.authorName, new: Self.names(match.author).joined(separator: ", "))
-        add(.narrator, "Narrator", old: current.narratorName, new: Self.names(match.narrator).joined(separator: ", "))
+        add(.author, "Author", old: current.authorName, new: Self.names(match.author).joined(separator: ", "), same: sameNames)
+        add(.narrator, "Narrator", old: current.narratorName, new: Self.names(match.narrator).joined(separator: ", "), same: sameNames)
 
         let now = current.seriesMemberships.map { BookMatch.Series(name: $0.name, sequence: $0.sequence) }
         currentSeries = now
@@ -72,9 +80,10 @@ public struct MatchChanges: Equatable, Sendable {
 
         add(.year, "Year", old: metadata.publishedYear, new: match.publishedYear)
         add(.publisher, "Publisher", old: metadata.publisher, new: match.publisher)
-        add(.description, "Description", old: metadata.description, new: match.description)
-        add(.genres, "Genres", old: metadata.genres?.joined(separator: ", "), new: match.genres.joined(separator: ", "))
-        add(.tags, "Tags", old: current.media.tags?.joined(separator: ", "), new: match.tags.joined(separator: ", "))
+        // The same words with and without their markup are the same.
+        add(.description, "Description", old: metadata.description, new: match.description) { Self.plain($0) == Self.plain($1) }
+        add(.genres, "Genres", old: metadata.genres?.joined(separator: ", "), new: match.genres.joined(separator: ", "), same: sameNames)
+        add(.tags, "Tags", old: current.media.tags?.joined(separator: ", "), new: match.tags.joined(separator: ", "), same: sameNames)
         add(.language, "Language", old: metadata.language, new: match.language)
         add(.asin, "ASIN", old: metadata.asin, new: match.asin)
         add(.isbn, "ISBN", old: metadata.isbn, new: match.isbn)
@@ -87,9 +96,34 @@ public struct MatchChanges: Equatable, Sendable {
         return "\(series.name) #\(sequence)"
     }
 
-    /// "Jane Austen, Lulu Raczka" as names.
+    /// "Jane Austen, Lulu Raczka" as names. A piece that is only the
+    /// tail of a name ("Jr.", "III", "PhD") stays with the name before
+    /// it: "Martin Luther King, Jr." is one person.
     static func names(_ joined: String?) -> [String] {
-        (joined ?? "").components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var names: [String] = []
+        for piece in (joined ?? "").components(separatedBy: ",").map({ $0.trimmingCharacters(in: .whitespaces) }) where !piece.isEmpty {
+            if let last = names.last, nameTails.contains(piece.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))) {
+                names[names.count - 1] = "\(last), \(piece)"
+            } else {
+                names.append(piece)
+            }
+        }
+        return names
+    }
+
+    private static let nameTails: Set<String> = ["jr", "sr", "ii", "iii", "iv", "phd", "ph.d", "md", "m.d", "esq", "obe", "cbe", "mbe"]
+
+    /// Text without its markup or runs of space, for comparing.
+    static func plain(_ text: String) -> String {
+        var result = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+        for (entity, character) in ["&amp;": "&", "&nbsp;": " ", "&quot;": "\"", "&#39;": "'", "&lt;": "<", "&gt;": ">"] {
+            result = result.replacingOccurrences(of: entity, with: character)
+        }
+        return result.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private enum SeriesKey {
+        static func of(_ name: String) -> String { name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
     }
 
     /// The series the book will be in with the lines as they are set.

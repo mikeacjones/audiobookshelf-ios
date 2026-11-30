@@ -139,4 +139,36 @@ final class MatchChangesTests: XCTestCase {
         XCTAssertNil(results[2].title)
         XCTAssertNotEqual(results[0].id, results[1].id)
     }
+
+    func test_aNameWithATailIsOnePerson() {
+        var match = audible
+        match.author = "Martin Luther King, Jr., Coretta Scott King, Henry Louis Gates, PhD"
+        let update = MatchChanges(current: book(), match: match, mayChangeCover: false).update
+        XCTAssertEqual(update.metadata?.authors?.map(\.name), ["Martin Luther King, Jr.", "Coretta Scott King", "Henry Louis Gates, PhD"])
+    }
+
+    func test_whatIsOnlyWrittenDifferentlyIsNotOfferedAsAChange() {
+        var match = audible
+        match.narrator = "Peter Serafinowicz, colin morgan"
+        match.genres = ["Comedy & Humor", "Science Fiction & Fantasy"]
+        match.description = "<p>The first   Discworld novel &amp; more.</p>"
+        var metadata: [String: Any] = ["title": "The Colour of Magic", "authorName": "Terry Pratchett", "narratorName": "Colin Morgan, Peter Serafinowicz",
+                                       "genres": ["Science Fiction & Fantasy", "Comedy & Humor"], "description": "The first Discworld novel & more."]
+        metadata["publishedYear"] = "2022"
+        let json: [String: Any] = ["id": "b", "libraryId": "lib", "mediaType": "book", "addedAt": 0, "media": ["id": "m", "metadata": metadata]]
+        let current = try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        let labels = MatchChanges(current: current, match: match, mayChangeCover: false).fields.map(\.label)
+        XCTAssertFalse(labels.contains("Narrator"), "the same narrators in another order")
+        XCTAssertFalse(labels.contains("Genres"))
+        XCTAssertFalse(labels.contains("Description"), "the same words with their markup")
+    }
+
+    func test_aSeriesAResultNamesTwiceIsOneLine() {
+        var match = audible
+        match.series = [.init(name: "Discworld", sequence: "1"), .init(name: "discworld", sequence: "2")]
+        let changes = MatchChanges(current: book(), match: match, mayChangeCover: false)
+        XCTAssertEqual(changes.fields.filter { $0.label == "Series" }.count, 1)
+        XCTAssertEqual(Set(changes.fields.map(\.id)).count, changes.fields.count, "every line has its own identity")
+        XCTAssertEqual(changes.update.metadata?.series, [.init(name: "Discworld", sequence: "1")])
+    }
 }

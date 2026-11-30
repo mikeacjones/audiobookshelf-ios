@@ -210,7 +210,7 @@ public struct LibraryService: Sendable {
     /// Searches a provider for a book. The server does the asking; this
     /// can take several seconds.
     public func searchMatches(title: String, author: String, provider: String, itemID: String) async throws -> [BookMatch] {
-        try await client.get("/api/search/books", query: [
+        try await client.getPatiently("/api/search/books", query: [
             URLQueryItem(name: "title", value: title), URLQueryItem(name: "author", value: author),
             URLQueryItem(name: "provider", value: provider), URLQueryItem(name: "id", value: itemID),
         ])

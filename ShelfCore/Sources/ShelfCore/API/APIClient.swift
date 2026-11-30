@@ -3,7 +3,7 @@ import Foundation
 public struct APIClient: Sendable {
     public let baseURL: URL
     public let token: String?
-    public let session: URLSession
+    public private(set) var session: URLSession
     public let decoder: JSONDecoder
     public let encoder: JSONEncoder
     /// The server's custom headers, added to every request. Never logged.
@@ -50,6 +50,24 @@ public struct APIClient: Sendable {
     private static let sharedSession: URLSession = {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 20
+        cfg.waitsForConnectivity = false
+        // No cookies. The server sets a refresh-token cookie for its web
+        // client and reads it ahead of the header this app sends; one
+        // jar for every account would hand the server the last
+        // account's cookie with another account's request, and signing
+        // one account out would end the other's session.
+        cfg.httpCookieStorage = nil
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieAcceptPolicy = .never
+        return URLSession(configuration: cfg)
+    }()
+
+    /// The same, for the few requests the server answers only after
+    /// asking someone else (a search of a book source), which can take
+    /// most of a minute.
+    private static let patientSession: URLSession = {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 90
         cfg.waitsForConnectivity = false
         // No cookies. The server sets a refresh-token cookie for its web
         // client and reads it ahead of the header this app sends; one
@@ -158,6 +176,16 @@ public struct APIClient: Sendable {
     public func get<R: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> R {
         let req = try request("GET", path: path, query: query, body: nil)
         return try await send(req)
+    }
+
+    /// A GET that waits up to a minute and a half for its answer.
+    public func getPatiently<R: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> R {
+        var patient = self
+        // Only in place of the app's own session: a session a test or
+        // the demo supplied answers by itself and is kept.
+        if session === Self.sharedSession { patient.session = Self.patientSession }
+        let req = try patient.request("GET", path: path, query: query, body: nil)
+        return try await patient.send(req)
     }
 
     public func post<B: Encodable, R: Decodable>(_ path: String, body: B, query: [URLQueryItem] = [], headers: [String: String] = [:]) async throws -> R {
