@@ -80,4 +80,7 @@ fastlane/test_output
 
 # The screenshot library and its server's data (scripts/screenshots/)
 .screenshot-library/
+# Raw simulator captures; the composed set in fastlane/screenshots is what
+# is kept. captions.json beside them is tracked.
+fastlane/screenshots-raw/*/
 __pycache__/

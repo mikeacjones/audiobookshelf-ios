@@ -1,31 +1,13 @@
-SpokenShelf is now on Apple Watch, and the iPhone app has grown in most places.
+SpokenShelf is now on Apple Watch.
 
 After updating from 1.0 you will need to sign in again and download your books again. Listening progress already on your server is kept.
 
-Apple Watch
-- Control the iPhone's player from your wrist, or download books to the watch and listen with the phone left behind.
-- Send a book to the watch from the iPhone, or keep a playlist or collection there: when you finish a book, the next one takes its place.
-- A Now Listening widget for the Smart Stack and for watch faces.
-
-Library
-- Make and edit playlists and collections in the app, also when offline.
-- Bookmarks have their own screen across every book and appear in Search. A bookmark's note can be transcribed from the passage, on the device.
-- Use several accounts, on one server or many. Each has its own library and downloads, and All Accounts shows them together.
+- Apple Watch: control the iPhone's player from your wrist, or download books to the watch and listen with the phone left behind. Send books from the iPhone, or keep a playlist on the watch.
+- Playlists and collections: make and edit them in the app, also when offline.
+- Bookmarks have their own screen, and a note can be transcribed from the passage, on the device.
+- Several accounts, on one server or many.
 - Listening on another device, new books and changed lists show up while the app is open.
-- Fix Match corrects a wrongly matched book from the app, for accounts allowed to edit.
-
-Downloads
-- A cover shows its download filling. Home lists unfinished downloads, with pause, resume and cancel.
-- A series can download its next three books, its unplayed books, or all of them.
-- A book you had finished before is no longer removed straight after you download it again.
-
-Player
-- The sleep timer can stop after several chapters, chime when it stops, and rewind a little afterwards.
-- Time left can be shown at your playback speed.
-- Mark as Played and Mark as Unplayed replace the single finished switch.
-
-Appearance and settings
-- Thirty colour themes, up from twenty, and nine typefaces, up from six.
-- Larger covers on Home, and covers or a list wherever books are shown.
+- Downloads: a cover shows its download filling, and Home lists downloads under way, with pause, resume and cancel.
+- Sleep timer: stop after several chapters, with a chime and a short rewind.
+- Thirty colour themes and nine typefaces, larger covers on Home, and a list wherever books are shown.
 - Settings stay the same across your devices through iCloud; you can turn this off.
-- Home Screen quick actions, more Shortcuts actions, and optional Spotlight search for your books.

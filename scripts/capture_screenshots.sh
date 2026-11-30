@@ -48,6 +48,9 @@ WATCH="${WATCH_SIMULATOR:-SpokenShelf Screenshots Watch}"
 WATCH_TYPE=com.apple.CoreSimulator.SimDeviceType.Apple-Watch-Series-12-46mm
 
 WORK="$(mktemp -d)"
+# Build products: a folder of this run's own unless one is given, so a
+# capture never shares derived data with other builds on this Mac.
+DERIVED="${SCREENSHOT_DERIVED_DATA:-$WORK/derived}"
 STARTED_SERVER=0
 cleanup() {
   rm -rf "$WORK"
@@ -114,7 +117,7 @@ for device in "${DEVICES[@]}"; do
   result="$WORK/$slug.xcresult"
   set +e
   xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
-    -destination "platform=iOS Simulator,name=$device" \
+    -destination "platform=iOS Simulator,name=$device" -derivedDataPath "$DERIVED" \
     -only-testing:SpokenShelfUITests/ScreenshotTests \
     -resultBundlePath "$result" test > "$WORK/$slug.log" 2>&1
   status=$?
@@ -142,7 +145,7 @@ if [ -z "${SKIP_WATCH:-}" ]; then
   xcrun simctl bootstatus "$WATCH" -b >/dev/null
   xcrun simctl status_bar "$WATCH" override --time "9:41" 2>/dev/null || true
 
-  derived="$WORK/watch-derived"
+  derived="$DERIVED"
   xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
     -destination "platform=watchOS Simulator,name=$WATCH" -derivedDataPath "$derived" \
     build-for-testing > "$WORK/watch-build.log" 2>&1 || { tail -40 "$WORK/watch-build.log"; echo "The watch app did not build" >&2; exit 1; }

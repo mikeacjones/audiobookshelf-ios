@@ -187,7 +187,8 @@ workflow the exact version (for example `1.0.0`) instead.
    scripts/capture_screenshots.sh compose   # or: bundle exec fastlane ios compose_screenshots
    ```
 
-   Look through both folders and commit them. `docs/listing-style.md` says
+   Look through both folders and commit the second; the raw captures are
+   not kept in the repository. `docs/listing-style.md` says
    why the set is what it is (sizes, order, captions, the three dark
    screenshots). To look at the library or the account by hand:
    `scripts/screenshots/server.sh up`, then the address it prints;
