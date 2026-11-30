@@ -141,6 +141,7 @@
 		A41B48E2138A8C0E3908AD3B /* demo-cover-li-the-adventures-of-sherlock-holmes.jpg in Resources */ = {isa = PBXBuildFile; fileRef = C089ED385534CF3D76AD4FAE /* demo-cover-li-the-adventures-of-sherlock-holmes.jpg */; };
 		A658E0B47A3D21D1D79E12BF /* AppIntents+App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A9E6D672A5556672AE750B8 /* AppIntents+App.swift */; };
 		AB71E5008FBC8493E6DC7BEF /* Literata-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = F12AF08EE3D29D47737E44FD /* Literata-SemiBold.ttf */; };
+		AC0982C1163A057A48E296A3 /* WatchListSyncTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06A209A20F3CD4B19BCBD064 /* WatchListSyncTests.swift */; };
 		ACC9CD1B7B6F39AFCF9CC50B /* demo-cover-li-emile.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FBFFA6FB2850890E26455577 /* demo-cover-li-emile.jpg */; };
 		AEDC410F095D11E008B93E33 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 886370F7D01464F2B3E2F9C2 /* PlayerView.swift */; };
 		AF72FCC08B2FAA2EF279711E /* demo-cover-li-the-mysterious-affair-at-styles.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D226183925ACB244149DBE60 /* demo-cover-li-the-mysterious-affair-at-styles.jpg */; };
@@ -171,6 +172,7 @@
 		C36A9036D8A223B85901DE19 /* CoverImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFBE495C8AC4E7327EA056CC /* CoverImageCache.swift */; };
 		C5D8941C17B44A8B74BB3246 /* SpokenShelfWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BA64892300574140E041B4F /* SpokenShelfWatchApp.swift */; };
 		C6DD2ACD46382204669EF5B9 /* ServerAddressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0B02B237D9462F03D97E7A3 /* ServerAddressTests.swift */; };
+		C7AC48D23505BAE8BAFDE152 /* WatchListSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = 673D196916D98582AFA06423 /* WatchListSync.swift */; };
 		C888681517E1E01228D9C2F2 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72700C0FE52A482E8EDD5021 /* AppDelegate.swift */; };
 		CAFA9CCC46F53366E25494B2 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5B27295607B2661D289E243F /* Assets.xcassets */; };
 		CD0933249EA0AF4C35A410EE /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B43D0C58709A522B05FC737 /* NowPlayingView.swift */; };
@@ -298,6 +300,7 @@
 		042D2B1AEB669FCE154562BF /* Manrope-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-SemiBold.ttf"; sourceTree = "<group>"; };
 		0541484938E9FAA22495B5A6 /* ModelDecodingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelDecodingTests.swift; sourceTree = "<group>"; };
 		056998F54B49C33E4FDD7BB6 /* AppFonts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppFonts.swift; sourceTree = "<group>"; };
+		06A209A20F3CD4B19BCBD064 /* WatchListSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchListSyncTests.swift; sourceTree = "<group>"; };
 		07B66DA9FDDA0422AF2EA747 /* demo-cover-li-the-sign-of-the-four.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-sign-of-the-four.jpg"; sourceTree = "<group>"; };
 		08BCE7A888D8C9251BC5B37A /* Manrope-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Bold.ttf"; sourceTree = "<group>"; };
 		09646F737697E54F7FA67D22 /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
@@ -374,6 +377,7 @@
 		6276DB8514BFA9EF044E935B /* Literata-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Literata-Regular.ttf"; sourceTree = "<group>"; };
 		643F76B47DA11838EAF16729 /* ShelfCoreNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShelfCoreNames.swift; sourceTree = "<group>"; };
 		64D72CE4D850E01B9D5AB193 /* LiveSignInUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSignInUITests.swift; sourceTree = "<group>"; };
+		673D196916D98582AFA06423 /* WatchListSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchListSync.swift; sourceTree = "<group>"; };
 		6A0FF4468316BFE423815C55 /* AppLifecycle+iPhone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppLifecycle+iPhone.swift"; sourceTree = "<group>"; };
 		6A9E6D672A5556672AE750B8 /* AppIntents+App.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppIntents+App.swift"; sourceTree = "<group>"; };
 		6AA43EC318FEF1EEEB6259D8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -571,6 +575,7 @@
 				3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */,
 				DFD839F769A6A182F258047C /* WatchLinkTests.swift */,
 				8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */,
+				06A209A20F3CD4B19BCBD064 /* WatchListSyncTests.swift */,
 				C27F6A10C29AA81E0185C11E /* WatchStorageOnPhoneTests.swift */,
 				F6E8CB6586BCA581953EBA29 /* WatchWidgetSnapshotTests.swift */,
 			);
@@ -679,6 +684,7 @@
 			isa = PBXGroup;
 			children = (
 				822884F8BA5697ADCA097EA8 /* WatchBridge.swift */,
+				673D196916D98582AFA06423 /* WatchListSync.swift */,
 			);
 			path = Watch;
 			sourceTree = "<group>";
@@ -1415,6 +1421,7 @@
 				B69951832952AD6239C9E6DA /* Theme.swift in Sources */,
 				6FC776280FA04FC296FD9CF4 /* UnifiedLibrary.swift in Sources */,
 				8321F383785311C0211D81AC /* WatchBridge.swift in Sources */,
+				C7AC48D23505BAE8BAFDE152 /* WatchListSync.swift in Sources */,
 				6A81C10ADC369AE7565F060A /* WidgetSnapshot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -1456,6 +1463,7 @@
 				20604FD887FBCA0627393FA9 /* WatchBridgeTests.swift in Sources */,
 				2D8C806A93994CC081A6F679 /* WatchLentTokenTests.swift in Sources */,
 				94FBE5DAF6762B274ABBB635 /* WatchLinkTests.swift in Sources */,
+				AC0982C1163A057A48E296A3 /* WatchListSyncTests.swift in Sources */,
 				3DCFCA30F0DE0345542596DC /* WatchListeningTests.swift in Sources */,
 				D593F8827786F86CD131C1A9 /* WatchStorageOnPhoneTests.swift in Sources */,
 				141D604F56C7836D7D4217E3 /* WatchWidgetSnapshotTests.swift in Sources */,

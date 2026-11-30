@@ -37,6 +37,11 @@ struct SeriesDetailView: View {
                 // listener wondering why.
                 Button("Download All", systemImage: "arrow.down.circle.fill") { download(everything) }
             }
+            if model.watchStorage.hasWatchApp {
+                Section {
+                    Button("Send Unfinished to Apple Watch", systemImage: "applewatch") { model.sendToWatch(series: reading.books) }
+                }
+            }
             Section {
                 Button(toQueue.count == 1 ? "Add Remaining Book to Up Next" : "Add \(toQueue.count) Remaining to Up Next", systemImage: "text.badge.plus") {
                     toQueue.forEach { queue.append($0.id) }
