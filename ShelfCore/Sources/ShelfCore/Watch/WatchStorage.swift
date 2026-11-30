@@ -47,18 +47,6 @@ public struct WatchStoragePolicy: Codable, Equatable, Sendable {
     public func save(in defaults: UserDefaults = .standard) {
         if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.key) }
     }
-
-    private static let fromPhoneKey = "watch.storagePolicy.fromPhone"
-
-    /// The policy the phone last sent, so the same one arriving again is
-    /// known not to be news.
-    public static func lastFromPhone(in defaults: UserDefaults) -> WatchStoragePolicy? {
-        defaults.data(forKey: fromPhoneKey).flatMap { try? JSONDecoder().decode(WatchStoragePolicy.self, from: $0) }
-    }
-
-    public func rememberAsFromPhone(in defaults: UserDefaults) {
-        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.fromPhoneKey) }
-    }
 }
 
 /// What is on the watch, as the watch itself and the phone show it.
@@ -81,19 +69,36 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
     /// Largest first.
     public var books: [Book]
     public var policy: WatchStoragePolicy
-    /// Books the phone asked for that the watch could not take, each
-    /// with why in a sentence (over the limit, no room, not found).
-    public var refused: [String: String]
-    /// Books the phone asked for that the listener has since taken off
-    /// the watch there, or that the watch removed as finished: the phone
-    /// stops asking for them.
-    public var dropped: [String]
+    /// An asking the watch could not meet, and why in a sentence (over
+    /// the limit, no room, not found).
+    public struct Refusal: Codable, Equatable, Sendable {
+        /// The `WatchRequests.Book.asked` it answers.
+        public var asked: Int
+        public var reason: String
 
-    public init(books: [Book], policy: WatchStoragePolicy, refused: [String: String] = [:], dropped: [String] = []) {
+        public init(asked: Int, reason: String) {
+            self.asked = asked
+            self.reason = reason
+        }
+    }
+
+    /// Books the phone asked for that the watch could not take.
+    public var refused: [String: Refusal]
+    /// Books the phone asked for that the listener has since taken off
+    /// the watch there, or that the watch removed as finished, each with
+    /// the asking it was: the phone stops asking, unless it has asked
+    /// again since.
+    public var dropped: [String: Int]
+    /// The `WatchRequests.revision` the watch has carried out. What the
+    /// phone asked for after that, the watch has not acted on yet.
+    public var carriedOut: Int
+
+    public init(books: [Book], policy: WatchStoragePolicy, refused: [String: Refusal] = [:], dropped: [String: Int] = [:], carriedOut: Int = 0) {
         self.books = books.sorted { ($0.bytes, $1.title) > ($1.bytes, $0.title) }
         self.policy = policy
         self.refused = refused
-        self.dropped = dropped.sorted()
+        self.dropped = dropped
+        self.carriedOut = carriedOut
     }
 
     public var usedBytes: Int64 { books.reduce(0) { $0 + $1.bytes } }
@@ -111,6 +116,7 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
 
     /// "No Limit", "2 GB".
     public static func limitName(_ bytes: Int64?) -> String {
-        bytes.map { "\($0 / WatchStoragePolicy.gigabyte) GB" } ?? "No Limit"
+        guard let bytes else { return "No Limit" }
+        return bytes >= WatchStoragePolicy.gigabyte ? "\(bytes / WatchStoragePolicy.gigabyte) GB" : size(bytes)
     }
 }

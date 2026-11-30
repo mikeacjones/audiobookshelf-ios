@@ -154,10 +154,14 @@ struct WatchMenuItem: View {
             case .refused:
                 Button("Try Sending to Apple Watch Again", systemImage: "applewatch") { watch.send(item) }
                 Button("Don't Send to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
-            case .waiting, .downloading, .onWatch:
+            case .waiting:
+                // Not there yet: there is nothing to remove, only an
+                // asking to take back.
+                Button("Don't Send to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
+            case .downloading, .onWatch:
                 Button("Remove from Apple Watch", systemImage: "applewatch.slash", role: .destructive) {
                     watch.remove(item.id)
-                    model.showToast("Removed from your watch")
+                    model.showToast(watch.isWatchReachable ? "Removed from your watch" : "It will be removed when SpokenShelf is next open on your watch")
                 }
             }
         }

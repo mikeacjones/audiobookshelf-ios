@@ -36,19 +36,26 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
     }
 
-    private func report(_ books: [(String, Bool)], refused: [String: String] = [:], dropped: [String] = []) -> WatchStorageReport {
+    /// A report from a watch that has acted on everything asked so far,
+    /// unless `carriedOut` says otherwise.
+    private func report(_ books: [(String, Bool)], refused: [String: WatchStorageReport.Refusal] = [:], dropped: [String: Int] = [:],
+                        policy: WatchStoragePolicy? = nil, carriedOut: Int? = nil) -> WatchStorageReport {
         WatchStorageReport(books: books.map { .init(id: $0.0, title: "Book \($0.0)", bytes: 100, isComplete: $0.1) },
-                           policy: WatchStoragePolicy(), refused: refused, dropped: dropped)
+                           policy: policy ?? storage.policy, refused: refused, dropped: dropped,
+                           carriedOut: carriedOut ?? storage.requests.revision)
     }
+
+    private func asked(_ id: String) -> Int { storage.requests.wanted.first { $0.id == id }?.asked ?? -1 }
 
     func test_aBookSentGoesFromWaitingToDownloadingToOnTheWatch() {
         XCTAssertEqual(storage.state(of: "a"), .notOnWatch)
         storage.send(item("a"))
         XCTAssertEqual(storage.state(of: "a"), .waiting, "asked for; the watch has not said anything yet")
         XCTAssertEqual(published.last?.wanted.map(\.id), ["a"])
-        XCTAssertEqual(storage.waiting.map(\.id), ["a"])
+        XCTAssertFalse(storage.isUpToDate)
         storage.heard(report([("a", false)]))
         XCTAssertEqual(storage.state(of: "a"), .downloading)
+        XCTAssertTrue(storage.isUpToDate)
         storage.heard(report([("a", true)]))
         XCTAssertEqual(storage.state(of: "a"), .onWatch)
         XCTAssertTrue(storage.waiting.isEmpty)
@@ -58,51 +65,94 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         storage.send(item("a"))
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil, removesFinished: false))
         let relaunched = make()
-        XCTAssertEqual(relaunched.requests.wanted.map(\.id), ["a"])
+        XCTAssertEqual(relaunched.requests, storage.requests)
         XCTAssertEqual(relaunched.policy, WatchStoragePolicy(limitBytes: nil, removesFinished: false))
     }
 
-    func test_removingABookAsksUntilTheWatchNoLongerHasIt() {
+    func test_removingABookAsksUntilTheWatchHasActedAndNoLongerHasIt() {
         storage.send(item("a"))
         storage.heard(report([("a", true)]))
         storage.remove("a")
         XCTAssertEqual(storage.requests.unwanted, ["a"])
-        XCTAssertTrue(storage.requests.wanted.isEmpty)
         XCTAssertEqual(storage.state(of: "a"), .notOnWatch, "shown as gone at once")
-        storage.heard(report([("a", true)]))          // the watch has not acted yet
-        XCTAssertEqual(storage.requests.unwanted, ["a"], "still asked")
+        // A report from before the watch saw the removal, without the book
+        // for some other reason, settles nothing.
+        storage.heard(report([], carriedOut: storage.requests.revision - 1))
+        XCTAssertEqual(storage.requests.unwanted, ["a"], "still asked: the watch has not acted on it")
+        storage.heard(report([("a", true)]))
+        XCTAssertEqual(storage.requests.unwanted, ["a"], "acted on other things, still holding it: still asked")
         storage.heard(report([]))
         XCTAssertTrue(storage.requests.unwanted.isEmpty, "done: nothing left to ask")
     }
 
-    func test_withdrawingABookTheWatchNeverFetchedLeavesNothingBehind() {
+    /// The watch's last report can be older than its starting on a book.
+    func test_withdrawingABookTheWatchMayHaveStartedOnStillAsksItOff() {
         storage.heard(report([]))
         storage.send(item("a"))
         storage.remove("a")
-        XCTAssertTrue(storage.requests.isEmpty || (storage.requests.wanted.isEmpty && storage.requests.unwanted.isEmpty))
+        XCTAssertEqual(storage.requests.unwanted, ["a"], "the watch may be fetching it by now")
+        XCTAssertTrue(storage.requests.wanted.isEmpty)
+        storage.heard(report([]))
+        XCTAssertTrue(storage.requests.unwanted.isEmpty)
     }
 
-    func test_aBookTheWatchTurnedDownSaysWhyAndCanBeSentAgain() {
+    func test_aBookTheWatchTurnedDownSaysWhyAndSendingItAgainIsANewAsking() {
         storage.send(item("big"))
-        storage.heard(report([], refused: ["big": "Over this watch's limit of 2 GB."]))
-        XCTAssertEqual(storage.state(of: "big"), .refused("Over this watch's limit of 2 GB."))
+        let first = asked("big")
+        storage.heard(report([], refused: ["big": .init(asked: first, reason: "Over the watch's limit of 2 GB.")]))
+        XCTAssertEqual(storage.state(of: "big"), .refused("Over the watch's limit of 2 GB."))
         XCTAssertEqual(storage.waiting.map(\.id), ["big"], "still listed, with its reason")
+
+        let before = published.count
+        storage.send(item("big"))              // Try Sending Again
+        XCTAssertEqual(published.count, before + 1, "something new is sent to the watch")
+        XCTAssertGreaterThan(asked("big"), first)
+        XCTAssertEqual(storage.state(of: "big"), .waiting, "the old refusal is not the answer to the new asking")
     }
 
-    func test_aBookRemovedOnTheWatchItselfIsNoLongerAskedFor() {
+    func test_aBookRemovedOnTheWatchIsNoLongerAskedForButCanBeSentAgain() {
         storage.send(item("a"))
+        let first = asked("a")
         storage.heard(report([("a", true)]))
-        storage.heard(report([], dropped: ["a"]))
+        storage.heard(report([], dropped: ["a": first]))
         XCTAssertTrue(storage.requests.wanted.isEmpty, "the listener took it off on the watch: the phone stops asking")
-        XCTAssertEqual(storage.state(of: "a"), .notOnWatch)
+
+        storage.send(item("a"))
+        // The watch's next report still carries its note of the first asking.
+        storage.heard(report([], dropped: ["a": first], carriedOut: storage.requests.revision - 1))
+        XCTAssertEqual(storage.requests.wanted.map(\.id), ["a"], "the new asking is not undone by the answer to the old one")
+        XCTAssertEqual(storage.state(of: "a"), .waiting)
     }
 
-    func test_thePolicyShownIsThePhonesChoiceElseTheWatchs() {
-        XCTAssertEqual(storage.policy, WatchStoragePolicy())
-        storage.heard(WatchStorageReport(books: [], policy: WatchStoragePolicy(limitBytes: nil, removesFinished: false)))
-        XCTAssertNil(storage.policy.limitBytes, "what the watch reports, until the phone sets one")
-        storage.setPolicy(WatchStoragePolicy(limitBytes: WatchStoragePolicy.gigabyte, removesFinished: true))
-        XCTAssertEqual(storage.policy.limitBytes, WatchStoragePolicy.gigabyte)
-        XCTAssertEqual(published.last?.policy?.limitBytes, WatchStoragePolicy.gigabyte)
+    func test_aLimitChangedOnTheWatchIsWhatThePhoneThenShowsAndCanBeSetAgain() {
+        let mine = WatchStoragePolicy(limitBytes: WatchStoragePolicy.gigabyte, removesFinished: true)
+        storage.setPolicy(mine)
+        storage.heard(report([], policy: mine))
+        XCTAssertEqual(storage.policy, mine)
+        // Changed on the watch.
+        let theirs = WatchStoragePolicy(limitBytes: nil, removesFinished: true)
+        storage.heard(report([], policy: theirs))
+        XCTAssertEqual(storage.policy, theirs, "the watch's own choice is the one in force, and is shown")
+        let before = published.count
+        storage.setPolicy(mine)                // the same value as before, chosen again
+        XCTAssertGreaterThan(published.count, before, "and it is sent, as a new choice")
+        XCTAssertEqual(published.last?.policy, mine)
+        XCTAssertNotEqual(published.last?.policySetAt, nil)
+    }
+
+    func test_signingOutAsksNothingMoreOfTheWatch() {
+        storage.send(item("a"))
+        storage.clear()
+        XCTAssertTrue(storage.requests.isEmpty)
+        XCTAssertTrue(published.last?.isEmpty == true)
+        XCTAssertTrue(make().requests.isEmpty, "nor after a relaunch")
+    }
+
+    func test_removalsAskedOfAWatchThatNeverReportsAreNotKeptWithoutEnd() {
+        for index in 0..<260 {
+            storage.send(item("b\(index)"))
+            storage.remove("b\(index)")
+        }
+        XCTAssertLessThanOrEqual(storage.requests.unwanted.count, 200)
     }
 }

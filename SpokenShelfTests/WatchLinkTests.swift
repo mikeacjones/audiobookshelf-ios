@@ -417,8 +417,8 @@ final class WatchLinkTests: XCTestCase {
 
     func test_whatThePhoneAsksForReachesAWatchThatWasAway() async throws {
         phone.start()
-        let asked = WatchRequests(wanted: [.init(id: "b1", title: "Book 1", author: "A")], unwanted: ["b9"],
-                                  policy: WatchStoragePolicy(limitBytes: nil, removesFinished: false))
+        let asked = WatchRequests(wanted: [.init(id: "b1", title: "Book 1", author: "A", asked: 3)], unwanted: ["b9"],
+                                  policy: WatchStoragePolicy(limitBytes: nil, removesFinished: false), policySetAt: 2, revision: 3)
         phone.publish(requests: asked)          // the watch app is not running
         XCTAssertTrue(watch.requests.isEmpty)
         watch.start()

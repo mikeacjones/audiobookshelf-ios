@@ -586,9 +586,9 @@ private struct WatchStorageSettingsView: View {
                 }))
                 .accessibilityIdentifier("watch.settings.removeFinished")
             } footer: {
-                Text(storage.isWatchReachable
+                Text(storage.isUpToDate
                      ? "Your watch downloads books itself, over its own connection."
-                     : "Your watch is out of reach. Changes are carried out when SpokenShelf is next open on it.")
+                     : "Your watch has not acted on your latest changes yet. It does when SpokenShelf is next open on it.")
             }
             Section("On the Watch") {
                 let held = (report?.books ?? []).filter { !storage.requests.unwanted.contains($0.id) }

@@ -66,7 +66,8 @@ public final class WatchListening {
         self.auth = auth
         self.defaults = defaults
         storagePolicy = WatchStoragePolicy.saved(in: defaults)
-        dropped = Set(defaults.stringArray(forKey: Self.droppedKey) ?? [])
+        dropped = defaults.dictionary(forKey: Self.droppedKey) as? [String: Int] ?? [:]
+        wantedByPhone = defaults.dictionary(forKey: Self.wantedKey) as? [String: Int] ?? [:]
         self.log = log ?? DeviceLog()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         downloads = DownloadStore(directory: directory.appendingPathComponent("Downloads", isDirectory: true))
@@ -105,58 +106,86 @@ public final class WatchListening {
             },
             policy: storagePolicy,
             refused: refused,
-            dropped: Array(dropped)
+            dropped: dropped,
+            carriedOut: carriedOutRevision
         )
     }
 
     // MARK: What the phone asked for
 
     /// Books the phone asked for that could not be taken, with why.
-    public private(set) var refused: [String: String] = [:]
+    public private(set) var refused: [String: WatchStorageReport.Refusal] = [:]
     /// Books the phone asked for that were then taken off the watch here
-    /// (by hand, or as finished). They are not fetched again; the phone
-    /// is told, and stops asking.
-    public private(set) var dropped: Set<String> = []
-    @ObservationIgnored private var wantedByPhone: Set<String> = []
+    /// (by hand, or as finished), each with the asking it was. That
+    /// asking is not carried out again; the phone is told, and stops
+    /// asking unless it asks anew.
+    public private(set) var dropped: [String: Int] = [:]
+    /// The revision of the phone's requests last carried out in full.
+    public private(set) var carriedOutRevision = 0
+    /// What the phone wants, by book, with each asking's number. Kept, so
+    /// that a book removed here just after launch is still known to have
+    /// been asked for.
+    @ObservationIgnored private var wantedByPhone: [String: Int] = [:]
     @ObservationIgnored private var isCarryingOut = false
+    @ObservationIgnored private var waiting: WatchRequests?
     private static let droppedKey = "watch.requests.dropped"
+    private static let wantedKey = "watch.requests.wanted"
+    private static let policySetAtKey = "watch.requests.policySetAt"
     /// Books seen on this watch while not finished.
     private static let seenUnfinishedKey = "watch.storage.seenUnfinished"
 
     /// Brings the watch into line with what the phone asked for: takes
-    /// off what it wants off, and downloads what it wants on, one book at
-    /// a time. A book that cannot be taken is noted with the reason and
-    /// not tried again until something changes (room is made, the limit
-    /// is raised, the phone asks again). Safe to call often.
+    /// off what it wants off, and starts the download of each book it
+    /// wants on, each allowed only if it fits under the limit with what
+    /// is already here or on its way. A book that cannot be taken is
+    /// noted with the reason, against the asking it was, and that asking
+    /// is not tried again until room is made or the limit is raised.
+    /// Safe to call often and while it is running: the newest requests
+    /// are carried out when the run under way is done.
     public func carryOut(_ requests: WatchRequests) async {
-        wantedByPhone = Set(requests.wanted.map(\.id))
-        // A policy newly set on the phone becomes this watch's. Only a
-        // change of it: the same one seen again does not undo a choice
-        // made here since.
-        if let policy = requests.policy, policy != WatchStoragePolicy.lastFromPhone(in: defaults) {
-            policy.rememberAsFromPhone(in: defaults)
-            storagePolicy = policy
-        }
-        // What the phone no longer asks for is forgotten on both lists.
-        let stillRefused = refused.filter { wantedByPhone.contains($0.key) }
-        if stillRefused.count != refused.count { refused = stillRefused }
-        let stillDropped = dropped.intersection(wantedByPhone)
-        if stillDropped != dropped { setDropped(stillDropped) }
+        waiting = requests
         guard !isCarryingOut else { return }
         isCarryingOut = true
         defer { isCarryingOut = false }
+        while let next = waiting {
+            waiting = nil
+            await carryOutOnce(next)
+        }
+    }
+
+    private func carryOutOnce(_ requests: WatchRequests) async {
+        let wanted = Dictionary(requests.wanted.map { ($0.id, $0.asked) }, uniquingKeysWith: { _, later in later })
+        if wanted != wantedByPhone {
+            wantedByPhone = wanted
+            defaults.set(wanted, forKey: Self.wantedKey)
+        }
+        // A policy set on the phone that this watch has not taken yet
+        // becomes its own. One it has taken is not taken again: a choice
+        // made here since then stands.
+        if let policy = requests.policy, let setAt = requests.policySetAt, setAt != defaults.integer(forKey: Self.policySetAtKey) {
+            defaults.set(setAt, forKey: Self.policySetAtKey)
+            storagePolicy = policy
+        }
+        // An answer is about one asking: once the phone asks no more, or
+        // asks anew, it is forgotten.
+        let stillRefused = refused.filter { wanted[$0.key] == $0.value.asked }
+        if stillRefused.count != refused.count { refused = stillRefused }
         for id in requests.unwanted where downloads.record(for: id) != nil {
             log.record("Removed, asked by the phone: \(downloads.record(for: id)?.title ?? id)")
             removeDownload(bookID: id, askedByPhone: true)
         }
+        // Without a sign-in nothing can be fetched; the requests are not
+        // counted as carried out, and are when there is one.
         guard case .signedIn = auth.state else { return }
-        for book in requests.wanted where downloads.record(for: book.id) == nil && refused[book.id] == nil && !dropped.contains(book.id) {
+        for book in requests.wanted
+        where downloads.record(for: book.id) == nil && refused[book.id]?.asked != book.asked && dropped[book.id] != book.asked {
             log.record("Asked for by the phone: \(book.title)")
             await download(bookID: book.id)
             if downloads.record(for: book.id) == nil {
-                refused[book.id] = lastError ?? "Couldn't be downloaded"
+                refused[book.id] = .init(asked: book.asked, reason: lastError ?? "Couldn't be downloaded")
             }
         }
+        if carriedOutRevision != requests.revision { carriedOutRevision = requests.revision }
     }
 
     /// Lets refused books be tried again: room was made or the limit
@@ -165,9 +194,13 @@ public final class WatchListening {
         if !refused.isEmpty { refused = [:] }
     }
 
-    private func setDropped(_ ids: Set<String>) {
-        dropped = ids
-        defaults.set(Array(ids).sorted(), forKey: Self.droppedKey)
+    private func noteDropped(_ id: String, asked: Int) {
+        var next = dropped
+        next[id] = asked
+        // Not without end: the oldest answers the phone has long had.
+        if next.count > 200 { next = next.filter { wantedByPhone[$0.key] != nil || $0.key == id } }
+        dropped = next
+        defaults.set(next, forKey: Self.droppedKey)
     }
 
     /// Takes finished books off the watch when the policy says to. A book
@@ -244,7 +277,7 @@ public final class WatchListening {
             // each see room that only one of them can have.
             let aside = reserved.filter { downloads.record(for: $0.key) == nil }.values.reduce(0, +)
             if storagePolicy.refuses(adding: size, used: storageReport.usedBytes + aside) {
-                lastError = "Over this watch's limit of \(WatchStorageReport.limitName(storagePolicy.limitBytes)). Remove a book or raise the limit in Storage."
+                lastError = "Over the watch's limit of \(WatchStorageReport.limitName(storagePolicy.limitBytes)). Remove a book from the watch or raise its limit."
                 log.record("Download refused, over the limit: \(item.title) needs \(Self.megabytes(size)), \(storageReport.summary) used")
                 return
             }
@@ -269,7 +302,7 @@ public final class WatchListening {
         }
         downloadManager.remove(id: bookID)
         transfers[bookID] = nil
-        if !askedByPhone, wantedByPhone.contains(bookID) { setDropped(dropped.union([bookID])) }
+        if !askedByPhone, let asked = wantedByPhone[bookID] { noteDropped(bookID, asked: asked) }
         // Room has been made: a book refused for want of it may fit now.
         forgetRefusals()
     }

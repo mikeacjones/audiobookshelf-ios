@@ -306,16 +306,27 @@ public struct WatchLentToken: Codable, Equatable, Sendable {
 /// there is room to browse. It travels in the context, so it reaches a
 /// watch whose app was not running, or was out of reach, when the choice
 /// was made; the watch carries it out when it next can.
+///
+/// Every change gives the whole a new `revision`, and every asking for a
+/// book carries the revision it was made at (`asked`). The watch answers
+/// in the same numbers: which revision it has carried out, and for a
+/// book it refused or the listener took off there, which asking that was
+/// about. So a book sent again is a new asking, not the old one the
+/// watch already answered, and the phone knows whether the watch has
+/// acted on what it now wants or only on something earlier.
 public struct WatchRequests: Codable, Equatable, Sendable {
     public struct Book: Codable, Equatable, Identifiable, Sendable {
         public let id: String
         public var title: String
         public var author: String
+        /// The revision at which this book was asked for.
+        public var asked: Int
 
-        public init(id: String, title: String, author: String) {
+        public init(id: String, title: String, author: String, asked: Int) {
             self.id = id
             self.title = title
             self.author = author
+            self.asked = asked
         }
     }
 
@@ -324,14 +335,20 @@ public struct WatchRequests: Codable, Equatable, Sendable {
     /// Books to take off the watch.
     public var unwanted: [String]
     /// The storage limit and finished-book rule as last set on the phone;
-    /// nil until it has set them. The watch takes a change of this as its
-    /// own; one made on the watch stands until the phone changes it again.
+    /// nil when the phone has not set them, or the watch has changed them
+    /// since.
     public var policy: WatchStoragePolicy?
+    /// The revision at which `policy` was set. The watch takes a policy
+    /// with a number it has not seen as its own.
+    public var policySetAt: Int?
+    public var revision: Int
 
-    public init(wanted: [Book] = [], unwanted: [String] = [], policy: WatchStoragePolicy? = nil) {
+    public init(wanted: [Book] = [], unwanted: [String] = [], policy: WatchStoragePolicy? = nil, policySetAt: Int? = nil, revision: Int = 0) {
         self.wanted = wanted
         self.unwanted = unwanted
         self.policy = policy
+        self.policySetAt = policySetAt
+        self.revision = revision
     }
 
     public var isEmpty: Bool { wanted.isEmpty && unwanted.isEmpty }
