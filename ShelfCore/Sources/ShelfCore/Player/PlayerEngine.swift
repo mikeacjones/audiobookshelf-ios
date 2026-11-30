@@ -102,6 +102,8 @@ public final class PlayerEngine {
     @ObservationIgnored public var onBookFinished: ((LibraryItem) -> Void)?
     /// Called whenever a position is saved locally.
     @ObservationIgnored public var onPositionSaved: ((String) -> Void)?
+    /// The loaded book was asked to play, by its id.
+    @ObservationIgnored public var onPlay: ((String) -> Void)?
     /// Called on each time tick while playing (about twice a second).
     @ObservationIgnored public var onTick: (() -> Void)?
     @ObservationIgnored public private(set) var nowPlaying: NowPlayingPublishing?
@@ -686,8 +688,16 @@ public final class PlayerEngine {
 
     public func play(applyingSmartRewind: Bool) {
         // Playing a book again is the listener's word that it is not
-        // done with after all.
-        loadedIsMarkedPlayed = false
+        // done with after all. Said at once: what is saved for the book
+        // until now is "finished, at the end", and left to be sent it
+        // would be taken for where the book stands. The server takes a
+        // place that is not the end as the book being in progress again.
+        if loadedIsMarkedPlayed {
+            loadedIsMarkedPlayed = false
+            saveLocal()
+            requestSync()
+        }
+        if let id = loadedItem?.id { onPlay?(id) }
         pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
@@ -1016,7 +1026,10 @@ public final class PlayerEngine {
         upload.liveSessionID = { [weak self] in self?.sessionIsOpen == true ? self?.session?.id : nil }
         upload.loadedItem = { [weak self] in self?.loadedItem }
         upload.serverWasNewer = { [weak self] server in
-            guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying, abs(server.currentTime - self.currentTime) > 1 else { return }
+            guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying else { return }
+            if server.isFinished { return self.loadedBookIsFinishedOnTheServer() }
+            self.loadedBookIsInProgressOnTheServer()
+            guard abs(server.currentTime - self.currentTime) > 1 else { return }
             self.seek(to: server.currentTime, cause: .reload)
         }
         upload.positionSaved = { [weak self] id in self?.onPositionSaved?(id) }
@@ -1068,14 +1081,39 @@ public final class PlayerEngine {
     /// own. Recorded in the position history, so it can be taken back.
     public func adopt(serverProgress server: MediaProgress) {
         guard let item = loadedItem, server.libraryItemId == item.id, !isPlaying, state != .loading else { return }
-        guard abs(server.currentTime - currentTime) > 1 else { return }
         if let local = progressStore.record(for: item.id) {
             guard !local.pendingSync, let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > local.updatedAt else { return }
         }
+        if server.isFinished {
+            guard !loadedIsMarkedPlayed else { return }
+            progressStore.save(serverProgress: server)
+            loadedBookIsFinishedOnTheServer()
+            onPositionSaved?(item.id)
+            return
+        }
+        loadedBookIsInProgressOnTheServer()
+        guard abs(server.currentTime - currentTime) > 1 else { return }
         history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
         progressStore.save(serverProgress: server)
         seek(to: server.currentTime, cause: .reload)
         onPositionSaved?(item.id)
+    }
+
+    /// The server has the loaded book as finished, by this device's own
+    /// mark coming back or by another device's. A finished book is
+    /// stored as standing at its end, and the player does not go there:
+    /// it stays where it stands, as a book marked played does, so that
+    /// playing it again carries on from the place the listener knows.
+    private func loadedBookIsFinishedOnTheServer() {
+        loadedIsMarkedPlayed = true
+    }
+
+    /// And a later copy that is not finished: another device took the
+    /// book up again. The mark is off before the player goes to that
+    /// place, or the move itself would be saved as "finished, at the
+    /// end" and undo what the other device did.
+    private func loadedBookIsInProgressOnTheServer() {
+        loadedIsMarkedPlayed = false
     }
 
     /// The loaded book as the library now has it: renamed, matched, or
@@ -1099,6 +1137,7 @@ public final class PlayerEngine {
         AudioSession.deactivate()
         state = .idle
         loadedItem = nil
+        loadedIsMarkedPlayed = false
         session = nil
         chapters = []
         currentTime = 0
