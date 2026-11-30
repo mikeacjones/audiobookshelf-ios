@@ -231,6 +231,14 @@ public final class WatchAccountSession {
         Task {
             do {
                 try await link.requestToken(refused: refused.map(WatchLentToken.fingerprint(of:)))
+                // Delivered. If no answer ever comes (the phone app was
+                // closed mid-way), the asking is not left standing for
+                // ever: after the wait it may be made again.
+                try? await Task.sleep(for: lendingTimeout)
+                if requestedRevision == revision {
+                    requestedRevision = nil
+                    reconcile()
+                }
             } catch {
                 if requestedRevision == revision { requestedRevision = nil }
                 reconcile()

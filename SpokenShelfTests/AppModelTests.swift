@@ -537,6 +537,24 @@ final class BookmarkActionTests: XCTestCase {
 
     private func settle() async { try? await Task.sleep(for: .milliseconds(150)) }
 
+    /// Mark as Unplayed on the book that is playing: it goes back to the
+    /// start and stops there. It used to play on, and save its old place
+    /// again a moment later.
+    func test_markingThePlayingBookUnplayedStopsItAtTheStart() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        await model.player.load(item: book)
+        model.player.seek(to: 20)
+        model.player.play()
+        for _ in 0..<40 where !model.player.isPlaying { try? await Task.sleep(for: .milliseconds(100)) }
+        try XCTSkipIf(!model.player.isPlaying, "audio did not start in this environment")
+        model.markFinished(book, false)
+        XCTAssertFalse(model.player.isPlaying)
+        XCTAssertEqual(model.player.currentTime, 0, accuracy: 0.5)
+        try? await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime ?? 0, 0, accuracy: 0.5, "and its place stays at the start")
+        XCTAssertNotEqual(model.cache.progress(for: book.id)?.isFinished, true)
+    }
+
     /// On the real player: jumping chapter by chapter while a chapter
     /// timer runs counts nothing off and does not stop playback. (The
     /// player's time observer can report the old position after a seek.)

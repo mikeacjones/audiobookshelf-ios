@@ -188,14 +188,26 @@ public final class DownloadStore {
 
     private func load() {
         guard let data = try? Data(contentsOf: metadataURL) else { return }
-        do {
-            let list = try JSONDecoder().decode([DownloadRecord].self, from: data)
-            records = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
-            scrubTokensFromRemoteURLs()
-        } catch {
-            #if DEBUG
-            print("[DownloadStore] load failed: \(error)")
-            #endif
+        // Record by record: one that cannot be read must not cost every
+        // other download its record, and with it (at the next sweep for
+        // files no record names) its audio.
+        guard let list = try? JSONDecoder().decode([Lenient].self, from: data) else {
+            // Not a list at all. Nothing is known about the files here,
+            // so nothing may be swept away as an orphan.
+            couldNotReadRecords = true
+            return
         }
+        couldNotReadRecords = list.contains { $0.record == nil }
+        records = Dictionary(list.compactMap(\.record).map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+        scrubTokensFromRemoteURLs()
+    }
+
+    /// True when the saved records could not all be read. Files on disk
+    /// may then belong to a record that was lost, and are left alone.
+    public private(set) var couldNotReadRecords = false
+
+    private struct Lenient: Decodable {
+        let record: DownloadRecord?
+        init(from decoder: Decoder) throws { record = try? DownloadRecord(from: decoder) }
     }
 }

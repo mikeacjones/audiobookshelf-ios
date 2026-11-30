@@ -183,6 +183,9 @@ extension DownloadStore {
     public func sweepOrphans() -> OrphanSweepResult {
         let fm = FileManager.default
         var result = OrphanSweepResult()
+        // With records that could not be read, a file no record names may
+        // be one of theirs: nothing is deleted on that evidence.
+        guard !couldNotReadRecords else { return result }
 
         var dangling: [String] = []
         for record in records.values where record.status == .completed {

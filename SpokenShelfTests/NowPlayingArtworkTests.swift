@@ -75,6 +75,35 @@ final class NowPlayingArtworkTests: XCTestCase {
         XCTAssertNil(loader.image, "and no book has no cover")
     }
 
+    /// Tries that are pending when the server's address changes go on at
+    /// the new address, not at the one the first try was made with.
+    func test_retriesFollowAChangeOfAddress() async {
+        let loader = makeLoader()
+        failuresLeft = 1
+        loader.load(bookID: "b1", url: home) { self.loads += 1 }
+        loader.load(bookID: "b1", url: away) { self.loads += 1 }     // the network changed before the retry
+        await eventually("loaded") { loader.image != nil }
+        XCTAssertEqual(fetched.last, away, "the retry went to the new address")
+    }
+
+    /// A to B and back to A quickly: the run of tries cancelled for A
+    /// must not, when it wakes, undo the run now going for A.
+    func test_goingToAnotherBookAndBackDoesNotLeaveTwoRunsOfTries() async {
+        let loader = makeLoader()
+        failuresLeft = 3
+        let other = URL(string: "http://192.168.1.10:13378/api/items/b2/cover")!
+        loader.load(bookID: "b1", url: home) { self.loads += 1 }
+        loader.load(bookID: "b2", url: other) { self.loads += 1 }
+        loader.load(bookID: "b1", url: home) { self.loads += 1 }
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(15))
+            loader.load(bookID: "b1", url: home) { self.loads += 1 }
+        }
+        await eventually("loaded") { loader.image != nil }
+        XCTAssertEqual(loads, 1, "one cover arrived, once")
+        XCTAssertLessThanOrEqual(fetched.count, 6, "no second run of tries was started (fetched \(fetched.count))")
+    }
+
     func test_refreshesWhileAFetchIsUnderWayDoNotStartMore() async {
         let loader = makeLoader()
         failuresLeft = 1
