@@ -177,9 +177,9 @@ struct LibraryView: View {
             .padding(.bottom, Spacing.s)
             .accessibilityIdentifier("library.scope")
         }
-        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
-        .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.defaults) }
-        .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.defaults) }
+        .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
+        .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.settingsDefaults) }
+        .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
     }
 
     @ViewBuilder private var content: some View {

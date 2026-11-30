@@ -52,7 +52,9 @@ struct AccountEnvironment: Sendable {
             defaults: UserDefaults(suiteName: defaultsSuite(for: id)) ?? .standard, settingsDefaults: .standard,
             databaseURL: root.appendingPathComponent("library.sqlite"),
             progressDirectory: root.appendingPathComponent("PlaybackProgress", isDirectory: true),
-            downloadsDirectory: root.appendingPathComponent("Downloads", isDirectory: true),
+            // Under Documents, where the Files app shows them (On My
+            // iPhone > SpokenShelf > Downloads), one folder per account.
+            downloadsDirectory: DownloadStore.defaultDirectory().appendingPathComponent(id, isDirectory: true),
             downloadSessionIdentifier: DownloadManager.sessionIdentifier + "." + id,
             clientFactory: APIClient.default, localMedia: nil, coverSession: nil
         )

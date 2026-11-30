@@ -44,7 +44,6 @@ public final class PlaybackProgressStore {
     public init(directory: URL = PlaybackProgressStore.defaultDirectory()) {
         self.directory = directory
         self.metadataURL = directory.appendingPathComponent("playback-progress.json")
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         load()
     }
 
@@ -139,6 +138,8 @@ public final class PlaybackProgressStore {
     private func persist() {
         do {
             let data = try JSONEncoder().encode(Array(records.values))
+            // Made when there is something to keep, not when the store is.
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try data.write(to: metadataURL, options: .atomic)
         } catch {
             #if DEBUG

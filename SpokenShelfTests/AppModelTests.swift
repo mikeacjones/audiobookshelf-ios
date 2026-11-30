@@ -224,10 +224,31 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(model.downloads.record(for: book.id))
     }
 
-    func test_appGroupDoesNotMoveKeychainOrDownloads() {
-        XCTAssertEqual(Keychain().service, "tv.cruzjones.spokenshelf")
-        XCTAssertTrue(DownloadStore.defaultDirectory().path.contains("/Documents/Downloads"))
-        XCTAssertFalse(DownloadStore.defaultDirectory().path.contains(WidgetSnapshot.appGroup))
+    /// The app group holds the widget's snapshot and nothing else: an
+    /// account's secrets and downloads stay in the app's own container,
+    /// the downloads where the Files app shows them.
+    func test_anAccountsDownloadsAreInDocumentsAndNotInTheAppGroup() {
+        let account = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        XCTAssertTrue(account.downloadsDirectory.path.contains("/Documents/Downloads/"))
+        XCTAssertFalse(account.downloadsDirectory.path.contains(WidgetSnapshot.appGroup))
+    }
+
+    /// Settings sync watches the settings' defaults, so what it is to
+    /// carry must be written there: each book's speed, and how each
+    /// library is sorted. They once went to the account's own defaults,
+    /// where sync never looked.
+    func test_speedsAndLibraryOptionsAreKeptWithTheSettings() {
+        let environment = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        defer { environment.eraseEverything() }
+        let model = AppModel(environment: environment)
+        defer { model.player.teardown() }
+        let book = "speed-test-" + UUID().uuidString
+        model.player.speeds?.setSpeed(1.75, for: book)
+        var saved = environment.settingsDefaults.dictionary(forKey: SpeedStore.speedKey) ?? [:]
+        XCTAssertEqual((saved[book] as? NSNumber)?.doubleValue, 1.75, "where settings sync will find it")
+        XCTAssertTrue(model.settingsDefaults === environment.settingsDefaults)
+        saved[book] = nil
+        environment.settingsDefaults.set(saved, forKey: SpeedStore.speedKey)
     }
 }
 

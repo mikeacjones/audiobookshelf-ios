@@ -155,7 +155,10 @@ final class AppModel {
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
-        engine.speeds = SpeedStore(defaults: environment.defaults)
+        // With the settings, not the account: each book's speed and voice
+        // boost are the listener's, and settings sync carries them.
+        engine.speeds = SpeedStore(defaults: environment.settingsDefaults)
+        engine.pauseMarker = PauseMarker(defaults: environment.defaults)
         engine.sleepTimer = sleepTimer
         engine.sleepChimeURL = Bundle.main.url(forResource: "sleep-chime", withExtension: "m4a")
         if let localMedia = environment.localMedia { engine.localURLResolver = localMedia }
@@ -204,6 +207,10 @@ final class AppModel {
     /// Defaults for UI preferences: the demo keeps its own, reset each
     /// launch.
     var defaults: UserDefaults { environment.defaults }
+    /// Where the listener's own choices are kept, shared by every account
+    /// and carried by settings sync: the settings, each book's speed, how
+    /// each library is sorted and filtered.
+    var settingsDefaults: UserDefaults { environment.settingsDefaults }
 
     private var isSignedIn: Bool {
         if case .signedIn = auth.state { return true }
