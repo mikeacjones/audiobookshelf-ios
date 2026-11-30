@@ -24,8 +24,16 @@ enum CoverSize {
     /// Audiobook covers are square.
     static let aspect: CGFloat = 1
     static let row: CGFloat = 56
-    /// Two covers and the edge of a third across an iPhone's width.
-    static let shelf: CGFloat = 168
+    /// A Home shelf's cover on the widest iPhone.
+    static let shelf: CGFloat = 176
+
+    /// A Home shelf's cover for the width it scrolls in: two covers and
+    /// about a quarter of a third, between the two margins and gaps, so
+    /// that on every screen the shelf shows there is more to scroll to.
+    static func shelf(in width: CGFloat) -> CGFloat {
+        let gaps = 3 * Spacing.l
+        return min(max(((width - gaps) / 2.25).rounded(.down), 120), shelf)
+    }
     static let gridMinimum: CGFloat = 150
     static let hero: CGFloat = 220
     static let player: CGFloat = 340

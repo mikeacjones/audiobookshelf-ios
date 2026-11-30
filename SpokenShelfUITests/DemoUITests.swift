@@ -511,7 +511,14 @@ final class DemoUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(shelf.buttons.count, 2)
         var (first, second) = frames()
         XCTAssertEqual(first.minY, second.minY, accuracy: 2, "covers sit side by side")
-        XCTAssertGreaterThan(first.width, width * 0.35, "and are large: two and the edge of a third across the screen")
+        XCTAssertGreaterThan(first.width, width * 0.35, "and are large")
+        // Two whole covers and a real part of a third, on any width.
+        let recent = app.element("shelf.recent")
+        if recent.exists, recent.buttons.count >= 3 {
+            let third = recent.buttons.element(boundBy: 2).frame
+            XCTAssertLessThan(third.minX, width - 24, "the third cover shows enough to say the shelf scrolls")
+            XCTAssertGreaterThan(third.maxX, width, "and is not all on screen")
+        }
 
         let toggle = app.element("books.layout")
         XCTAssertEqual(toggle.label, "Show as list")
