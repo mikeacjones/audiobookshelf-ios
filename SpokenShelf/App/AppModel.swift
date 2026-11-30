@@ -256,6 +256,13 @@ final class AppModel {
         outbox.believesOffline = { [weak self] in (self?.cache.isOffline ?? true) || self?.auth.sessionEnded == true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
         player.onStreamingLoad = { [weak self] item in self?.autoDownloadOnPlay(item) }
+        // Played after a mark that has not reached the server yet: the
+        // mark is taken back, and the place saved at once in its stead
+        // so that nothing is owed to the server but what is true now.
+        player.onPlay = { [weak self] id in
+            guard let self, self.outbox.withdrawPlace(itemID: id) else { return }
+            self.player.saveNow()
+        }
         player.onPositionSaved = { [weak self] id in
             self?.cache.refreshLocalProgress()
             self?.downloads.markPlayed(id: id)
@@ -448,6 +455,7 @@ final class AppModel {
         let svc = service
         await outbox.flush()
         await cache.refresh(service: svc, full: full)
+        showLoadedBookAsTheLibraryHasIt()
         preloadCovers()
         guard !cache.isOffline else { return }
         if let me = try? await svc.me() { apply(user: me) }
@@ -460,6 +468,14 @@ final class AppModel {
         #if DEBUG
         pretendDownloadsIfRequested()
         #endif
+    }
+
+    /// After the library was read: the book in the player is a copy
+    /// made when it was loaded, and would go on showing its old title
+    /// and cover.
+    func showLoadedBookAsTheLibraryHasIt() {
+        guard let id = player.loadedItem?.id, let now = cache.book(id: id) else { return }
+        player.loadedBookChanged(now)
     }
 
     /// "user · server" for the signed-in account, as the list of accounts

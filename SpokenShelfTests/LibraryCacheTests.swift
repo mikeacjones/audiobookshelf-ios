@@ -23,6 +23,8 @@ final class FakeLibraryServer: @unchecked Sendable {
     private var _progress: [[String: Any]] = []
     private var _failAfterPages: Int?
     private(set) var pageRequests = 0
+    /// Ids asked for one by one (`GET /api/items/<id>`).
+    private(set) var itemRequests: [String] = []
 
     var books: [Book] {
         get { lock.withLock { _books } }
@@ -74,6 +76,11 @@ final class FakeLibraryServer: @unchecked Sendable {
             return json(["results": [], "total": 0])
         case "/api/me/progress":
             return json(["mediaProgress": progress])
+        case let path where path.hasPrefix("/api/items/"):
+            let id = String(path.dropFirst("/api/items/".count))
+            lock.withLock { itemRequests.append(id) }
+            guard let book = books.first(where: { $0.id == id }) else { return (404, Data("Not found".utf8)) }
+            return json(Self.itemJSON(book))
         default:
             return (404, Data("Not found".utf8))
         }
@@ -110,6 +117,45 @@ final class LibrarySyncTests: XCTestCase {
 
     private func sync(now: Date = Date(), pageSize: Int = 3) async throws -> LibrarySync.Report {
         try await LibrarySync(database: database, pageSize: pageSize, now: { now }).sync(service: service)
+    }
+
+    /// The quick pass looks only for new books. A book the server says
+    /// was changed is read by itself, and the series are built from it.
+    func test_aBookTheServerSaysChangedIsReadByItselfAndNoOther() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: 1, addedAt: Int64($0)) }
+        _ = try await sync()
+        server.books[2].title = "Renamed"
+        server.books[2].updatedAt = 99
+        _ = try await sync()
+        XCTAssertEqual(try database.book(id: "b3")?.title, "Book 3", "the quick pass alone does not see a change to a book it has")
+
+        var before = server.pageRequests
+        let report = try await LibrarySync(database: database, pageSize: 3, now: { Date() })
+            .sync(service: service, changed: ["b3", "gone"])
+        XCTAssertEqual(try database.book(id: "b3")?.title, "Renamed")
+        XCTAssertEqual(server.itemRequests, ["b3", "gone"], "each asked for once; one the server no longer has is passed over")
+        XCTAssertEqual(server.pageRequests - before, 1, "and only the newest page of the library is read")
+        XCTAssertEqual(report.booksUpserted, 1)
+
+        // Moved into a series: read by itself it is in the series at
+        // once, where the quick pass would find the series without its
+        // book and read the whole library to put that right.
+        server.books[4].series = "Saga #2"
+        before = server.pageRequests
+        _ = try await LibrarySync(database: database, pageSize: 3, now: { Date() }).sync(service: service, changed: ["b5"])
+        let saga = try XCTUnwrap(try database.snapshot(libraryID: "lib").series.first { $0.name == "Saga" })
+        XCTAssertEqual(saga.books.map(\.bookID), ["b5"])
+        XCTAssertEqual(server.pageRequests - before, 1, "no read of every book")
+    }
+
+    func test_aChangedBookThatCannotBeFetchedFailsTheSyncAsBeingOfflineDoes() async throws {
+        server.books = (1...3).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: 1, addedAt: Int64($0)) }
+        _ = try await sync()
+        server.failAfterPages = 0
+        do {
+            _ = try await LibrarySync(database: database, pageSize: 3, now: { Date() }).sync(service: service, changed: ["b1"])
+            XCTFail("the library could not be read")
+        } catch {}
     }
 
     func test_firstSyncPagesThroughEverythingAndHidesPodcastLibraries() async throws {
