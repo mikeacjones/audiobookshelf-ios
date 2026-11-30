@@ -16,14 +16,28 @@ final class WatchRemoteUITests: XCTestCase {
         app.launch()
     }
 
+    /// Opens a shelf book's page. On a watch simulator that has only just
+    /// started, the first tap after launch is sometimes not delivered:
+    /// the row is there and nothing happens. So the tap is made until the
+    /// page opens, a few times at most; a row that never opens still
+    /// fails the test.
+    @discardableResult
+    private func open(_ bookID: String) -> XCUIElement {
+        let row = app.buttons["watch.shelf.book.\(bookID)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the shelf lists the book")
+        let play = app.buttons["watch.book.play"]
+        for _ in 0..<4 where !play.exists {
+            if row.exists, row.isHittable { row.tap() }
+            _ = play.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(play.exists, "the book's page opened")
+        return play
+    }
+
     /// Opens a shelf book and starts it "on the phone", which lands on
     /// Now Playing.
     private func play(_ bookID: String) {
-        let row = app.buttons["watch.shelf.book.\(bookID)"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "the shelf lists the book")
-        row.tap()
-        let play = app.buttons["watch.book.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let play = open(bookID)
         XCTAssertEqual(play.label, "Play on iPhone")
         play.tap()
         XCTAssertTrue(app.staticTexts["watch.nowPlaying.title"].waitForExistence(timeout: 10), "Now Playing shows after starting a book")
@@ -43,11 +57,7 @@ final class WatchRemoteUITests: XCTestCase {
     }
 
     func testABookOpensToItsChaptersAndStartsOnThePhone() {
-        let row = app.buttons["watch.shelf.book.pride"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15))
-        row.tap()
-        let play = app.buttons["watch.book.play"]
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        let play = open("pride")
         // The chapters are below the fold of a lazy list: scroll a little
         // and any of them will do.
         let chapters = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "watch.book.chapter."))
