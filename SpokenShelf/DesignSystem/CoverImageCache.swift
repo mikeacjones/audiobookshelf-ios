@@ -34,7 +34,9 @@ final class CoverImageCache {
     func cached(_ url: URL, maxPixel: CGFloat = 1200) -> UIImage? {
         if let hit = memoryHit(url) { return hit }
         for candidate in [url] + CoverURL.siblings(of: url) {
-            if let data = try? Data(contentsOf: diskURL(for: candidate)), let image = Self.decode(data, maxPixel: maxPixel) {
+            let file = diskURL(for: candidate)
+            if let data = try? Data(contentsOf: file), let image = Self.decode(data, maxPixel: maxPixel) {
+                Self.noteUse(of: file)
                 memory.setObject(image, forKey: url as NSURL, cost: Self.cost(of: image))
                 return image
             }
@@ -52,7 +54,10 @@ final class CoverImageCache {
         for (name, value) in extraHeaders() { request.setValue(value, forHTTPHeaderField: name) }
         let session = self.session
         let task = Task.detached(priority: .utility) { () -> UIImage? in
-            if let data = try? Data(contentsOf: disk), let image = Self.decode(data, maxPixel: maxPixel) { return image }
+            if let data = try? Data(contentsOf: disk), let image = Self.decode(data, maxPixel: maxPixel) {
+                Self.noteUse(of: disk)
+                return image
+            }
             if let (data, response) = try? await session.data(for: request),
                (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true,
                let image = Self.decode(data, maxPixel: maxPixel) {
@@ -97,6 +102,54 @@ final class CoverImageCache {
 
     /// Covers loaded at once by `preload`.
     static let preloadWidth = 4
+
+    // MARK: Keeping the disk copy within bounds
+
+    /// The most the covers on disk may take, and what a trim brings
+    /// them down to. A cover is tens of kilobytes, but a large library
+    /// seen at three sizes, and every cover that was ever replaced,
+    /// add up, and nothing used to take any of them away.
+    nonisolated static let diskLimit = 200 * 1024 * 1024
+    nonisolated static let diskTarget = 150 * 1024 * 1024
+
+    /// Once a launch, off the main thread: see `trim`.
+    func trimDisk() {
+        let directory = diskDirectory
+        Task.detached(priority: .background) { _ = Self.trim(directory) }
+    }
+
+    /// Removes the covers used longest ago until those left are within
+    /// `target`, when together they are over `limit`. A cover's file
+    /// date is when it was fetched or last used (`noteUse`).
+    ///
+    /// - Returns: the bytes removed.
+    @discardableResult
+    nonisolated static func trim(_ directory: URL, limit: Int = diskLimit, target: Int = diskTarget) -> Int {
+        let fm = FileManager.default
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []).compactMap { url -> (URL, Int, Date)? in
+            guard let values = try? url.resourceValues(forKeys: keys), let size = values.fileSize else { return nil }
+            return (url, size, values.contentModificationDate ?? .distantPast)
+        }
+        var total = files.reduce(0) { $0 + $1.1 }
+        guard total > limit else { return 0 }
+        var removed = 0
+        for (url, size, _) in files.sorted(by: { $0.2 < $1.2 }) where total > target {
+            guard (try? fm.removeItem(at: url)) != nil else { continue }
+            total -= size
+            removed += size
+        }
+        return removed
+    }
+
+    /// Marks a cover on disk as used now, so a trim keeps it over one
+    /// not looked at for longer. At most once a day for a file: a date
+    /// a day out makes no difference to which covers go.
+    nonisolated static func noteUse(of file: URL, now: Date = Date()) {
+        guard let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+              now.timeIntervalSince(date) > 86_400 else { return }
+        try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+    }
 
     func removeAll() {
         memory.removeAllObjects()

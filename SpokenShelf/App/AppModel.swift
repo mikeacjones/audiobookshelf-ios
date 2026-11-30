@@ -399,6 +399,7 @@ final class AppModel {
         // first frame.
         liveUpdates.start()
         settingsSync?.start()
+        CoverImageCache.shared.trimDisk()
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
