@@ -68,9 +68,41 @@ public struct ListeningUpload {
         let loaded = loadedItem()
         let entries = journal.unsynced().filter { $0.sessionID == nil || $0.sessionID != live }
         guard !entries.isEmpty else { return }
-        let stretches = ProgressJournal.stretches(from: entries)
         var payloads: [LocalSessionPayload] = []
         var seqsByID: [String: [Int64]] = [:]
+
+        // Entries recorded in a server session that is no longer open
+        // were to go up with that session's sync or its close. They are
+        // still here because no answer came back, which leaves two
+        // cases this cannot tell apart from here: the request never
+        // arrived, or it did and only the answer was lost. So the server
+        // is asked what it has for the session. If it is already where
+        // these entries end, they arrived, and are not sent again. If
+        // not, they go up as an update to that same session, its time
+        // the server's plus theirs, which the server takes any number
+        // of times with one result. Either way nothing is counted twice.
+        var remaining = entries
+        let inSessions = Dictionary(grouping: entries.filter { $0.sessionID != nil }, by: { $0.sessionID ?? "" })
+        if !inSessions.isEmpty, let held = try? await service.recentSessions() {
+            guard mayContinue() else { return }
+            for (sessionID, group) in inSessions {
+                guard let server = held.first(where: { $0.id == sessionID }), let last = group.max(by: { $0.seq < $1.seq }) else { continue }
+                remaining.removeAll { $0.sessionID == sessionID }
+                let seqs = group.map(\.seq)
+                if let position = server.currentTime, abs(position - last.position) <= 1 {
+                    seqsByID["arrived-\(sessionID)"] = seqs
+                    continue
+                }
+                let item = loaded?.id == last.itemID ? loaded : nil
+                let ordered = group.sorted { $0.seq < $1.seq }
+                guard let payload = ProgressJournal.payload(for: ordered, item: item, deviceID: deviceID,
+                                                            continuing: (sessionID, server.timeListening ?? 0)) else { continue }
+                if group.contains(where: { $0.listened > 0 }) { payloads.append(payload) }
+                seqsByID[payload.id] = seqs
+            }
+        }
+
+        let stretches = ProgressJournal.stretches(from: remaining)
         for stretch in stretches {
             let item = loaded?.id == stretch.first?.itemID ? loaded : nil
             guard let payload = ProgressJournal.payload(for: stretch, item: item, deviceID: deviceID) else { continue }

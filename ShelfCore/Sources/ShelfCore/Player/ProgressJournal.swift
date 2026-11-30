@@ -114,9 +114,16 @@ public final class ProgressJournal: Sendable {
         return result
     }
 
-    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current) -> LocalSessionPayload? {
+    /// - Parameter continuing: a session the server already holds, which
+    ///   these entries were recorded in: its id, and the listening time
+    ///   the server has for it. The payload then updates that session,
+    ///   its time the server's plus these entries'. The server sets a
+    ///   known session's time to what it is sent, so sending this twice
+    ///   counts once.
+    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current,
+                               continuing: (id: String, timeListening: Double)? = nil) -> LocalSessionPayload? {
         guard let first = stretch.first, let last = stretch.last else { return nil }
-        let listened = stretch.reduce(0) { $0 + $1.listened }
+        let listened = stretch.reduce(0) { $0 + $1.listened } + (continuing?.timeListening ?? 0)
         let startedAt = first.wallTime - Int64(first.listened * 1000)
         let start = Date(timeIntervalSince1970: Double(startedAt) / 1000)
         let day = DateFormatter()
@@ -132,7 +139,7 @@ public final class ProgressJournal: Sendable {
         // account's journal numbers its entries from one, so the id also
         // carries the device and the moment: without them one account's
         // first session replaced another's.
-        let id = "local-\(first.itemID.prefix(36))-\(deviceID.prefix(8))-\(first.wallTime)-\(first.seq)"
+        let id = continuing?.id ?? "local-\(first.itemID.prefix(36))-\(deviceID.prefix(8))-\(first.wallTime)-\(first.seq)"
         return LocalSessionPayload(
             id: id,
             libraryId: item?.libraryId,

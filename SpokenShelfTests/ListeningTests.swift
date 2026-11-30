@@ -695,4 +695,58 @@ final class ListeningUploadTests: XCTestCase {
         let again = try XCTUnwrap(ProgressJournal.payload(for: journal.unsynced(), item: nil, deviceID: "device-1"))
         XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
     }
+
+    private func serve(session: String, at position: Double, timeListening: Double, sent: @escaping @Sendable ([String: Any]) -> Void) {
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path == "/api/me/listening-sessions" {
+                return (200, Data(#"{"sessions":[{"id":"\#(session)","timeListening":\#(timeListening),"currentTime":\#(position)}]}"#.utf8))
+            }
+            if path == "/api/session/local-all" {
+                let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+                let sessions = body?["sessions"] as? [[String: Any]] ?? []
+                sessions.forEach(sent)
+                let results = sessions.map { ["id": $0["id"] ?? "", "success": true] as [String: Any] }
+                return (200, (try? JSONSerialization.data(withJSONObject: ["results": results])) ?? Data())
+            }
+            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+        }
+    }
+
+    /// The session's close arrived and only its answer was lost: the
+    /// server is already where these entries end, and they are not sent.
+    func test_listeningTheServerAlreadyHasForItsSessionIsNotSentAgain() async {
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(session: "s1", at: 60, timeListening: 60) { sent.append($0) }
+        await upload().sendListening()
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertTrue(journal.unsynced().isEmpty, "known to have arrived")
+    }
+
+    /// The close never arrived: the entries update that same session,
+    /// its time the server's plus theirs.
+    func test_listeningTheServerLacksForItsSessionUpdatesThatSession() async {
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(session: "s1", at: 100, timeListening: 40) { sent.append($0) }
+        await upload().sendListening()
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertEqual(sent.first?["id"] as? String, "s1")
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 70)
+        XCTAssertEqual(sent.first?["currentTime"] as? Double, 130)
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    /// A session the server does not list: sent as before, as a local
+    /// session of its own.
+    func test_listeningOfASessionTheServerDoesNotListGoesUpAsALocalSession() async {
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "gone", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(session: "s1", at: 100, timeListening: 40) { sent.append($0) }
+        await upload().sendListening()
+        XCTAssertEqual(sent.count, 1)
+        XCTAssertTrue((sent.first?["id"] as? String)?.hasPrefix("local-") == true)
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 30)
+    }
 }
