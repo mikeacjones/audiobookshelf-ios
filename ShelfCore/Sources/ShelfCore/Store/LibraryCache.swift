@@ -39,7 +39,17 @@ public final class LibraryCache {
     /// False until any library has been fully loaded once.
     public private(set) var hasLoadedOnce = false
 
-    @ObservationIgnored public private(set) var searchIndex = SearchIndex(books: [])
+    /// Built when something is first searched for, not at every read of
+    /// the library: it was four fifths of that read, on the main thread
+    /// (38 ms of 48 for 5,000 books), before the first frame and after
+    /// every sync, for a search most launches never make.
+    public var searchIndex: SearchIndex {
+        if let builtIndex { return builtIndex }
+        let index = SearchIndex(books: books)
+        builtIndex = index
+        return index
+    }
+    @ObservationIgnored private var builtIndex: SearchIndex?
     @ObservationIgnored public let database: LibraryDatabase
     @ObservationIgnored private let sync: LibrarySync
     @ObservationIgnored public let localProgress: PlaybackProgressStore
@@ -105,7 +115,7 @@ public final class LibraryCache {
         }
         narrators = Self.narrators(from: snap.books)
         progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
-        searchIndex = SearchIndex(books: snap.books)
+        builtIndex = nil
     }
 
     public static func narrators(from books: [LibraryItem]) -> [NarratorEntry] {

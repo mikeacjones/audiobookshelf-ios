@@ -270,12 +270,40 @@ final class SleepTimerTests: XCTestCase {
 
     func test_shakeExtendsOnlyInTheWindow() {
         timer.start(minutes: 10)
-        XCTAssertTrue(shake.running)
+        XCTAssertFalse(shake.running, "nine minutes from the end a shake counts for nothing, and nothing listens for one")
         shake.onShake?()
         XCTAssertEqual(timer.mode, .duration(deadline: clock.addingTimeInterval(600), minutes: 10), "too early: nothing")
         advance(9 * 60 + 10)
         shake.onShake?()
         XCTAssertEqual(timer.remaining ?? 0, 600, accuracy: 1, "in the last minute: the default is added again")
+    }
+
+    /// The accelerometer runs only while a shake would count: the last
+    /// minute before the timer stops, and two minutes after.
+    func test_theShakeDetectorRunsOnlyWhileAShakeCounts() {
+        timer.start(minutes: 30)
+        XCTAssertFalse(shake.running)
+        advance(28 * 60)
+        XCTAssertFalse(shake.running, "two minutes to go")
+        advance(65)
+        XCTAssertTrue(shake.running, "inside the last minute")
+        advance(60)
+        XCTAssertFalse(host.isPlaying, "the timer stopped playback")
+        XCTAssertTrue(shake.running, "and a shake now resumes")
+        clock = clock.addingTimeInterval(SleepTimer.shakeWindowAfterStop + 5)
+        timer.tick()
+        XCTAssertFalse(shake.running, "the two minutes are over")
+
+        // A timer short enough to begin inside the window listens at once.
+        timer.start(minutes: 1)
+        XCTAssertTrue(shake.running)
+        timer.cancel()
+        XCTAssertFalse(shake.running)
+
+        // Turned off in Settings: never.
+        timer.shakeEnabled = false
+        timer.start(minutes: 1)
+        XCTAssertFalse(shake.running)
     }
 
     func test_shakeAfterStopResumesWithinTwoMinutes() {

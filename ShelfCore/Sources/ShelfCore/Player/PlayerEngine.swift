@@ -552,7 +552,33 @@ public final class PlayerEngine {
         if isPlaying, player?.timeControlStatus == .playing { PerfSignpost.endResume() }
         sleepTimer?.tick()
         onTick?()
-        if previousChapterIndex != currentChapterIndex { nowPlaying?.refreshMetadata() } else { nowPlaying?.refreshElapsed() }
+        if previousChapterIndex != currentChapterIndex {
+            nowPlaying?.refreshMetadata()
+            elapsedPublished = nil
+        } else {
+            publishElapsedIfItHasDrifted()
+        }
+    }
+
+    /// What Now Playing was last told from a tick, and when.
+    @ObservationIgnored private var elapsedPublished: (at: Date, position: Double, rate: Float, state: State)?
+
+    /// The lock screen counts on by itself from the place, the speed and
+    /// the moment it was last given. Told again at every tick, twice a
+    /// second for as long as a book plays with the screen off, it was
+    /// given the same answer thousands of times an hour. It is told
+    /// when where the player is has come apart from what it would have
+    /// counted to (a stall, a jump), when the speed or the state has
+    /// changed, and every quarter of a minute regardless.
+    private func publishElapsedIfItHasDrifted() {
+        let now = Date()
+        if let last = elapsedPublished, last.rate == rate, last.state == state {
+            let since = now.timeIntervalSince(last.at)
+            let counted = last.position + (state == .playing ? since * Double(rate) : 0)
+            if abs(counted - currentTime) < 1, since < 15 { return }
+        }
+        elapsedPublished = (now, currentTime, rate, state)
+        nowPlaying?.refreshElapsed()
     }
 
     /// Adds the wall-clock time since the last tick to the listening total.

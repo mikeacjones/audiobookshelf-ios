@@ -128,6 +128,37 @@ final class AppModelTests: XCTestCase {
                        "the player's own record says unfinished once more")
     }
 
+    /// The lock screen counts on from what it is given. Given the place
+    /// again at every tick, twice a second, it learned nothing.
+    func test_theLockScreenIsToldThePlaceWhenItChangesNotAtEveryTick() async throws {
+        @MainActor final class Counting: NowPlayingPublishing {
+            var elapsed = 0
+            func bind(to player: PlayerEngine) {}
+            func apply(_ policy: RemoteControlPolicy) {}
+            func refreshMetadata() {}
+            func refreshElapsed() { elapsed += 1 }
+            func clear() {}
+        }
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        let counting = Counting()
+        model.player.attach(nowPlaying: counting)
+
+        let from = model.player.currentTime
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertGreaterThan(model.player.currentTime, from + 2, "the book played on, at about eight ticks")
+        XCTAssertLessThanOrEqual(counting.elapsed, 2, "told once, and counting on by itself since")
+
+        // A jump is news.
+        let before = counting.elapsed
+        model.player.seek(to: model.player.currentTime + 60)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertGreaterThan(counting.elapsed, before)
+        model.player.pause()
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)

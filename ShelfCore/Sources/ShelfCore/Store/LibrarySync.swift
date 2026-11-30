@@ -54,7 +54,14 @@ public actor LibrarySync {
     private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "sync")
     public static let signposter = OSSignposter(subsystem: "tv.cruzjones.spokenshelf", category: .pointsOfInterest)
 
-    public init(database: LibraryDatabase, pageSize: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
+    /// How many of the newest books a look for new ones asks for first.
+    /// Nearly every sync finds nothing new, and a whole page of 200 to
+    /// learn that is a quarter of a megabyte each time the app comes to
+    /// the front.
+    private let firstLook: Int
+
+    public init(database: LibraryDatabase, pageSize: Int = 200, firstLook: Int = 20, now: @escaping @Sendable () -> Date = Date.init) {
+        self.firstLook = firstLook
         self.database = database
         self.pageSize = pageSize
         self.now = now
@@ -115,7 +122,25 @@ public actor LibrarySync {
         var page = 0
         var total = 0
         var quickUpserts = 0
-        pages: while true {
+        var settledByFirstLook = false
+        if state.isComplete, !needsFullPass, firstLook < pageSize {
+            let response = try await service.itemsPage(libraryId: libraryID, limit: firstLook, page: 0)
+            let items = response.results.filter { $0.mediaType == "book" }
+            let fresh = items.filter { $0.addedAt > state.cursor }
+            // Settled when a book already here is among them, or the
+            // library has no more than these. With every one of them
+            // new there may be more behind: read on in full pages
+            // below, which take these again.
+            if fresh.count < items.count || response.results.count < firstLook {
+                total = response.total
+                newestSeen = max(newestSeen, items.map(\.addedAt).max() ?? 0)
+                try database.upsertBooks(fresh)
+                report.booksUpserted += fresh.count
+                quickUpserts += fresh.count
+                settledByFirstLook = true
+            }
+        }
+        pages: while !settledByFirstLook {
             try Task.checkCancellation()
             let response = try await service.itemsPage(libraryId: libraryID, limit: pageSize, page: page)
             total = response.total
