@@ -13,7 +13,9 @@ import os
 /// - If the server then counts a different number of books than are
 ///   here, something was missed or removed, and a full pass follows at
 ///   once.
-/// - A full pass also runs at most once a day, and whenever the listener
+/// - If the server's series then do not fit the stored books, a book
+///   already here was changed, and a full pass follows at once.
+/// - A full pass also runs every few hours, and whenever the listener
 ///   asks for a refresh: it brings changes to books already here and
 ///   removes books deleted on the server. A change the server announces
 ///   over its socket while the app is open is not fetched by the quick
@@ -31,6 +33,22 @@ public actor LibrarySync {
     }
 
     private let database: LibraryDatabase
+    /// What still did not fit, per library store, after the last time
+    /// every book was read. Some of it never can (a series with a comma
+    /// in its name splits in a book's own field; a restricted user is
+    /// told of series whose books they cannot see), and that much is no
+    /// reason to read everything again. Anything else is. Kept for the
+    /// run of the app, across the instances made for each account.
+    private static let settledMisfits = Misfits()
+
+    private final class Misfits: @unchecked Sendable {
+        private let lock = NSLock()
+        private var byStore: [String: Set<String>] = [:]
+        /// Nil until the store has been read in full once in this run:
+        /// the first quick pass then settles it only if all fits.
+        func value(for key: String) -> Set<String> { lock.withLock { byStore[key] ?? [] } }
+        func set(_ value: Set<String>, for key: String) { lock.withLock { byStore[key] = value } }
+    }
     private let pageSize: Int
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "sync")
@@ -57,8 +75,22 @@ public actor LibrarySync {
 
         for library in libraries where !library.isPodcast {
             try Task.checkCancellation()
-            try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
-            try await syncGroups(libraryID: library.id, service: service)
+            let readAll = try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
+            var misfit = try await syncGroups(libraryID: library.id, service: service)
+            let key = database.url.path + "|" + library.id
+            if !readAll, misfit != Self.settledMisfits.value(for: key) {
+                // The server's series do not fit the books stored here,
+                // and not in the way they failed to after the last full
+                // read: a book was changed since (matched, moved to
+                // another series, a series renamed). The quick pass
+                // cannot see that, so every book is read again now, and
+                // the series built anew.
+                _ = try await syncBooks(libraryID: library.id, service: service, full: true, report: &report, onProgress: onProgress)
+                misfit = try await syncGroups(libraryID: library.id, service: service)
+                Self.settledMisfits.set(misfit, for: key)
+            } else if readAll {
+                Self.settledMisfits.set(misfit, for: key)
+            }
             report.librariesSynced += 1
         }
 
@@ -70,12 +102,13 @@ public actor LibrarySync {
 
     // MARK: - Books
 
-    private func syncBooks(libraryID: String, service: LibraryService, full: Bool, report: inout Report, onProgress: @Sendable (Double) -> Void) async throws {
+    /// Returns true when every book was read, not only new ones.
+    private func syncBooks(libraryID: String, service: LibraryService, full: Bool, report: inout Report, onProgress: @Sendable (Double) -> Void) async throws -> Bool {
         var state = try database.syncState(libraryID: libraryID)
             ?? LibrarySyncState(libraryId: libraryID, cursor: 0, lastFullReconcile: nil, isComplete: false)
 
         let needsFullPass = full || !state.isComplete
-            || state.lastFullReconcile.map { now().timeIntervalSince($0) > 24 * 3600 } ?? true
+            || state.lastFullReconcile.map { now().timeIntervalSince($0) > Self.fullPassInterval } ?? true
 
         var newestSeen = state.cursor
         var seenIDs = Set<String>()
@@ -130,11 +163,20 @@ public actor LibrarySync {
         state.isComplete = true
         try database.save(state)
         if needsFullPass { onProgress(1) }
+        return needsFullPass
     }
+
+    /// How long the quick pass alone is trusted. A change to a book
+    /// already here that does not show in the series (a new title or
+    /// cover) waits this long at most, or for a refresh the listener
+    /// asks for.
+    static let fullPassInterval: TimeInterval = 6 * 3600
 
     // MARK: - Series, authors, collections
 
-    private func syncGroups(libraryID: String, service: LibraryService) async throws {
+    /// Returns the series names on which the server and the books stored
+    /// here disagree; empty when they fit.
+    private func syncGroups(libraryID: String, service: LibraryService) async throws -> Set<String> {
         let listMark = try database.listEditMark()
         async let filterCall = service.filterData(libraryId: libraryID)
         async let collectionsCall = service.lists(.collection, libraryID: libraryID)
@@ -145,13 +187,26 @@ public actor LibrarySync {
         let playlists = try? await playlistsCall
 
         let books = try database.books(libraryID: libraryID)
+        let stale = Self.misfit(of: books, against: filter.series ?? [])
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
         // A list edited here since the server was asked is newer than the
         // answer and is kept; every other list is taken from it.
-        let stale = database.listsChanged(since: listMark)
-        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections, keeping: stale) }
-        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists, keeping: stale) }
+        let edited = database.listsChanged(since: listMark)
+        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections, keeping: edited) }
+        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists, keeping: edited) }
+        return stale
+    }
+
+    /// The server lists a series for every book that names one, so its
+    /// list and the stored books should name the same series. The names
+    /// on which they differ (a series here that the server no longer
+    /// has, or one on the server that no stored book is in) point to a
+    /// stored book that has changed on the server since it was read.
+    public static func misfit(of books: [LibraryItem], against named: [LibraryFilterData.Named]) -> Set<String> {
+        let stored = Set(books.flatMap { $0.seriesMemberships.map { $0.name.lowercased() } })
+        let listed = Set(named.map { $0.name.lowercased() })
+        return stored.symmetricDifference(listed)
     }
 
     /// Builds series from their names and the books that name them, in
