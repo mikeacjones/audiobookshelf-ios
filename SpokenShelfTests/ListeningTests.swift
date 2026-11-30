@@ -696,6 +696,57 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
     }
 
+    /// An upload made while another account was on screen was called
+    /// off when the listener came back, but its request arrived all the
+    /// same, after the player had moved on and said so: the server
+    /// stands at the old place with the newer stamp.
+    func test_aCutOffUploadsWordArrivingLateIsNotTakenForAnotherDevices() async {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: true, updatedAt: now - 30_000)
+        progress.uploadWasCutOff(now: now - 20_000)
+        // The listener is back and plays on.
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: true, updatedAt: now - 5_000)
+        serve(progress: (position: 120, at: now - 1_000))
+        await upload().send()
+        let patches = OfflineURLProtocol.receivedRequests.filter { $0.httpMethod == "PATCH" && $0.url?.path == "/api/me/progress/b" }
+        XCTAssertEqual(patches.count, 1, "this device's place is sent over its own late word")
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, false)
+    }
+
+    func test_anotherDevicesLaterPlaceIsStillTaken() async {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: true, updatedAt: now - 30_000)
+        progress.uploadWasCutOff(now: now - 20_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: true, updatedAt: now - 5_000)
+        // Not where the book stood at the cut-off: someone else's.
+        serve(progress: (position: 450, at: now - 1_000))
+        await upload().send()
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 450)
+        XCTAssertFalse(OfflineURLProtocol.receivedRequests.contains { $0.httpMethod == "PATCH" })
+    }
+
+    func test_whatCountsAsACutOffUploadsLateWord() {
+        let now = PlaybackProgressStore.nowMillis()
+        func server(_ position: Double, at stamp: Int64) -> MediaProgress {
+            MediaProgress(id: "p", libraryItemId: "b", episodeId: nil, duration: 600, progress: position / 600, currentTime: position, isFinished: false,
+                          hideFromContinueListening: nil, lastUpdate: stamp, startedAt: nil, finishedAt: nil)
+        }
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: false, updatedAt: now - 30_000)
+        XCTAssertFalse(progress.isLateWord(server(120, at: now)), "no upload was cut off")
+        progress.uploadWasCutOff(now: now)
+        XCTAssertFalse(progress.isLateWord(server(120, at: now + 1_000)), "the book has not moved on here: nothing to protect")
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: false, updatedAt: now + 500)
+        XCTAssertTrue(progress.isLateWord(server(120.2, at: now + 1_000)))
+        XCTAssertFalse(progress.isLateWord(server(125, at: now + 1_000)), "another place")
+        XCTAssertFalse(progress.isLateWord(server(120, at: now + 3_600_000)), "stamped an hour later: not that upload's")
+
+        // Shown and kept: the place here is marked as still to be sent.
+        progress.standOverLateWords([server(120, at: now + 1_000)])
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, true)
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+    }
+
     /// A server that has `open` sessions in memory and `saved` ones in
     /// its database, and records what it is sent. `progress` is the
     /// book's position on the server and when it was set.

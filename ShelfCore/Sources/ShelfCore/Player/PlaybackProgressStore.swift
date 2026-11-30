@@ -124,6 +124,53 @@ public final class PlaybackProgressStore {
         if changed { persist() }
     }
 
+    // MARK: A late word of this device's own
+
+    /// Where every book stood when an upload for this account was cut
+    /// off, and when. See `uploadWasCutOff`.
+    private var cutOff: (positions: [String: Double], at: Int64)?
+    /// How far the server's stamp on a position may be from the moment
+    /// of the cut-off for the position to be taken for the upload's.
+    /// The two clocks are not one clock.
+    static let lateWordWindow: Int64 = 5 * 60_000
+
+    /// An upload of this account's saved positions, made while another
+    /// account was on screen, was called off because this account came
+    /// back. Its request may be on its way all the same, and bytes sent
+    /// cannot be withdrawn: arriving after the player's next report, it
+    /// puts the server back at the place the book stood when the
+    /// listener returned, with the newer stamp, and the app would take
+    /// that for another device's move. The places are remembered here
+    /// so that such a copy can be known for what it is.
+    public func uploadWasCutOff(now: Int64 = PlaybackProgressStore.nowMillis()) {
+        cutOff = (records.mapValues(\.currentTime), now)
+    }
+
+    /// Whether the server's copy is the cut-off upload's word arriving
+    /// late: the place the book stood at then, stamped about then,
+    /// while the book has since moved on here.
+    public func isLateWord(_ server: MediaProgress) -> Bool {
+        guard let cutOff, let sent = cutOff.positions[server.libraryItemId], abs(server.currentTime - sent) <= 0.5,
+              let stamp = server.lastUpdate, abs(stamp - cutOff.at) <= Self.lateWordWindow,
+              let local = records[server.libraryItemId], abs(local.currentTime - sent) > 1
+        else { return false }
+        return true
+    }
+
+    /// Marks this device's place as still to be sent wherever the
+    /// server's copy is such a late word, so that it is shown, kept and
+    /// sent again over it.
+    public func standOverLateWords(_ server: some Sequence<MediaProgress>) {
+        var changed = false
+        for copy in server where isLateWord(copy) {
+            guard var record = records[copy.libraryItemId], !record.pendingSync else { continue }
+            record.pendingSync = true
+            records[copy.libraryItemId] = record
+            changed = true
+        }
+        if changed { persist() }
+    }
+
     public func markSynced(itemId: String) {
         guard var record = records[itemId] else { return }
         record.pendingSync = false
