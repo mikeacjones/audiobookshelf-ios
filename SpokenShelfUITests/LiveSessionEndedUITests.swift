@@ -24,9 +24,18 @@ final class LiveSessionEndedUITests: XCTestCase {
         app.secureTextFields["login.password"].tap(); app.secureTextFields["login.password"].typeText(pass)
         app.buttons["login.submit"].tap()
         XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "signed in")
-        app.tab("Library").tap()
+        // After a sign-in the system may offer to save the password, in
+        // a sheet over the tab bar that swallows the tap; and a tap on a
+        // tab bar that has only just appeared does not always take.
         let grid = app.element("library.grid")
-        XCTAssertTrue(grid.waitForExistence(timeout: 20), "the library synced")
+        for _ in 0..<4 where !grid.exists {
+            let notNow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
+            if notNow.exists { notNow.tap() }
+            if app.buttons["Not Now"].exists { app.buttons["Not Now"].tap() }
+            app.tab("Library").tap()
+            _ = grid.waitForExistence(timeout: 6)
+        }
+        XCTAssertTrue(grid.exists, "the library synced")
         let books = grid.buttons.count
         XCTAssertGreaterThan(books, 0)
 

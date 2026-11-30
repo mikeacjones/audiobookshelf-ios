@@ -68,7 +68,7 @@ enum InactiveAccountUpload {
     private static func upload(_ environment: AccountEnvironment, restored: AuthStore?) async -> Bool {
         let id = environment.id
         guard environment.hasSignIn, let database = environment.openExistingDatabase() else { return false }
-        let auth = restored ?? environment.makeAuth()
+        let auth = restored ?? environment.auth()
         let progress = PlaybackProgressStore(directory: environment.progressDirectory)
         let journal = ProgressJournal(database: database)
         var upload = ListeningUpload(

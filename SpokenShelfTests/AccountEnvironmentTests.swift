@@ -17,6 +17,25 @@ final class AccountEnvironmentTests: XCTestCase {
         return environment
     }
 
+    /// Every part of the app that signs in as an account gets the same
+    /// store, so there is one renewal, one state and one sign-out.
+    func test_anAccountHasOneSignInStoreHoweverOftenItIsAskedFor() {
+        let id = "test-" + UUID().uuidString.lowercased()
+        let first = AccountEnvironment.live(id: id)
+        made.append(first)
+        let again = AccountEnvironment.live(id: id)
+        XCTAssertTrue(first.auth() === again.auth(), "the same account, the same store")
+        XCTAssertFalse(first.auth() === account().auth(), "another account, another store")
+
+        // Removed, and an account of that id made again: a new store.
+        let before = first.auth()
+        first.eraseEverything()
+        XCTAssertFalse(before === AccountEnvironment.live(id: id).auth())
+
+        // The demo starts afresh each time and shares nothing.
+        XCTAssertFalse(AccountEnvironment.demo.auth() === AccountEnvironment.demo.auth())
+    }
+
     func test_theFirstAccountIsAnAccountLikeAnyOther() {
         let first = AccountEnvironment.live()
         XCTAssertEqual(first.id, AccountEnvironment.primaryID)

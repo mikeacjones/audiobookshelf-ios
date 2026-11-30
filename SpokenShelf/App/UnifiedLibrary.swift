@@ -50,7 +50,7 @@ final class UnifiedLibrary {
         defer { isRefreshing = false }
         for account in accounts where account.id != activeID {
             let environment = AccountEnvironment.live(id: account.id)
-            let auth = environment.makeAuth()
+            let auth = environment.auth()
             await auth.restore()
             // Its listening first, so that what comes back is current.
             await InactiveAccountUpload.send(environment, restored: auth)
