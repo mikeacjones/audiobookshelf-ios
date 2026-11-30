@@ -138,6 +138,22 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertLessThanOrEqual(listening.storageReport.usedBytes, listening.storagePolicy.limitBytes ?? .max)
     }
 
+    /// A book already finished when it was put on the watch is there to
+    /// be heard again, not to be cleared away the moment it arrives.
+    func test_aBookAlreadyFinishedWhenItWasPutOnTheWatchIsKept() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        listening.removeFinished([id])
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .downloaded, "finished before it ever arrived: kept, however often it is looked at")
+
+        // Started again, so no longer finished; then finished here.
+        listening.removeFinished([])
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .notDownloaded, "finished since it has been on the watch: removed")
+    }
+
     func test_finishedBooksLeaveTheWatchWhenThePolicySaysSo() async throws {
         let id = try await firstBookID()
         await listening.download(bookID: id)

@@ -120,6 +120,8 @@ public final class WatchListening {
     @ObservationIgnored private var wantedByPhone: Set<String> = []
     @ObservationIgnored private var isCarryingOut = false
     private static let droppedKey = "watch.requests.dropped"
+    /// Books seen on this watch while not finished.
+    private static let seenUnfinishedKey = "watch.storage.seenUnfinished"
 
     /// Brings the watch into line with what the phone asked for: takes
     /// off what it wants off, and downloads what it wants on, one book at
@@ -171,8 +173,21 @@ public final class WatchListening {
     /// Takes finished books off the watch when the policy says to. A book
     /// loaded in the watch's player stays unless it has just played to
     /// its end (`includingLoaded`).
+    ///
+    /// Only a book that became finished while it was on the watch. One
+    /// that was already finished when it was put here (sent from the
+    /// phone to hear again, say) was put here on purpose and stays: the
+    /// watch must have seen it here and unfinished before a finish
+    /// counts. A book played to its end on the watch itself always does.
     public func removeFinished(_ finished: Set<String>, includingLoaded: Bool = false) {
-        let downloaded = downloads.records.values.filter { $0.status == .completed }.map(\.id)
+        let records = downloads.records.values
+        var seen = Set(defaults.stringArray(forKey: Self.seenUnfinishedKey) ?? []).intersection(records.map(\.id))
+        if includingLoaded { seen.formUnion(finished) }
+        let downloaded = records.filter { $0.status == .completed && seen.contains($0.id) }.map(\.id)
+        // Noted after choosing: a book seen unfinished at this check can
+        // be removed at a later one, once it has been finished.
+        seen.formUnion(records.map(\.id).filter { !finished.contains($0) })
+        defaults.set(Array(seen).sorted(), forKey: Self.seenUnfinishedKey)
         let loaded = includingLoaded ? nil : player.loadedItem?.id
         for id in storagePolicy.booksToRemove(finished: finished, downloaded: downloaded, loaded: loaded) {
             log.record("Removed, finished: \(downloads.record(for: id)?.title ?? id)")
