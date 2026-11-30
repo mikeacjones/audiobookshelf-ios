@@ -14,6 +14,10 @@ final class FakeLibraryServer: @unchecked Sendable {
         var addedAt: Int64 = 1
     }
 
+    /// Series the server lists that none of these books is in, as a
+    /// restricted user is told of series whose books they cannot see.
+    var extraSeries: [String] = []
+
     private let lock = NSLock()
     private var _books: [Book] = []
     private var _progress: [[String: Any]] = []
@@ -62,7 +66,7 @@ final class FakeLibraryServer: @unchecked Sendable {
             let slice = Array(sorted.dropFirst(page * limit).prefix(limit))
             return json(["results": slice.map(Self.itemJSON), "total": sorted.count, "limit": limit, "page": page])
         case "/api/libraries/lib/filterdata":
-            let series = Set(books.compactMap { $0.series?.components(separatedBy: " #").first })
+            let series = Set(books.compactMap { $0.series?.components(separatedBy: " #").first }).union(extraSeries)
             return json(["authors": [["id": "a1", "name": "Author"]],
                          "series": series.sorted().map { ["id": "s-\($0)", "name": $0] },
                          "narrators": [], "bookCount": books.count])
@@ -223,13 +227,12 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(server.pageRequests - before, 1)
     }
 
-    /// A library whose series cannot be matched to its books at all (a
-    /// comma in a name) is not read in full at every sync; but a real
-    /// change in it is still noticed.
+    /// A library whose series cannot be matched to its books (the
+    /// server lists one whose books this user cannot see) is not read in
+    /// full at every sync; but a real change in it is still noticed.
     func test_aLibraryWhoseSeriesNeverFitIsReadInFullOnlyWhenSomethingChanges() async throws {
         server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
-        // The server names it whole; a book's own field splits at the comma.
-        server.books[0].series = "Me, Myself and I #1"
+        server.extraSeries = ["Hidden From This User"]
         server.books[1].series = "Saga #1"
         _ = try await sync()                      // every book read: what does not fit is settled
         var before = server.pageRequests
@@ -247,6 +250,46 @@ final class LibrarySyncTests: XCTestCase {
         before = server.pageRequests
         _ = try await sync()
         XCTAssertEqual(server.pageRequests - before, 1)
+    }
+
+    /// A series with a comma in its name, one with a " #" in it and one
+    /// the server keeps with spaces round it are whole series, in the
+    /// list and fitting, because the server's own names say how to read
+    /// each book's line.
+    func test_seriesWithCommasHashesAndPaddingInTheirNamesAreBuiltWhole() async throws {
+        server.books = (1...6).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        server.books[0].series = "Tales, Retold #1"
+        server.books[1].series = "Tales, Retold #2, Saga #1"
+        server.books[2].series = "Saga #2"
+        server.books[3].series = "  Padded   #1"
+        _ = try await sync()
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        let byName = Dictionary(uniqueKeysWithValues: cache.series.map { ($0.name, $0.books.map(\.bookID)) })
+        XCTAssertEqual(byName["Tales, Retold"], ["b1", "b2"])
+        XCTAssertEqual(byName["Saga"], ["b2", "b3"])
+        XCTAssertEqual(byName["Padded"], ["b4"], "shown without the spaces the server keeps")
+        XCTAssertNil(byName["Tales"])
+        XCTAssertNil(byName["Retold"])
+        // And nothing misfits: the next sync is the quick one alone.
+        let before = server.pageRequests
+        _ = try await sync()
+        XCTAssertEqual(server.pageRequests - before, 1)
+    }
+
+    func test_aSeriesLineIsReadWithTheKnownNamesToHand() {
+        func read(_ line: String, _ known: String...) -> [String] {
+            SeriesNameParser.parse(line, known: Set(known.map(SeriesNameParser.key))).map { entry in entry.sequence.map { "\(entry.name)|\($0)" } ?? entry.name }
+        }
+        XCTAssertEqual(read("Tales, Retold #1", "Tales, Retold"), ["Tales, Retold|1"])
+        XCTAssertEqual(read("Tales, Retold #1", "Tales", "Retold"), ["Tales", "Retold|1"], "two series, when those are the names")
+        XCTAssertEqual(read("A #1, Tales, Retold #2, B", "A", "B", "Tales, Retold"), ["A|1", "Tales, Retold|2", "B"])
+        XCTAssertEqual(read("Vol #2", "Vol"), ["Vol|2"], "the second book of Vol")
+        XCTAssertEqual(read("Vol #2", "Vol #2"), ["Vol #2"], "a series called Vol #2, with no number")
+        XCTAssertEqual(read("Vol #2 #3", "Vol #2"), ["Vol #2|3"])
+        XCTAssertEqual(read("Padded   #1", "  Padded  "), ["Padded|1"], "the server keeps a name as typed, spaces and all")
+        XCTAssertEqual(read("Unknown #4, Saga #1", "Saga"), ["Unknown|4", "Saga|1"], "what is not known is read as before")
+        XCTAssertEqual(read("", "Saga"), [])
+        XCTAssertEqual(SeriesNameParser.parse("Saga #1, Other", known: []).map(\.name), ["Saga", "Other"])
     }
 
     func test_theMisfitIsTheSeriesNamedOnOneSideOnly() {

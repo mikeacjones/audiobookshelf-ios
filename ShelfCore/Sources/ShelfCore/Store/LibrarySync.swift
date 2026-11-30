@@ -204,8 +204,8 @@ public actor LibrarySync {
     /// has, or one on the server that no stored book is in) point to a
     /// stored book that has changed on the server since it was read.
     public static func misfit(of books: [LibraryItem], against named: [LibraryFilterData.Named]) -> Set<String> {
-        let stored = Set(books.flatMap { $0.seriesMemberships.map { $0.name.lowercased() } })
-        let listed = Set(named.map { $0.name.lowercased() })
+        let listed = Set(named.map { SeriesNameParser.key($0.name) })
+        let stored = Set(books.flatMap { $0.seriesMemberships(known: listed).map { SeriesNameParser.key($0.name) } })
         return stored.symmetricDifference(listed)
     }
 
@@ -214,22 +214,24 @@ public actor LibrarySync {
     public static func series(from named: [LibraryFilterData.Named], books: [LibraryItem], libraryID: String) -> [SeriesEntry] {
         var members: [String: [SeriesBook]] = [:]
         var firstAdded: [String: Int64] = [:]
+        let known = Set(named.map { SeriesNameParser.key($0.name) })
         for book in books {
-            for membership in book.seriesMemberships {
-                let key = membership.name.lowercased()
+            for membership in book.seriesMemberships(known: known) {
+                let key = SeriesNameParser.key(membership.name)
                 members[key, default: []].append(SeriesBook(bookID: book.id, sequence: membership.sequence))
                 firstAdded[key] = min(firstAdded[key] ?? .max, book.addedAt)
             }
         }
         return named.compactMap { ref in
-            let key = ref.name.lowercased()
+            let key = SeriesNameParser.key(ref.name)
             guard let list = members[key], !list.isEmpty else { return nil }
             let ordered = list.sorted { lhs, rhs in
                 if lhs.sequence == rhs.sequence { return lhs.bookID < rhs.bookID }
                 return SeriesNameParser.precedes(lhs.sequence, rhs.sequence)
             }
-            return SeriesEntry(id: ref.id, libraryId: libraryID, name: ref.name,
-                               nameIgnorePrefix: SortKey.ignoringArticle(ref.name),
+            let name = ref.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            return SeriesEntry(id: ref.id, libraryId: libraryID, name: name,
+                               nameIgnorePrefix: SortKey.ignoringArticle(name),
                                addedAt: firstAdded[key], books: ordered)
         }
     }

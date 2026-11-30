@@ -60,6 +60,16 @@ public struct LibraryItem: Codable, Identifiable, Hashable, Sendable {
         }
         return SeriesNameParser.parse(media.metadata.seriesName ?? "")
     }
+
+    /// The same, read with the library's series names to hand
+    /// (`SeriesNameParser.key` of each), so that a name with a comma or
+    /// a " #" in it is taken whole.
+    public func seriesMemberships(known: Set<String>) -> [(name: String, sequence: String?)] {
+        if let series = media.metadata.series?.items, !series.isEmpty {
+            return series.map { ($0.name, $0.sequence) }
+        }
+        return SeriesNameParser.parse(media.metadata.seriesName ?? "", known: known)
+    }
 }
 
 public enum SeriesNameParser: Sendable {
@@ -80,6 +90,55 @@ public enum SeriesNameParser: Sendable {
                 result.append((name, sequence.isEmpty ? nil : sequence))
             } else {
                 result.append((part, nil))
+            }
+        }
+        return result
+    }
+
+    /// A series name as it is compared: without case or surrounding
+    /// spaces. The server keeps a name as typed, spaces and all.
+    public static func key(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Parses the same line with the library's series names to hand
+    /// (their `key`s). The line alone is ambiguous: "Tales, Retold #1"
+    /// is one series or two, and "Vol #2" is a series called "Vol #2"
+    /// or the second book of "Vol". Where a run of pieces makes a known
+    /// name, with or without a number after it, it is taken whole, the
+    /// longest run first; what matches nothing known is read as
+    /// `parse(_:)` reads it.
+    public static func parse(_ raw: String, known: Set<String>) -> [(name: String, sequence: String?)] {
+        guard !known.isEmpty else { return parse(raw) }
+        let pieces = raw.trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: ", ")
+        var result: [(String, String?)] = []
+        var index = 0
+        while index < pieces.count {
+            var matched = false
+            var end = pieces.count
+            while end > index, !matched {
+                let run = pieces[index..<end].joined(separator: ", ").trimmingCharacters(in: .whitespaces)
+                // A number after a known name, before the name whole:
+                // "Vol #2" is far more often the second book of "Vol".
+                if let hash = run.range(of: " #", options: .backwards) {
+                    let name = String(run[..<hash.lowerBound]).trimmingCharacters(in: .whitespaces)
+                    let sequence = String(run[hash.upperBound...]).trimmingCharacters(in: .whitespaces)
+                    // A number is one piece: "A #1, Tales" is not book
+                    // "1, Tales" of A.
+                    if !sequence.contains(", "), known.contains(key(name)) {
+                        result.append((name, sequence.isEmpty ? nil : sequence))
+                        matched = true
+                    }
+                }
+                if !matched, !run.isEmpty, known.contains(key(run)) {
+                    result.append((run, nil))
+                    matched = true
+                }
+                if matched { index = end } else { end -= 1 }
+            }
+            if !matched {
+                result.append(contentsOf: parse(pieces[index]))
+                index += 1
             }
         }
         return result
