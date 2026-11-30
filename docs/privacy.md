@@ -59,6 +59,22 @@ In the app's own storage on the device:
 A small summary of the book you are listening to is shared with the app's own
 widgets and controls on the same device.
 
+## What the app keeps in your iCloud
+
+With "Sync Settings with iCloud" on in Settings (it is on unless you turn it
+off), the app keeps a copy of your settings in your own iCloud account, in the
+small key-value store Apple gives each app, so that your other devices signed
+in to the same Apple Account have them too. That copy holds your settings and
+themes, and the playback speed and voice boost you chose for individual books,
+each stored against that book's identifier on your server. It does not hold
+your server address, user name, password, tokens or custom headers, your
+library, your listening position, or anything you downloaded.
+
+Apple stores and carries this data under your Apple Account. The developer
+cannot read it. Turning the setting off stops the app from sending or taking
+changes; what is already in iCloud stays there until the app is removed from
+your iCloud storage.
+
 ## What the app does with features of your iPhone
 
 - **Transcribing a bookmark.** When you ask the app to transcribe a bookmark,
