@@ -682,4 +682,17 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertFalse(paths.contains("PATCH /api/me/progress/batch/update") || paths.contains("POST /api/me/progress/batch/update"), "\(paths)")
         XCTAssertEqual(progress.pendingRecords.map(\.itemId), ["b"], "and marks nothing as sent")
     }
+
+    /// The server looks a session up by its id alone, and every
+    /// account's journal counts from one.
+    func test_twoAccountsFirstSessionsOfTheSameBookHaveDifferentIDs() throws {
+        let other = ProgressJournal(database: try LibraryDatabase.temporary())
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000_000)
+        other.append(itemID: "b", position: 10, duration: 600, listened: 10, sessionID: nil, sessionOpen: false, wallTime: 2_000_000)
+        let mine = try XCTUnwrap(ProgressJournal.payload(for: journal.unsynced(), item: nil, deviceID: "device-1"))
+        let theirs = try XCTUnwrap(ProgressJournal.payload(for: other.unsynced(), item: nil, deviceID: "device-1"))
+        XCTAssertNotEqual(mine.id, theirs.id)
+        let again = try XCTUnwrap(ProgressJournal.payload(for: journal.unsynced(), item: nil, deviceID: "device-1"))
+        XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
+    }
 }

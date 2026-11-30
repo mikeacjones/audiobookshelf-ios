@@ -412,6 +412,8 @@ public final class AuthStore {
         let epoch = sessionEpoch
         // With no refresh token there is nothing to refuse: the access
         // token's refusal is the server's word.
+        let presented = refreshToken
+        let tried = serverStore.storedPassword()
         var refreshRefused = refreshToken == nil
         if let refresh = refreshToken {
             switch await exchange(refreshToken: refresh) {
@@ -435,6 +437,13 @@ public final class AuthStore {
         case .unavailable: over = refreshRefused && !hasPassword
         }
         if over, epoch == sessionEpoch {
+            // A refusal is of what was presented. If another holder of
+            // this Keychain has signed in since (a new refresh token, a
+            // new password), the refusal says nothing about that
+            // sign-in, and must not clear it.
+            guard keychain.get(Keychain.Key.refreshToken) == presented, serverStore.storedPassword() == tried else {
+                return Self.bearerToken(in: keychain)
+            }
             endSession()
         } else {
             renewalPausedUntil = now().addingTimeInterval(Self.renewalPause)

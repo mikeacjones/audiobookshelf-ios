@@ -489,6 +489,30 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
     }
 
+    /// One store's renewal is refused late, after another store over the
+    /// same Keychain has signed the account in afresh. The refusal was
+    /// of the old tokens: the new sign-in is not cleared.
+    func test_aLateRefusalOfOldTokensDoesNotEndAFreshSignIn() async throws {
+        let (first, keychain) = try makeAuth()
+        first.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/auth/refresh" {
+                // Meanwhile: signed out and in again elsewhere.
+                try? keychain.set("access-fresh", for: Keychain.Key.accessToken)
+                try? keychain.set("refresh-fresh", for: Keychain.Key.refreshToken)
+                return (401, Data())
+            }
+            return (401, Data())
+        }
+        let token = await first.recoverToken(rejected: "access-old")
+        XCTAssertEqual(token, "access-fresh", "the fresh sign-in's token is the one to use")
+        XCTAssertFalse(first.sessionEnded)
+        XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-fresh")
+        XCTAssertNil(keychain.get(Keychain.Key.sessionEnded))
+    }
+
     /// With the session ended nothing is sent: there is no token to
     /// send it with.
     func test_nothingIsSentWhileTheSessionIsEnded() async throws {
