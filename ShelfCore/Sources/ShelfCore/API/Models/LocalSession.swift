@@ -107,6 +107,8 @@ public struct ServerSession: Decodable, Sendable {
     public let id: String
     public let timeListening: Double?
     public let currentTime: Double?
+    /// When the session began, in milliseconds, by the server's clock.
+    public let startedAt: Int64?
 }
 
 struct ServerSessionsResponse: Decodable {

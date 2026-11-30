@@ -700,6 +700,7 @@ final class ListeningUploadTests: XCTestCase {
     /// its database, and records what it is sent. `progress` is the
     /// book's position on the server and when it was set.
     private func serve(open: Set<String> = [], saved: [(id: String, position: Double, timeListening: Double)] = [],
+                       began hoursAgo: Double = 1,
                        progress: (position: Double, at: Int64)? = nil, closeStatus: Int? = nil,
                        closes: @escaping @Sendable (String, [String: Any]) -> Void = { _, _ in },
                        sent: @escaping @Sendable ([String: Any]) -> Void = { _ in }) {
@@ -714,7 +715,8 @@ final class ListeningUploadTests: XCTestCase {
                 return (200, Data())
             }
             if path == "/api/me/listening-sessions" {
-                let rows = saved.map { ["id": $0.id, "currentTime": $0.position, "timeListening": $0.timeListening] as [String: Any] }
+                let startedAt = PlaybackProgressStore.nowMillis() - Int64(hoursAgo * 3_600_000)
+                let rows = saved.map { ["id": $0.id, "currentTime": $0.position, "timeListening": $0.timeListening, "startedAt": startedAt] as [String: Any] }
                 return (200, (try? JSONSerialization.data(withJSONObject: ["sessions": rows])) ?? Data())
             }
             if path == "/api/session/local-all" {
@@ -869,5 +871,18 @@ final class ListeningUploadTests: XCTestCase {
         journal.compact(now: now)
         XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 30)
         XCTAssertEqual(journal.acknowledgedListening(sessionID: "s0"), 0, "older than two days: gone")
+    }
+
+    /// A session begun more than two days ago: the journal may have let
+    /// go of what the server acknowledged for it, so the server's total
+    /// proves nothing about new entries, however recent they are. A
+    /// book paused for days and resumed.
+    func test_ofASessionOlderThanTheJournalRemembersTheEntriesAreSentNotPresumedArrived() async {
+        journal.append(itemID: "b", position: 150, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 60_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(saved: [("s1", 120, 120)], began: 49, sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(sent.first?["id"] as? String, "s1")
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 150, "added to what the server holds, not taken as already in it")
     }
 }

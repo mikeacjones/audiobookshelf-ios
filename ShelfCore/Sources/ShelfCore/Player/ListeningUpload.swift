@@ -127,10 +127,12 @@ public struct ListeningUpload {
             let record = saved.first { $0.id == sessionID }
             let acknowledged = journal.acknowledgedListening(sessionID: sessionID)
             // The journal keeps acknowledged entries for two days. Of a
-            // session older than that it no longer knows what the server
-            // was told, and the comparison would take time the server
-            // already had for theirs: such entries are sent.
-            let known = (group.map(\.wallTime).min() ?? 0) > PlaybackProgressStore.nowMillis() - ProgressJournal.keepsAcknowledged + 3_600_000
+            // session that began before that it may no longer know all
+            // the server was told, and the comparison would take time
+            // the server already had for theirs: such entries are sent.
+            // The session's age is the server's to say; how recent the
+            // unsent entries are says nothing of it.
+            let known = (record?.startedAt).map { $0 > PlaybackProgressStore.nowMillis() - ProgressJournal.keepsAcknowledged + 3_600_000 } ?? false
             if known, let held = record?.timeListening, held >= acknowledged + listened - 1 {
                 remaining.removeAll { $0.sessionID == sessionID }
                 seqsByID["arrived-\(sessionID)"] = seqs
