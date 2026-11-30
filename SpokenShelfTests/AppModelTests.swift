@@ -268,6 +268,39 @@ final class AppModelTests: XCTestCase {
         model.downloadManager.remove(id: book.id)
     }
 
+    func test_signingOutStopsWhatWasDownloadingAndSigningInAgainCarriesOn() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        try await model.downloadManager.startDownload(item: book, auth: model.auth, allowsCellular: true)
+        XCTAssertEqual(model.downloads.record(for: book.id)?.isActive, true)
+
+        model.signOut()
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "nothing comes in for a signed-out account")
+        XCTAssertEqual(model.downloadManager.activeTransferCount, 0)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "and nothing that was under way lands later")
+
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        model.resumeDownloadsPausedBySignOut()
+        let deadline = Date().addingTimeInterval(20)
+        while !model.downloads.isComplete(book.id), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.downloads.isComplete(book.id), "the same listener signing in again gets it without asking")
+        model.downloadManager.remove(id: book.id)
+        await model.syncNow()
+    }
+
+    func test_aDownloadTheListenerPausedStaysPausedAcrossASignOut() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        try await model.downloadManager.startDownload(item: book, auth: model.auth, allowsCellular: true)
+        model.pauseDownload(id: book.id)
+        model.signOut()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        model.resumeDownloadsPausedBySignOut()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "only what the sign-out stopped is started again")
+        model.downloadManager.remove(id: book.id)
+        await model.syncNow()
+    }
+
     func test_autoDownloadOffDoesNothing() async throws {
         let book = try XCTUnwrap(model.cache.books.last { model.cache.progress(for: $0.id) == nil })
         model.settings.autoDownload = false
