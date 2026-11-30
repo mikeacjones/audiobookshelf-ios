@@ -13,7 +13,11 @@ public enum ServerEvent: Sendable {
     /// The user's own data changed: progress, bookmarks, hidden series.
     /// The whole user comes with it, so no fetch is needed.
     case userChanged(MeResponse)
-    /// Books, series or authors changed in a library.
+    /// These books were added or changed, by their ids: an edit, a
+    /// match, a new cover, or a scan that found them altered.
+    case booksChanged([String])
+    /// Something else changed in a library: a book removed, a series
+    /// or an author renamed.
     case libraryChanged
     /// A playlist or a collection changed.
     case listsChanged
@@ -238,6 +242,11 @@ public actor ServerEvents {
         case "user_updated":
             guard let payload, let user = try? JSONDecoder().decode(MeResponse.self, from: payload) else { return nil }
             return .userChanged(user)
+        case "item_updated", "item_added", "items_updated", "items_added":
+            // One book, or a list of them, each in full; only which
+            // they are is taken from it.
+            let ids = itemIDs(in: payload)
+            return ids.isEmpty ? .libraryChanged : .booksChanged(ids)
         case let name where name.hasPrefix("item_") || name.hasPrefix("items_") || name.hasPrefix("series_")
             || name.hasPrefix("author_") || name.hasPrefix("authors_") || name.hasPrefix("library_"):
             return .libraryChanged
@@ -246,6 +255,12 @@ public actor ServerEvents {
         default:
             return nil
         }
+    }
+
+    private static func itemIDs(in payload: Data?) -> [String] {
+        guard let payload, let json = try? JSONSerialization.jsonObject(with: payload) else { return [] }
+        let items = (json as? [Any]) ?? [json]
+        return items.compactMap { ($0 as? [String: Any])?["id"] as? String }
     }
 
     private struct ProgressPayload: Decodable {

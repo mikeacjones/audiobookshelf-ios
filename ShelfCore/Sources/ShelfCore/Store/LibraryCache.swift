@@ -149,14 +149,26 @@ public final class LibraryCache {
     /// Syncs with the server unless a sync is already running. Errors that
     /// mean "can't reach the server" set `isOffline`; nothing is thrown.
     ///
-    /// - Parameter full: read every book again, not only new ones.
-    public func refresh(service: LibraryService, full: Bool = false) async {
-        if let syncTask { return await syncTask.value }
+    /// - Parameters:
+    ///   - full: read every book again, not only new ones.
+    ///   - changed: books the server has said were changed, to be read
+    ///     one by one (`LibrarySync.sync`).
+    ///
+    /// A plain refresh asked for while one is running is that one. One
+    /// that asks for more, every book or particular ones, waits for it
+    /// and then runs: the sync under way may have read those books
+    /// before they changed, or not be reading them at all.
+    public func refresh(service: LibraryService, full: Bool = false, changed: Set<String> = []) async {
+        if let syncTask {
+            await syncTask.value
+            guard full || !changed.isEmpty else { return }
+            return await refresh(service: service, full: full, changed: changed)
+        }
         let task = Task { [weak self] in
             guard let self else { return }
             self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
             do {
-                let report = try await self.sync.sync(service: service, full: full) { fraction in
+                let report = try await self.sync.sync(service: service, full: full, changed: changed) { fraction in
                     Task { @MainActor in
                         guard case .initialLoad = self.syncStatus else { return }
                         self.syncStatus = .initialLoad(fraction)
