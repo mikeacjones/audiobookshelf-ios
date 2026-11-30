@@ -199,6 +199,30 @@ public struct LibraryService: Sendable {
         try await client.delete("/api/me/item/\(itemID)/bookmark/\(Int(time))")
     }
 
+    // MARK: Fixing a book's match
+
+    /// The sources the server can search for a book's details.
+    public func matchProviders() async throws -> [MatchProvider] {
+        let response: MatchProvidersResponse = try await client.get("/api/search/providers")
+        return response.providers.books ?? []
+    }
+
+    /// Searches a provider for a book. The server does the asking; this
+    /// can take several seconds.
+    public func searchMatches(title: String, author: String, provider: String, itemID: String) async throws -> [BookMatch] {
+        try await client.getPatiently("/api/search/books", query: [
+            URLQueryItem(name: "title", value: title), URLQueryItem(name: "author", value: author),
+            URLQueryItem(name: "provider", value: provider), URLQueryItem(name: "id", value: itemID),
+        ])
+    }
+
+    /// Changes a book's details on the server. Needs the account's
+    /// permission to update items, and to upload when a cover is set.
+    public func applyMatch(itemID: String, _ update: MatchUpdate) async throws {
+        struct Answer: Decodable { let updated: Bool? }
+        let _: Answer = try await client.patch("/api/items/\(itemID)/media", body: update)
+    }
+
     /// Listening recorded without a live session (offline), as sessions.
     public func uploadLocalSessions(_ sessions: [LocalSessionPayload]) async throws -> LocalSessionsResponse {
         try await client.post("/api/session/local-all", body: LocalSessionsRequest(sessions: sessions))

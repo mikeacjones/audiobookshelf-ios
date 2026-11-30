@@ -154,6 +154,58 @@ final class LiveRedesignTests: XCTestCase {
         _ = sessionIDs
     }
 
+    /// Applying a match changes the book on the server, the next sync
+    /// brings the change and its new series into the library, and the
+    /// book is put back as it was.
+    func test_applyingAMatchChangesTheBookOnTheServerAndTheLibraryFollows() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let me = try await service.me()
+        try XCTSkipUnless(me.permissions?.update == true, "the account may not change books")
+        let providers = try await service.matchProviders()
+        XCTAssertTrue(providers.contains { $0.value == "audible" }, "\(providers.map(\.value))")
+
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
+        let listed = try XCTUnwrap(page.results.first)
+        let before = try await service.item(id: listed.id)
+        var restore = MatchUpdate.Metadata()
+        restore.title = before.title
+        restore.narrators = before.media.metadata.narrators ?? []
+        restore.series = before.seriesMemberships.map { .init(name: $0.name, sequence: $0.sequence) }
+
+        let match = BookMatch(title: before.title + " (Fix Match Test)", author: before.authorName, narrator: "Test Narrator One, Test Narrator Two",
+                              series: [.init(name: "Fix Match Test Series", sequence: "7"), .init(name: "Fix Match Unwanted", sequence: "1")])
+        var changes = MatchChanges(current: before, match: match, mayChangeCover: false)
+        let unwanted = try XCTUnwrap(changes.fields.firstIndex { $0.id == "series:fix match unwanted" })
+        changes.fields[unwanted].isOn = false
+        do {
+            try await service.applyMatch(itemID: before.id, changes.update)
+            let after = try await service.item(id: before.id)
+            XCTAssertEqual(after.title, before.title + " (Fix Match Test)")
+            XCTAssertEqual(after.narratorName, "Test Narrator One, Test Narrator Two")
+            XCTAssertTrue(after.seriesMemberships.contains { $0.name == "Fix Match Test Series" && $0.sequence == "7" })
+            XCTAssertFalse(after.seriesMemberships.contains { $0.name == "Fix Match Unwanted" }, "the series turned off was not applied")
+            XCTAssertEqual(Set(after.seriesMemberships.map(\.name)).subtracting(["Fix Match Test Series"]), Set(before.seriesMemberships.map(\.name)),
+                           "the series it was in are kept")
+
+            // The library on the phone follows at the next sync.
+            let database = try LibraryDatabase.temporary()
+            _ = try await LibrarySync(database: database).sync(service: service)
+            XCTAssertEqual(try database.book(id: before.id)?.title, before.title + " (Fix Match Test)")
+            let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir))
+            XCTAssertTrue(cache.series.contains { $0.name == "Fix Match Test Series" })
+        } catch {
+            XCTFail("\(error)")
+        }
+        try await service.applyMatch(itemID: before.id, MatchUpdate(metadata: restore))
+        let restored = try await service.item(id: before.id)
+        XCTAssertEqual(restored.title, before.title)
+        XCTAssertEqual(restored.seriesMemberships.map(\.name), before.seriesMemberships.map(\.name))
+        auth.signOut()
+    }
+
     func test_offlineListeningReachesTheServerAsLocalSessions() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

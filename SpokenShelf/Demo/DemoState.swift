@@ -46,6 +46,8 @@ struct DemoState: Sendable {
     var bookmarks: [Bookmark] = []
     var sessions: [String: Session] = [:]
     var hiddenSeries: [String] = []
+    /// Titles changed by applying a match, by book.
+    var titles: [String: String] = [:]
     var serial = 0
 
     init(catalog: DemoCatalog) {
