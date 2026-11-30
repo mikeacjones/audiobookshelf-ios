@@ -232,6 +232,31 @@ struct Shelf: View {
                 .themedText()
                 .padding(.horizontal)
                 .accessibilityAddTraits(.isHeader)
+            ShelfBooks(items: items, removal: removal)
+                .accessibilityIdentifier("shelf.\(id)")
+        }
+    }
+}
+
+/// A shelf's books: covers side by side to scroll through, or, at the
+/// accessibility text sizes, one book to a row. Under a cover of fixed
+/// width a title at those sizes gets a few letters a line; a row gives it
+/// the width of the screen.
+private struct ShelfBooks: View {
+    let items: [LibraryItem]
+    let removal: BookMenu.Removal?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            LazyVStack(alignment: .leading, spacing: Spacing.m) {
+                ForEach(items) { item in
+                    BookLink(item: item) { BookRow(item: item) }
+                        .bookMenu(item, removal: removal)
+                }
+            }
+            .padding(.horizontal)
+        } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: Spacing.l) {
                     ForEach(items) { item in
@@ -244,7 +269,6 @@ struct Shelf: View {
                 }
                 .padding(.horizontal)
             }
-            .accessibilityIdentifier("shelf.\(id)")
         }
     }
 }
@@ -263,17 +287,7 @@ private struct UpNextShelf: View {
                     .accessibilityLabel("Edit Up Next")
             }
             .padding(.horizontal)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: Spacing.l) {
-                    ForEach(items) { item in
-                        BookLink(item: item) {
-                            BookGridCell(item: item).frame(width: CoverSize.shelf)
-                        }
-                        .bookMenu(item)
-                    }
-                }
-                .padding(.horizontal)
-            }
+            ShelfBooks(items: items, removal: nil)
         }
         .sheet(isPresented: $isEditing) { UpNextEditor().themed() }
     }

@@ -64,6 +64,7 @@ struct BookRow: View {
     @Environment(LibraryCache.self) private var cache
     @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let downloaded = downloads.isComplete(item.id)
@@ -73,13 +74,15 @@ struct BookRow: View {
                        dimmed: cache.isOffline && !downloaded)
                 .frame(width: CoverSize.row, height: CoverSize.row)
             VStack(alignment: .leading, spacing: 2) {
+                // At the accessibility sizes a line holds two words or so:
+                // the title and author get a line more each.
                 Text(item.title)
                     .font(.body.weight(.medium))
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 Text(subtitle ?? item.authorName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 HStack(spacing: Spacing.xs) {
                     if downloaded {
                         Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)

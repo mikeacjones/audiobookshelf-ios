@@ -472,6 +472,23 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(!control.exists || abs(control.frame.midY - before) > 40, "the drag moved the player (it scrolled, or began to leave)")
     }
 
+    /// At the largest text sizes Home shows one book to a row: side by
+    /// side under fixed-width covers, titles had a few letters a line.
+    func testHomeShowsOneBookPerRowAtTheLargestTextSize() {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        let books = shelf.buttons
+        XCTAssertGreaterThanOrEqual(books.count, 2)
+        let first = books.element(boundBy: 0).frame, second = books.element(boundBy: 1).frame
+        XCTAssertGreaterThanOrEqual(second.minY, first.maxY - 1, "the second book is under the first, not beside it")
+        XCTAssertGreaterThan(first.width, app.windows.firstMatch.frame.width * 0.8, "and a row is the width of the screen")
+        // A row still opens its book.
+        books.element(boundBy: 0).tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 10))
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()
