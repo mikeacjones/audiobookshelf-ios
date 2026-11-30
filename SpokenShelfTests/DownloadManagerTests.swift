@@ -398,6 +398,28 @@ final class DownloadManagerTests: XCTestCase {
         _ = manager
     }
 
+    // MARK: In the background
+
+    /// Reported from use: on cellular, downloads stopped once the app
+    /// had been in the background a while, also while a book was
+    /// playing. A transfer started in the background is one the system
+    /// lets wait for Wi-Fi, and the manager started each next file as
+    /// one finished. Handing every file over when the book is asked for
+    /// leaves none to start later.
+    func test_withNoLimitOfItsOwnEveryFileIsHandedOverWhenTheBookIsAskedFor() async throws {
+        let manager = await makeManager()
+        manager.maxConcurrentTransfers = .max
+        try start(manager, "book", parts: 8)
+        try start(manager, "other", parts: 4)
+        XCTAssertEqual(transport.started.count, 12, "every file of both books is with the transport at once")
+        XCTAssertFalse(store.records.values.flatMap(\.resolvedParts).contains { $0.state == .queued })
+
+        // One finishes, as the system reports while the app is in the
+        // background: nothing new has to be started.
+        transport.finish(try onlyTask("book", part: 1), bytes: 100)
+        XCTAssertEqual(transport.started.count, 12)
+    }
+
     // MARK: Relaunch
 
     func test_relaunchAdoptsRunningTransfersAndStartsQueuedParts() async throws {

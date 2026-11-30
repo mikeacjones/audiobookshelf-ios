@@ -2,10 +2,17 @@ import Foundation
 
 /// Downloads audiobook files for offline play.
 ///
-/// A book is one transfer per audio file. At most `maxConcurrentTransfers`
-/// run at once across all books; the other parts wait in the record as
-/// `queued` and start as slots free. A record completes when every file is
-/// in the downloads folder at the size the server reported.
+/// A book is one transfer per audio file. With the system's background
+/// session, every file is handed to the system as soon as the book is
+/// asked for, and the session itself runs a few at a time. That matters:
+/// a transfer started while the app is in the background is treated by
+/// the system as one that can wait, for Wi-Fi and for power, whatever
+/// the session asks for. A manager that started each next file as one
+/// finished would start most of a book's files in the background, and
+/// on cellular they sat there until the app was next opened. With any
+/// other transport at most `maxConcurrentTransfers` run at once and the
+/// rest wait in the record as `queued`. A record completes when every
+/// file is in the downloads folder at the size the server reported.
 ///
 /// Failures are sorted by kind. Network trouble, 5xx, 429 and short files
 /// are retried with exponential backoff, from resume data when the
@@ -25,7 +32,9 @@ public final class DownloadManager {
     public let store: DownloadStore
     private let transport: DownloadTransport
 
-    /// Transfers allowed at once across every book.
+    /// Transfers this manager lets run at once across every book. Without
+    /// limit for the system's background session, which keeps its own
+    /// count (`URLSessionDownloadTransport.connectionsAtOnce`).
     public var maxConcurrentTransfers = 3
     /// Retries per file for transient failures before the book fails.
     public var maxRetries = 5
@@ -90,6 +99,7 @@ public final class DownloadManager {
     ) {
         self.store = store
         self.transport = transport ?? URLSessionDownloadTransport(identifier: identifier)
+        if transport == nil { maxConcurrentTransfers = .max }
         self.refreshToken = refreshToken
         self.localSourceProvider = localSourceProvider
         self.retryDelay = retryDelay
