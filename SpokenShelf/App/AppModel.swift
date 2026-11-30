@@ -447,6 +447,7 @@ final class AppModel {
         let svc = service
         await outbox.flush()
         await cache.refresh(service: svc, full: full)
+        showLoadedBookAsTheLibraryHasIt()
         preloadCovers()
         guard !cache.isOffline else { return }
         if let me = try? await svc.me() { apply(user: me) }
@@ -459,6 +460,14 @@ final class AppModel {
         #if DEBUG
         pretendDownloadsIfRequested()
         #endif
+    }
+
+    /// After the library was read: the book in the player is a copy
+    /// made when it was loaded, and would go on showing its old title
+    /// and cover.
+    func showLoadedBookAsTheLibraryHasIt() {
+        guard let id = player.loadedItem?.id, let now = cache.book(id: id) else { return }
+        player.loadedBookChanged(now)
     }
 
     /// "user · server" for the signed-in account, as the list of accounts

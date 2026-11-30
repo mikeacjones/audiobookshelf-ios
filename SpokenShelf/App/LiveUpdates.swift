@@ -38,16 +38,25 @@ final class LiveUpdates {
     private var lastReadOfEverything: ContinuousClock.Instant?
     /// While a scan goes on, every book is read again this often at most.
     private let everythingGap: Duration
+    /// The longest a change waits for the announcements to go quiet.
+    /// They are gathered while they keep coming, but a steady run of
+    /// them (someone editing book after book) must not hold every
+    /// change back until it ends.
+    private let longestWait: Duration
+    /// When the first change not yet acted on was announced.
+    private var waitingSince: ContinuousClock.Instant?
     /// What a library or lists change does, in place of a sync: tests.
     var refreshLibrary: (@MainActor (Refresh) async -> Void)?
     /// What reconnecting after a gap does: a full `syncNow`.
     var catchUp: (@MainActor () async -> Void)?
 
-    init(model: AppModel, events: ServerEvents = ServerEvents(), debounce: Duration = .seconds(2), everythingGap: Duration = .seconds(60)) {
+    init(model: AppModel, events: ServerEvents = ServerEvents(), debounce: Duration = .seconds(2), everythingGap: Duration = .seconds(60),
+         longestWait: Duration = .seconds(10)) {
         self.model = model
         self.events = events
         self.debounce = debounce
         self.everythingGap = everythingGap
+        self.longestWait = longestWait
         let stream = events.events
         listening = Task { [weak self] in
             for await event in stream { self?.handle(event) }
@@ -88,6 +97,7 @@ final class LiveUpdates {
         address = nil
         hasBeenConnected = false
         changedBooks = []
+        waitingSince = nil
         pendingRefresh?.cancel()
         inOrder { [events] in await events.stop() }
     }
@@ -139,8 +149,11 @@ final class LiveUpdates {
     /// listener pulled to refresh.
     private func scheduleRefresh() {
         pendingRefresh?.cancel()
-        pendingRefresh = Task { [weak self, debounce] in
-            try? await Task.sleep(for: debounce)
+        let since = waitingSince ?? .now
+        waitingSince = since
+        let quiet = min(debounce, max(longestWait - (ContinuousClock.now - since), .zero))
+        pendingRefresh = Task { [weak self] in
+            try? await Task.sleep(for: quiet)
             guard !Task.isCancelled, let self else { return }
             if self.changedBooks.count > Self.manyBooks, let last = self.lastReadOfEverything {
                 // A scan still going: what it names meanwhile is kept
@@ -152,6 +165,7 @@ final class LiveUpdates {
             guard let model = self.model else { return }
             let ids = self.changedBooks
             self.changedBooks = []
+            self.waitingSince = nil
             let refresh: Refresh = ids.isEmpty ? .quick : ids.count > Self.manyBooks ? .everything : .books(ids)
             if refresh == .everything { self.lastReadOfEverything = .now }
             if let refreshLibrary = self.refreshLibrary { return await refreshLibrary(refresh) }
@@ -160,6 +174,7 @@ final class LiveUpdates {
                 for id in ids { LibraryService.coverChanged(for: id, in: model.defaults) }
             }
             await model.cache.refresh(service: model.service, full: refresh == .everything, changed: refresh == .everything ? [] : ids)
+            model.showLoadedBookAsTheLibraryHasIt()
             model.bookLists.refresh()
             model.preloadCovers()
             if case .books = refresh {
