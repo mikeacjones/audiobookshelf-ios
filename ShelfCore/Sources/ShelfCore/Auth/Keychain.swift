@@ -73,5 +73,9 @@ extension Keychain {
         public static let password = "server.password"
         public static let localURL = "server.localURL"
         public static let customHeaders = "server.customHeaders"
+        /// Set when the server ended the session (see `AuthStore.sessionEnded`).
+        public static let sessionEnded = "auth.sessionEnded"
+        /// "count|time" of the server's refusals of the saved password.
+        public static let passwordRefused = "auth.passwordRefused"
     }
 }

@@ -48,6 +48,9 @@ struct RootView: View {
             guard !didLaunch else { return }
             didLaunch = true
             model.launch()
+            #if DEBUG
+            model.auth.debugEndSessionIfRequested()
+            #endif
             await model.auth.restore()
             if model.isDemo, case .signedOut = model.auth.state {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
@@ -71,6 +74,12 @@ struct RootView: View {
                 if case .signedIn = old { return }
                 Task { await model.didSignIn() }
             }
+        }
+        // The session had ended and there is one again (the listener
+        // signed in from the notice, or the saved password was accepted
+        // after all): pick up as after any sign-in.
+        .onChange(of: model.auth.sessionEnded) { was, ended in
+            if was, !ended { Task { await model.didSignIn() } }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {

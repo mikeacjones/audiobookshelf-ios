@@ -233,7 +233,7 @@ final class AppModel {
             guard let self, self.isSignedIn else { return nil }
             return LibraryServiceTransport(service: self.service, database: self.cache.database)
         }
-        outbox.believesOffline = { [weak self] in self?.cache.isOffline ?? true }
+        outbox.believesOffline = { [weak self] in (self?.cache.isOffline ?? true) || self?.auth.sessionEnded == true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
         player.onStreamingLoad = { [weak self] item in self?.autoDownloadOnPlay(item) }
         player.onPositionSaved = { [weak self] id in
@@ -361,6 +361,13 @@ final class AppModel {
 
     func willEnterForeground() async {
         guard isSignedIn else { return }
+        // A password the server refused in a bad moment may be accepted now.
+        let wasEnded = auth.sessionEnded
+        await auth.retryEndedSession()
+        // Signed in again just now: the app picks up as after any
+        // sign-in, which does all of what follows.
+        if wasEnded, !auth.sessionEnded { return }
+        await auth.confirmUser()
         removeFinishedDownloads()
         await syncNow()
         liveUpdates.start()
@@ -373,7 +380,9 @@ final class AppModel {
     }
 
     func syncNow() async {
-        guard isSignedIn else { return }
+        // With the session ended there is nothing to sync with until the
+        // listener signs in again; the account works as it does offline.
+        guard isSignedIn, !auth.sessionEnded else { return }
         let svc = service
         await outbox.flush()
         await cache.refresh(service: svc)
@@ -437,15 +446,22 @@ final class AppModel {
     // MARK: Playback actions
 
     /// Whether a book can be played right now: downloaded, or online.
+    /// Why a book that is not downloaded cannot be played right now.
+    var notPlayableNote: String {
+        auth.sessionEnded ? "Not downloaded. Sign in again to play it." : "Not downloaded. You can play it when you're back online."
+    }
+
     func isPlayable(_ item: LibraryItem) -> Bool {
-        downloads.isComplete(item.id) || !cache.isOffline
+        // With the session ended the server will not serve a stream any
+        // more than it would offline.
+        downloads.isComplete(item.id) || (!cache.isOffline && !auth.sessionEnded)
     }
 
     /// Starts a book (or resumes the loaded one) without opening the
     /// player.
     func play(_ item: LibraryItem, at position: Double? = nil, cause: SeekCause = .chapter) {
         guard isPlayable(item) else {
-            showToast("Not downloaded — available when you're back online")
+            showToast(auth.sessionEnded ? "Not downloaded. Sign in again to play it." : "Not downloaded — available when you're back online")
             return
         }
         PerfSignpost.beginResume()
@@ -665,6 +681,10 @@ final class AppModel {
 
     /// Starts or resumes the transfer; the rules have already had their say.
     private func beginDownload(_ item: LibraryItem, automatic: Bool) {
+        guard !auth.sessionEnded else {
+            if !automatic { showToast("Sign in again to download.") }
+            return
+        }
         reportedDownloadFailures.remove(item.id)
         if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
             // Paused or failed: carry on from what is already on disk.

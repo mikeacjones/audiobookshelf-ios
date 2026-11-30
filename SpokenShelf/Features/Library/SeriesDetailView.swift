@@ -203,7 +203,7 @@ private struct SeriesPrimaryAction: View {
                 .disabled(!playable)
                 .accessibilityIdentifier("series.primary")
                 if !playable {
-                    Text("Not downloaded. You can play it when you're back online.")
+                    Text(model.notPlayableNote)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
