@@ -307,6 +307,29 @@ final class AppModel {
         startWatchBridge()
     }
 
+    #if DEBUG
+    @ObservationIgnored private var didPretendDownloads = false
+
+    /// For UI tests and screenshots (`-pretendDownloads`): two downloads
+    /// that are not finished, one paused part-way and one failed. The
+    /// demo's own downloads are local copies and are done at once.
+    private func pretendDownloadsIfRequested() {
+        // Once, when the library is first in: a download the test then
+        // cancels must not come back with the next sync.
+        guard ProcessInfo.processInfo.arguments.contains("-pretendDownloads"), !didPretendDownloads, !cache.books.isEmpty else { return }
+        didPretendDownloads = true
+        let megabyte: Int64 = 1_000_000
+        for (index, book) in cache.books.sorted(by: { $0.title < $1.title }).prefix(2).enumerated() where downloads.record(for: book.id) == nil {
+            downloads.upsert(DownloadRecord(
+                id: book.id, title: book.title, author: book.authorName, duration: book.duration, fileName: "\(book.id).mp3",
+                remoteURL: "https://invalid.local/\(book.id)", totalBytes: 300 * megabyte, downloadedBytes: index == 0 ? 120 * megabyte : 30 * megabyte,
+                status: index == 0 ? .paused : .failed, lastError: index == 0 ? nil : "The server could not be reached",
+                startedAt: Date().addingTimeInterval(Double(index)), completedAt: nil, cachedItem: book
+            ), persist: false)
+        }
+    }
+    #endif
+
     /// The Apple Watch app's link to this phone, when the device can pair
     /// with a watch at all.
     private func startWatchBridge() {
@@ -415,6 +438,9 @@ final class AppModel {
         bookLists.refresh()
         systemSearch.update(books: cache.books)
         removeFinishedDownloads()
+        #if DEBUG
+        pretendDownloadsIfRequested()
+        #endif
     }
 
     /// "user · server" for the signed-in account, as the list of accounts
@@ -741,6 +767,37 @@ final class AppModel {
 
     func pauseDownload(_ item: LibraryItem) {
         downloadManager.pause(id: item.id)
+    }
+
+    // By id, for the list of what is downloading, where a book may be
+    // one the library no longer has.
+
+    func pauseDownload(id: String) {
+        downloadManager.pause(id: id)
+    }
+
+    /// Carries on a paused download, or tries a failed one again.
+    func resumeDownload(id: String) {
+        guard !auth.sessionEnded else { return showToast("Sign in again to download.") }
+        reportedDownloadFailures.remove(id)
+        automaticDownloads.listenerRequested(id)
+        downloadManager.resume(id: id, allowsCellular: settings.downloadOverCellular)
+    }
+
+    /// Gives a download up: the transfer stops and what came in is deleted.
+    func cancelDownload(_ id: String) {
+        downloadManager.remove(id: id)
+    }
+
+    func pauseAllDownloads() {
+        for record in downloads.active { downloadManager.pause(id: record.id) }
+    }
+
+    func resumeAllDownloads() {
+        guard !auth.sessionEnded else { return showToast("Sign in again to download.") }
+        for record in downloads.records.values where record.status == .paused || record.status == .failed {
+            resumeDownload(id: record.id)
+        }
     }
 
     /// A book started streaming: the automatic download rules decide
