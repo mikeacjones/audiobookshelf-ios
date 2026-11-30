@@ -94,6 +94,7 @@ final class AppModelTests: XCTestCase {
         model.queue.removeAll()
         model.markFinished(target, false)
         XCTAssertFalse(model.settings.homeShowsFinished, "off by default")
+        XCTAssertFalse(model.settings.homeShowsList, "covers by default")
     }
 
     func test_removeFromContinueHidesTheBookAtOnce() throws {

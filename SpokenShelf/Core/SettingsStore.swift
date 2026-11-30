@@ -54,6 +54,7 @@ final class SettingsStore {
         static let fontChoice = "settings.v2.fontChoice"
         static let homeLayout = "settings.v2.homeLayout"
         static let homeShowsFinished = "settings.v2.homeShowsFinished"
+        static let homeShowsList = "settings.v2.homeShowsList"
     }
 
 
@@ -83,6 +84,9 @@ final class SettingsStore {
     /// Off by default: Home is for what to listen to next, so Recently
     /// Added and Downloaded leave out books already finished.
     var homeShowsFinished: Bool { didSet { store(homeShowsFinished, Key.homeShowsFinished) } }
+    /// Home's shelves as rows, one book to a line, instead of covers
+    /// side by side.
+    var homeShowsList: Bool { didSet { store(homeShowsList, Key.homeShowsList) } }
 
     /// The theme to draw with in the given appearance; `nil` is the
     /// system look.
@@ -147,6 +151,7 @@ final class SettingsStore {
         AppFontState.shared.face = storedFont.faceNames.first
         homeLayout = defaults.data(forKey: Key.homeLayout).flatMap { try? JSONDecoder().decode(HomeLayout.self, from: $0) } ?? .standard
         homeShowsFinished = bool(Key.homeShowsFinished, false)
+        homeShowsList = bool(Key.homeShowsList, false)
         skipBackInterval = int(Key.skipBack, 15)
         skipForwardInterval = int(Key.skipForward, 30)
         smartRewind = bool(Key.smartRewind, true)
@@ -199,6 +204,7 @@ final class SettingsStore {
         if !Self.equal(fontChoice, fresh.fontChoice) { fontChoice = fresh.fontChoice }
         if !Self.equal(homeLayout, fresh.homeLayout) { homeLayout = fresh.homeLayout }
         if !Self.equal(homeShowsFinished, fresh.homeShowsFinished) { homeShowsFinished = fresh.homeShowsFinished }
+        if !Self.equal(homeShowsList, fresh.homeShowsList) { homeShowsList = fresh.homeShowsList }
         if !Self.equal(skipBackInterval, fresh.skipBackInterval) { skipBackInterval = fresh.skipBackInterval }
         if !Self.equal(skipForwardInterval, fresh.skipForwardInterval) { skipForwardInterval = fresh.skipForwardInterval }
         if !Self.equal(smartRewind, fresh.smartRewind) { smartRewind = fresh.smartRewind }
@@ -239,7 +245,7 @@ final class SettingsStore {
         Key.headphonePresses, Key.limitLockScreenControls,
         Key.sleepMinutes, Key.sleepFade, Key.sleepChime, Key.sleepRewind, Key.shakeToExtend, Key.autoSleep,
         Key.autoSleepStart, Key.autoSleepEnd, Key.appearance, Key.lightTheme, Key.darkTheme, Key.fontChoice,
-        Key.homeLayout, Key.homeShowsFinished,
+        Key.homeLayout, Key.homeShowsFinished, Key.homeShowsList,
     ]
 
 

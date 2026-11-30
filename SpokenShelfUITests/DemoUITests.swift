@@ -499,6 +499,50 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 10))
     }
 
+    /// Covers or a list, from a button in sight on Home and in the
+    /// Library, each remembering its own choice.
+    func testHomeAndTheLibrarySwitchBetweenCoversAndAList() {
+        let app = XCUIApplication.demo()
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        let width = app.windows.firstMatch.frame.width
+        func frames() -> (CGRect, CGRect) { (shelf.buttons.element(boundBy: 0).frame, shelf.buttons.element(boundBy: 1).frame) }
+        XCTAssertGreaterThanOrEqual(shelf.buttons.count, 2)
+        var (first, second) = frames()
+        XCTAssertEqual(first.minY, second.minY, accuracy: 2, "covers sit side by side")
+        XCTAssertGreaterThan(first.width, width * 0.35, "and are large: two and the edge of a third across the screen")
+
+        let toggle = app.element("books.layout")
+        XCTAssertEqual(toggle.label, "Show as list")
+        toggle.tap()
+        XCTAssertTrue(toggle.waitForLabel("Show as covers", timeout: 3))
+        (first, second) = frames()
+        XCTAssertGreaterThanOrEqual(second.minY, first.maxY - 1, "as a list, the second book is under the first")
+        XCTAssertGreaterThan(first.width, width * 0.8)
+
+        // The Library keeps a choice of its own, and it is still covers.
+        app.tab("Library").tap()
+        let grid = app.element("library.grid")
+        XCTAssertTrue(grid.waitForExistence(timeout: 10))
+        let libraryToggle = app.element("books.layout")
+        XCTAssertEqual(libraryToggle.label, "Show as list")
+        libraryToggle.tap()
+        XCTAssertTrue(libraryToggle.waitForLabel("Show as covers", timeout: 3))
+        XCTAssertFalse(grid.exists, "the grid gives way to a list")
+
+        // Both are remembered across a launch.
+        app.terminate()
+        let again = XCUIApplication.demo(["-demo-keep"])
+        again.launch()
+        XCTAssertTrue(again.element("shelf.continue").waitForExistence(timeout: 15))
+        XCTAssertEqual(again.element("books.layout").label, "Show as covers")
+        again.element("books.layout").tap()
+        again.tab("Library").tap()
+        XCTAssertTrue(again.element("books.layout").waitForLabel("Show as covers", timeout: 5))
+        again.element("books.layout").tap()
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

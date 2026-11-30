@@ -24,7 +24,8 @@ enum CoverSize {
     /// Audiobook covers are square.
     static let aspect: CGFloat = 1
     static let row: CGFloat = 56
-    static let shelf: CGFloat = 132
+    /// Two covers and the edge of a third across an iPhone's width.
+    static let shelf: CGFloat = 168
     static let gridMinimum: CGFloat = 150
     static let hero: CGFloat = 220
     static let player: CGFloat = 340

@@ -162,6 +162,13 @@ struct LibraryView: View {
                     .accessibilityLabel("Bookmarks")
                     .accessibilityIdentifier("library.bookmarksButton")
             }
+            // Covers or a list, in sight: it used to be at the bottom of
+            // the sort menu, where it was not found.
+            if options.scope == .books {
+                ToolbarItem(placement: .topBarTrailing) {
+                    BookLayoutToggle(showsList: Binding(get: { !options.grid }, set: { options.grid = !$0 }))
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { optionsMenu }
         }
         .themedScreen()
@@ -205,12 +212,6 @@ struct LibraryView: View {
                 }
                 Picker("Filter", selection: $options.filter) {
                     ForEach(LibraryOptions.Filter.allCases) { Text($0.label).tag($0) }
-                }
-                Section {
-                    Picker("Layout", selection: $options.grid) {
-                        Label("Grid", systemImage: "square.grid.2x2").tag(true)
-                        Label("List", systemImage: "list.bullet").tag(false)
-                    }
                 }
             } else {
                 Text("Sorted by name")
@@ -464,20 +465,27 @@ struct BookGroupView: View {
     let kind: Kind
     @Environment(LibraryCache.self) private var cache
     @Environment(DownloadStore.self) private var downloads
-    @State private var grid = true
+    @Environment(AppModel.self) private var model
+    /// The Library's own choice of covers or a list, so it is made once
+    /// for the library's books wherever they are listed, and remembered.
+    @State private var options = LibraryOptions()
 
     var body: some View {
-        BooksCollection(books: books, grid: grid, emptyMessage: kind == .downloaded ? "No downloaded books." : "No books.")
+        BooksCollection(books: books, grid: options.grid, emptyMessage: kind == .downloaded ? "No downloaded books." : "No books.")
             .themedScreen()
             .navigationTitle(title)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { grid.toggle() } label: {
-                        Image(systemName: grid ? "list.bullet" : "square.grid.2x2")
-                    }
-                    .accessibilityLabel(grid ? "Show as list" : "Show as grid")
+                    BookLayoutToggle(showsList: Binding(get: { !options.grid }, set: { showsList in
+                        // Read again first: the Library screen beneath may
+                        // have changed its sort or filter since.
+                        options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults)
+                        options.grid = !showsList
+                        options.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults)
+                    }))
                 }
             }
+            .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
     }
 
     private var title: String {

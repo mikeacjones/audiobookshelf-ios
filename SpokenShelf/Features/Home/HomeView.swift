@@ -67,6 +67,12 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .toolbar {
+            if !sections.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    @Bindable var settings = settings
+                    BookLayoutToggle(showsList: $settings.homeShowsList)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     model.isSettingsPresented = true
@@ -241,17 +247,19 @@ struct Shelf: View {
     }
 }
 
-/// A shelf's books: covers side by side to scroll through, or, at the
-/// accessibility text sizes, one book to a row. Under a cover of fixed
-/// width a title at those sizes gets a few letters a line; a row gives it
-/// the width of the screen.
+/// A shelf's books: covers side by side to scroll through, or one book
+/// to a row. Rows when the listener chose a list for Home, and always at
+/// the accessibility text sizes: under a cover of fixed width a title at
+/// those sizes gets a few letters a line; a row gives it the width of
+/// the screen.
 private struct ShelfBooks: View {
     let items: [LibraryItem]
     let removal: BookMenu.Removal?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
+        if typeSize.isAccessibilitySize || settings.homeShowsList {
             LazyVStack(alignment: .leading, spacing: Spacing.m) {
                 ForEach(items) { item in
                     BookLink(item: item) { BookRow(item: item) }
