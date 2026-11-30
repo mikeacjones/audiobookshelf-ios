@@ -367,6 +367,7 @@ final class AppModel {
         // Signed in again just now: the app picks up as after any
         // sign-in, which does all of what follows.
         if wasEnded, !auth.sessionEnded { return }
+        await auth.confirmUser()
         removeFinishedDownloads()
         await syncNow()
         liveUpdates.start()

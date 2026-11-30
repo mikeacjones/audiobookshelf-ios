@@ -429,6 +429,44 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertEqual(renewals, 2, "one refresh and one sign-in, not five of each")
     }
 
+    /// The refresh itself gets no answer: the same, a burst shares one.
+    func test_aRefreshWithNoAnswerIsNotRepeatedForEveryRequestAndIsTriedAgainSoon() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        nonisolated(unsafe) var refreshes = 0
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/auth/refresh" { refreshes += 1; return (500, Data()) }
+            return (401, Data())
+        }
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        auth.now = { clock }
+        for _ in 0..<5 { _ = await auth.recoverToken(rejected: "access-old") }
+        XCTAssertEqual(refreshes, 1)
+        clock += 6
+        _ = await auth.recoverToken(rejected: "access-old")
+        XCTAssertEqual(refreshes, 2, "a few seconds on, the server is asked again")
+    }
+
+    /// Opened with no verdict from the server, the account goes by its
+    /// saved name; once the server answers, it is asked who the user is.
+    func test_anAccountOpenedWithoutTheServerLearnsItsUserOnceTheServerAnswers() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 500
+        await auth.restore()
+        guard case .signedIn(let before) = auth.state else { return XCTFail("opened") }
+        XCTAssertEqual(before.id, "offline")
+        OfflineURLProtocol.statusCode = nil
+        OfflineURLProtocol.handler = { _ in (200, Self.meJSON) }
+        await auth.confirmUser()
+        guard case .signedIn(let after) = auth.state else { return XCTFail("still open") }
+        XCTAssertNotEqual(after.id, "offline")
+    }
+
     /// With the session ended nothing is sent: there is no token to
     /// send it with.
     func test_nothingIsSentWhileTheSessionIsEnded() async throws {

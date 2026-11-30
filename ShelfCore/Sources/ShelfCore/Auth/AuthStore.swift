@@ -91,7 +91,9 @@ public final class AuthStore {
             }
             return
         }
-        if refreshToken == nil, tokenLender == nil {
+        // (Not a password the server has already refused: that one is
+        // tried on the schedule of retryEndedSession, not at every launch.)
+        if refreshToken == nil, tokenLender == nil, passwordRefusals.count == 0 {
             // Signed in before the app used refresh tokens. Swap the legacy
             // token for an access/refresh pair while the saved password can
             // still do it silently. Failure is fine: the legacy token keeps
@@ -218,7 +220,9 @@ public final class AuthStore {
     /// How long after each refusal of the saved password the next quiet
     /// try may be made. After the last, none is.
     static let retryGaps: [TimeInterval] = [0, 60, 600, 3600, 86400]
-    static let renewalPause: TimeInterval = 30
+    /// Short: long enough that a burst of requests shares one renewal,
+    /// not so long that a server's passing error is felt after it.
+    static let renewalPause: TimeInterval = 5
     @ObservationIgnored private var renewalPausedUntil: Date?
     /// The clock, for tests.
     @ObservationIgnored public var now: () -> Date = { Date() }
@@ -233,6 +237,16 @@ public final class AuthStore {
 
     private func notePasswordRefused() {
         try? keychain.set("\(passwordRefusals.count + 1)|\(now().timeIntervalSince1970)", for: Keychain.Key.passwordRefused)
+    }
+
+    /// An account opened without the server (no connection at launch,
+    /// or no verdict from it) is shown under its saved name. Once the
+    /// server answers, this asks it who the user is, so that what waits
+    /// on a known user (live updates, the account's label) can start
+    /// without a relaunch.
+    public func confirmUser() async {
+        guard case .signedIn(let user) = state, user.id == "offline", !sessionEnded, token != nil else { return }
+        if let known: AuthUser = try? await client.get("/api/me") { state = .signedIn(user: known) }
     }
 
     /// Signs in again to the same server as the same user, with a
@@ -402,7 +416,9 @@ public final class AuthStore {
         if let refresh = refreshToken {
             switch await exchange(refreshToken: refresh) {
             case .token(let token): return token
-            case .unavailable: return nil
+            case .unavailable:
+                renewalPausedUntil = now().addingTimeInterval(Self.renewalPause)
+                return nil
             case .rejected: refreshRefused = true
             }
         }
