@@ -130,6 +130,26 @@ final class DemoUITests: XCTestCase {
         add(attachment)
     }
 
+    /// In the note editor that a tap on a row in edit mode opens:
+    /// replaces the note and saves.
+    private func replaceNote(in app: XCUIApplication, with note: String, file: StaticString = #filePath, line: UInt = #line) {
+        let field = app.textFields["Note"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "tapping a row in edit mode edits its note", file: file, line: line)
+        // At the field's trailing edge, so the cursor is after the text
+        // there: a tap in the middle of a wide field lands inside the
+        // text, and the deletes then clear only what is before it.
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        let existing = (field.value as? String) ?? ""
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count) + note)
+        // The alert moves as the keyboard comes up, and a tap made while
+        // it is moving misses Save: tap until the alert has gone.
+        for _ in 0..<3 where field.exists {
+            app.buttons["Save"].tap()
+            _ = field.waitForNonExistence(timeout: 3)
+        }
+        XCTAssertFalse(field.exists, "Save closes the note editor", file: file, line: line)
+    }
+
     /// Bookmarks can be found: added from the player's sheet, listed in
     /// Library, found from Search, and each of those plays from there.
     func testBookmarksAreAddedListedSearchedAndPlayed() {
@@ -155,12 +175,7 @@ final class DemoUITests: XCTestCase {
         // Give it a note through Edit, with no swipe or long press.
         app.buttons["Edit"].firstMatch.tap()
         row.tap()
-        let field = app.textFields["Note"]
-        XCTAssertTrue(field.waitForExistence(timeout: 5), "tapping a row in edit mode edits its note")
-        field.tap()
-        let existing = (field.value as? String) ?? ""
-        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: existing.count) + "Zanzibar passage")
-        app.buttons["Save"].tap()
+        replaceNote(in: app, with: "Zanzibar passage")
         app.buttons["Done"].firstMatch.tap()
         // A row is one element whose label starts with its note.
         let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Zanzibar passage'")).firstMatch
@@ -212,12 +227,7 @@ final class DemoUITests: XCTestCase {
         // Put the noted bookmark back for the rest of the test.
         app.buttons["Edit"].firstMatch.tap()
         rows.firstMatch.tap()
-        let again = app.textFields["Note"]
-        XCTAssertTrue(again.waitForExistence(timeout: 5))
-        again.tap()
-        let old = (again.value as? String) ?? ""
-        again.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count) + "Zanzibar passage")
-        app.buttons["Save"].tap()
+        replaceNote(in: app, with: "Zanzibar passage")
         app.buttons["Done"].firstMatch.tap()
         XCTAssertTrue(noted.waitForExistence(timeout: 5))
         app.element("bookmarks.close").tap()
