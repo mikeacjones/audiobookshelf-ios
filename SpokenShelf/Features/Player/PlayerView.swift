@@ -110,10 +110,7 @@ private struct PlayerTopBar: View {
             Menu {
                 Button("Position History", systemImage: "clock.arrow.circlepath") { sheet = .history }
                 if let item = player.loadedItem {
-                    let finished = cache.progress(for: item.id)?.isFinished == true
-                    Button(finished ? "Mark as Unfinished" : "Mark as Finished", systemImage: "checkmark.circle") {
-                        model.markFinished(item, !finished)
-                    }
+                    PlayedMenuItems(item: item)
                     Button("Go to Book", systemImage: "book") { model.goToBook(item.id) }
                 }
             } label: {

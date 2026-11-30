@@ -18,7 +18,7 @@ final class DownloadStorageTests: XCTestCase {
 
     /// Adds a completed book whose files are `sizes` bytes long.
     @discardableResult
-    private func seedBook(_ id: String, sizes: [Int], status: DownloadRecord.Status = .completed, writeFiles: Bool = true) throws -> DownloadRecord {
+    private func seedBook(_ id: String, sizes: [Int], downloadedAt: Date = Date(timeIntervalSince1970: 0), status: DownloadRecord.Status = .completed, writeFiles: Bool = true) throws -> DownloadRecord {
         let parts = sizes.enumerated().map { n, size in
             DownloadPart(
                 index: n + 1,
@@ -43,7 +43,8 @@ final class DownloadStorageTests: XCTestCase {
             downloadedBytes: 0,
             status: status,
             lastError: nil,
-            startedAt: .now,
+            // Downloaded long before any finish these tests use.
+            startedAt: downloadedAt,
             completedAt: status == .completed ? .now : nil,
             parts: parts
         )
@@ -80,6 +81,35 @@ final class DownloadStorageTests: XCTestCase {
         XCTAssertFalse(exists("done - 1.mp3"))
         XCTAssertFalse(exists("done - 2.mp3"))
         XCTAssertTrue(store.isComplete("other"), "unfinished books stay")
+    }
+
+    /// A whole series downloaded to hear again: its books were finished
+    /// long ago, and must not be cleared away at the next sweep.
+    func test_aBookAlreadyFinishedWhenItWasDownloadedIsKept() throws {
+        let finished = Date(timeIntervalSince1970: 1_000_000)
+        let downloaded = finished.addingTimeInterval(90 * 24 * 3600)
+        try seedBook("again", sizes: [1000], downloadedAt: downloaded)
+        for policy in [RemoveFinished.immediately, .afterOneDay, .afterSevenDays] {
+            let cleanup = DownloadCleanup(store: store, policy: policy)
+            XCTAssertEqual(cleanup.sweep(finishedAt: ["again": finished], loadedItemID: nil, now: downloaded.addingTimeInterval(30 * 24 * 3600)), [], "\(policy)")
+        }
+        XCTAssertTrue(store.isComplete("again"))
+
+        // Finished again after it was downloaded: now the delay runs.
+        let again = downloaded.addingTimeInterval(3600)
+        let cleanup = DownloadCleanup(store: store)
+        XCTAssertEqual(cleanup.sweep(finishedAt: ["again": again], loadedItemID: nil, now: again.addingTimeInterval(23 * 3600)), [])
+        XCTAssertEqual(cleanup.sweep(finishedAt: ["again": again], loadedItemID: nil, now: again.addingTimeInterval(25 * 3600)), ["again"])
+    }
+
+    /// Freeing space when the disk is low is the listener's own asking:
+    /// it takes every finished book, whenever it was downloaded.
+    func test_freeingSpaceStillTakesBooksFinishedBeforeTheyWereDownloaded() throws {
+        let finished = Date(timeIntervalSince1970: 1_000_000)
+        try seedBook("again", sizes: [1000], downloadedAt: finished.addingTimeInterval(1000))
+        let cleanup = DownloadCleanup(store: store)
+        XCTAssertGreaterThan(cleanup.reclaimableBytes(finishedAt: ["again": finished], loadedItemID: nil), 0)
+        XCTAssertEqual(cleanup.removeFinishedFirst(finishedAt: ["again": finished], loadedItemID: nil), ["again"])
     }
 
     func test_loadedBookIsNeverRemoved() throws {

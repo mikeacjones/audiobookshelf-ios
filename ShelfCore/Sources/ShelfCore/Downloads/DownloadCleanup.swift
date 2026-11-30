@@ -21,7 +21,8 @@ public enum RemoveFinished: String, CaseIterable, Codable, Sendable {
     }
 }
 
-/// Removes downloads of finished books. The app runs `sweep` on launch and
+/// Removes downloads of books finished since they were downloaded. The
+/// app runs `sweep` on launch and
 /// on returning to the foreground, passing when each book was finished
 /// (from server or local progress) and the book loaded in the player,
 /// which is never removed.
@@ -43,7 +44,7 @@ public struct DownloadCleanup {
     @discardableResult
     public func sweep(finishedAt: [String: Date], loadedItemID: String?, now: Date = .now) -> [String] {
         guard let delay = policy.delay else { return [] }
-        let due = removable(finishedAt: finishedAt, loadedItemID: loadedItemID)
+        let due = removable(finishedAt: finishedAt, loadedItemID: loadedItemID, onlyFinishedSinceDownloaded: true)
             .filter { now.timeIntervalSince($0.finished) >= delay }
             .map(\.id)
         for id in due { store.remove(id: id) }
@@ -76,10 +77,18 @@ public struct DownloadCleanup {
         }
     }
 
-    private func removable(finishedAt: [String: Date], loadedItemID: String?) -> [(id: String, finished: Date)] {
+    /// - Parameter onlyFinishedSinceDownloaded: for the automatic sweep.
+    ///   Freeing space when the disk is low takes every finished book.
+    private func removable(finishedAt: [String: Date], loadedItemID: String?,
+                           onlyFinishedSinceDownloaded: Bool = false) -> [(id: String, finished: Date)] {
         finishedAt
             .compactMap { id, finished -> (id: String, finished: Date)? in
                 guard id != loadedItemID, let record = store.record(for: id), !record.isActive else { return nil }
+                // Only a book finished since it was downloaded. One that
+                // was already finished when the listener asked for it
+                // (a whole series, to hear again) was downloaded to be
+                // kept, not to be cleared away at the next sweep.
+                if onlyFinishedSinceDownloaded, finished <= record.startedAt { return nil }
                 return (id, finished)
             }
             .sorted { $0.finished != $1.finished ? $0.finished < $1.finished : $0.id < $1.id }

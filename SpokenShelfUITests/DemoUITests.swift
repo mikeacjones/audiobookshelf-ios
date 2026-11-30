@@ -615,11 +615,29 @@ final class DemoUITests: XCTestCase {
         let shelf = app.element("shelf.continueSeries")
         XCTAssertTrue(shelf.waitForExistence(timeout: 10))
         shelf.buttons.firstMatch.press(forDuration: 1.2)
-        for action in ["Play", "Download", "Add to Up Next", "Mark as Finished"] {
+        for action in ["Play", "Download", "Add to Up Next", "Mark as Played"] {
             XCTAssertTrue(app.buttons[action].waitForExistence(timeout: 5), "missing \(action)")
         }
         app.buttons["Add to Up Next"].tap()
         XCTAssertTrue(app.staticTexts["Up Next"].waitForExistence(timeout: 5), "Up Next section appears")
+    }
+
+    /// A book that has been started offers both: marking it played only
+    /// to mark it unplayed was the way to send it back to the start.
+    func testAPartlyPlayedBookOffersBothPlayedAndUnplayed() {
+        let app = launchHome()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 10))
+        shelf.buttons.firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Mark as Played"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Mark as Unplayed"].exists, "a started book can be sent back to the start in one step")
+        app.buttons["Mark as Unplayed"].tap()
+        // Back at the start, it is no longer in progress: only Mark as Played is left.
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        app.element("library.grid").buttons.firstMatch.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Mark as Played"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Mark as Unplayed"].exists, "a book never started has nothing to undo")
     }
 
     func testLibraryScopesSortAndFilter() {

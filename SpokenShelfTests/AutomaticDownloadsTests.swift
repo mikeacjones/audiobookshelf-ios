@@ -66,7 +66,7 @@ final class AutomaticDownloadsTests: XCTestCase {
                                 state: .complete, remoteURL: "https://example.com/\(id)", expectedBytes: 100)
         var record = DownloadRecord(id: id, title: "Book \(id)", author: "A", duration: 10, fileName: part.fileName,
                                     remoteURL: part.remoteURL ?? "", totalBytes: nil, downloadedBytes: 0, status: .completed,
-                                    lastError: nil, startedAt: .now, completedAt: .now, parts: [part])
+                                    lastError: nil, startedAt: Date(timeIntervalSince1970: 0), completedAt: .now, parts: [part])
         record.recomputeBytes()
         store.upsert(record)
         try Data(repeating: 0x5A, count: 100).write(to: store.localURL(for: part))
