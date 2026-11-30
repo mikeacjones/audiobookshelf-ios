@@ -52,6 +52,10 @@ struct AppShell: View {
             SettingsView()
                 .themed()
         }
+        .sheet(item: $model.fixingMatch) { item in
+            FixMatchSheet(item: item)
+                .themed()
+        }
         .sheet(item: $model.addingToList) { item in
             AddToListSheet(item: item)
                 // Full height: at half height the library's titles show
