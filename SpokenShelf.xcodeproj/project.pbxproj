@@ -41,6 +41,7 @@
 		2926CB729F4F29C49B45B8B6 /* Manrope-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 55D197578DAE140A8E7ED035 /* Manrope-Medium.ttf */; };
 		2BF0AA8F045F02CA7E842521 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84A5D84B134C1224B322BAA4 /* HomeView.swift */; };
 		2C7F43959A235C87C56FD4DA /* AtkinsonHyperlegibleNext-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = E03C7B83E586C0DD74BC3EDB /* AtkinsonHyperlegibleNext-Regular.ttf */; };
+		2D7745C2F6CDB4822B91774D /* DownloadsInProgress.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1668BD443C45A3289943870D /* DownloadsInProgress.swift */; };
 		2D8C806A93994CC081A6F679 /* WatchLentTokenTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */; };
 		2EE9605804647D18A2B748D4 /* demo-cover-li-emma.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 1D103526E559BEB29EBAFD70 /* demo-cover-li-emma.jpg */; };
 		2F2CD19416FBBD7DA90A9027 /* PlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11455C38FD8F3767C67BDB3A /* PlaybackIntents.swift */; };
@@ -149,6 +150,7 @@
 		AFFAA672BBC6BF3E5B1485BD /* CoverPreloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */; };
 		B017E3BB344BA04C75D0C73A /* WatchAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C2E029905904AE3F2D82E11 /* WatchAccountTests.swift */; };
 		B1963D86B7410B88397D288E /* LiveSessionEndedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA20D216E01AEE36DFD55EB0 /* LiveSessionEndedUITests.swift */; };
+		B31B6AF797C3BEE57AD19271 /* DownloadsInProgressTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 91609675C1BC5EF61C65F448 /* DownloadsInProgressTests.swift */; };
 		B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */; };
 		B38477C3D0D326A197699576 /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7FDFC04EA20A3E4D120EDAAB /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg */; };
 		B42F7EB73DAE653615F26C71 /* SpokenShelfWatchWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56FDF9FBBB0FAB9D5D451B6C /* SpokenShelfWatchWidgets.swift */; };
@@ -319,6 +321,7 @@
 		11F1E6E98A954FE2BCFFCEA0 /* AdversarialTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdversarialTests.swift; sourceTree = "<group>"; };
 		1270E772DED06D0974123FD7 /* SpokenShelf.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SpokenShelf.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		149692917DF88C5D77D7C8CA /* demo-cover-li-sense-and-sensibility.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-sense-and-sensibility.jpg"; sourceTree = "<group>"; };
+		1668BD443C45A3289943870D /* DownloadsInProgress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsInProgress.swift; sourceTree = "<group>"; };
 		1A5D9733E8C825E412155114 /* demo-cover-li-a-study-in-scarlet.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-a-study-in-scarlet.jpg"; sourceTree = "<group>"; };
 		1AF1B943771034AC39F30A5D /* DemoServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoServerTests.swift; sourceTree = "<group>"; };
 		1D103526E559BEB29EBAFD70 /* demo-cover-li-emma.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-emma.jpg"; sourceTree = "<group>"; };
@@ -423,6 +426,7 @@
 		8D95F3DC2878424D99D1437A /* LiveServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveServerTests.swift; sourceTree = "<group>"; };
 		8D9C22ADBC73CBEE9961FBAF /* ShelfCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ShelfCore; path = ShelfCore; sourceTree = SOURCE_ROOT; };
 		8E76A1E3F9907827D8070C0B /* SmokeUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SmokeUITests.swift; sourceTree = "<group>"; };
+		91609675C1BC5EF61C65F448 /* DownloadsInProgressTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsInProgressTests.swift; sourceTree = "<group>"; };
 		92FFB721CBA8AF1371BD1626 /* Manrope-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Regular.ttf"; sourceTree = "<group>"; };
 		94B4E4B6A2950C5E12B06719 /* SpokenShelfWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpokenShelfWidgets.entitlements; sourceTree = "<group>"; };
 		94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverPreloader.swift; sourceTree = "<group>"; };
@@ -555,6 +559,7 @@
 				1AF1B943771034AC39F30A5D /* DemoServerTests.swift */,
 				952F1C9F4C37DD6A47344B1B /* DownloadBadgeTests.swift */,
 				9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */,
+				91609675C1BC5EF61C65F448 /* DownloadsInProgressTests.swift */,
 				2E3E0640C454FCC00138D85B /* DownloadStorageTests.swift */,
 				76831D1D9401534A7B6946FA /* DownloadTests.swift */,
 				A62338DE2A1B3B168D5C8B28 /* HTMLTextTests.swift */,
@@ -731,6 +736,7 @@
 		3766446B4E826296A22F5182 /* Home */ = {
 			isa = PBXGroup;
 			children = (
+				1668BD443C45A3289943870D /* DownloadsInProgress.swift */,
 				84A5D84B134C1224B322BAA4 /* HomeView.swift */,
 			);
 			path = Home;
@@ -1402,6 +1408,7 @@
 				DBAF9BD209A81F45BD70F66D /* DemoServer.swift in Sources */,
 				23F87C9895F45CC5F0291EF8 /* DemoState.swift in Sources */,
 				EA009DF6509AA1CA6E238053 /* DemoURLProtocol.swift in Sources */,
+				2D7745C2F6CDB4822B91774D /* DownloadsInProgress.swift in Sources */,
 				EB6211CAFFDE0D9FB246C14D /* FixMatch.swift in Sources */,
 				35AD8CC1662C4A69044310D2 /* HTMLText.swift in Sources */,
 				2BF0AA8F045F02CA7E842521 /* HomeView.swift in Sources */,
@@ -1457,6 +1464,7 @@
 				B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */,
 				4CC2FF1A23623DB64F14BC95 /* DownloadStorageTests.swift in Sources */,
 				BB9124265151D01DE21CF0F1 /* DownloadTests.swift in Sources */,
+				B31B6AF797C3BEE57AD19271 /* DownloadsInProgressTests.swift in Sources */,
 				969A9D1BC22EF1FA946C3E1A /* HTMLTextTests.swift in Sources */,
 				17F526CF72598C63B0AC52EF /* LibraryCacheTests.swift in Sources */,
 				582D267F67CCB668064C7B32 /* ListeningTests.swift in Sources */,
