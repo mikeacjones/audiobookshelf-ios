@@ -162,8 +162,10 @@ workflow the exact version (for example `1.0.0`) instead.
    build: about 35 public-domain books with public-domain cover art and an
    invented account (`scripts/screenshots/`, sources in its `SOURCES.md`).
    Nobody's real server or library is involved. It needs Docker, and the
-   iPhone 18 Pro Max, iPhone 18 Pro and iPhone Duo simulators; the watch
-   simulator is created if it is missing.
+   iPhone 18 Pro Max and iPhone 18 Pro simulators. Two more are created if
+   they are missing: "SpokenShelf Screenshots Duo" and "SpokenShelf
+   Screenshots Watch". The script boots what is not running and shuts
+   those down again when it ends.
 
    ```sh
    scripts/capture_screenshots.sh     # or: bundle exec fastlane ios screenshots
@@ -194,9 +196,21 @@ workflow the exact version (for example `1.0.0`) instead.
    `scripts/screenshots/server.sh up`, then the address it prints;
    `scripts/screenshots/server.sh down` when done.
 
-   Not captured: the iPhone Duo's inner display (2007 x 2853). App Store
-   Connect lists it beside the outer one; add it to the capture if a
-   submission is refused for want of it.
+   Three things to know:
+
+   - The iPhone Duo set is of its outer display. A Duo simulator shows
+     that display only while folded: a new one is, one that has been
+     opened in the Simulator app is not, and no command folds it again.
+     So do not open "SpokenShelf Screenshots Duo" in Simulator; if its
+     captures come out 2006 x 2852 and the composer refuses them, delete
+     that simulator and run again. The inner display (2007 x 2853) is not
+     captured; App Store Connect lists it beside the outer one.
+   - The watch screenshots show the time they were taken. `simctl
+     status_bar` cannot set a watch simulator's clock.
+   - The dark screenshots are made by choosing Dark in the app's own
+     Appearance setting, with the simulator in light. The tests put the
+     setting back to System when they finish; a run that stops half-way
+     can leave it, and the next run resets it before its first capture.
 5. **Archive and upload the binary by hand** (only if Xcode Cloud was not
    used). Set `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in
    `project.yml`, run `xcodegen generate`, and commit both files. In Xcode: select the SpokenShelf scheme

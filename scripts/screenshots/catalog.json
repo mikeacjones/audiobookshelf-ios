@@ -1355,6 +1355,26 @@
         "book": "pride-and-prejudice",
         "time": "0:00:32",
         "title": "A truth universally acknowledged"
+      },
+      {
+        "book": "pride-and-prejudice",
+        "time": "5:48:10",
+        "title": "The letter at Hunsford"
+      },
+      {
+        "book": "treasure-island",
+        "time": "0:41:25",
+        "title": "The black spot"
+      },
+      {
+        "book": "treasure-island",
+        "time": "2:17:50",
+        "title": "What I heard in the apple barrel"
+      },
+      {
+        "book": "twenty-thousand-leagues-under-the-sea",
+        "time": "1:26:05",
+        "title": "Mobilis in mobili"
       }
     ],
     "collections": [
@@ -1392,7 +1412,9 @@
           "the-hound-of-the-baskervilles",
           "alices-adventures-in-wonderland",
           "the-time-machine",
-          "persuasion"
+          "persuasion",
+          "frankenstein",
+          "treasure-island"
         ]
       }
     ]

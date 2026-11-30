@@ -31,7 +31,7 @@ ROOT_PASSWORD="${SCREENSHOT_ROOT_PASSWORD:-spokenshelf-screens}"
 LISTENER="${SCREENSHOT_USER:-reader}"
 LISTENER_PASSWORD="${SCREENSHOT_PASSWORD:-spokenshelf-screens}"
 # Bytes a second for a book download through the proxy.
-DOWNLOAD_RATE="${SCREENSHOT_DOWNLOAD_RATE:-60000}"
+DOWNLOAD_RATE="${SCREENSHOT_DOWNLOAD_RATE:-40000}"
 PIDFILE="$DATA/server/proxy.pid"
 
 needs() {

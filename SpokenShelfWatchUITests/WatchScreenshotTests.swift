@@ -86,7 +86,12 @@ final class WatchScreenshotTests: XCTestCase {
         app.launchEnvironment = ["WATCH_TEST_SERVER_URL": url, "WATCH_TEST_SERVER_USER": user, "WATCH_TEST_SERVER_PASS": password]
         app.launch()
 
-        let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'watch.shelf.book.'")).firstMatch
+        // Of the three, the one whose title fits Now Playing on one line;
+        // any of them if the library has changed.
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'watch.shelf.book.'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 30), "the shelf lists the server's books")
+        let short = rows.matching(NSPredicate(format: "label BEGINSWITH 'A Christmas Carol'")).firstMatch
+        let row = short.exists ? short : rows.firstMatch
         let download = app.buttons["watch.book.download"]
         let playHere = app.buttons["watch.book.playHere"]
         open(row, in: app, until: app.buttons["watch.book.play"])

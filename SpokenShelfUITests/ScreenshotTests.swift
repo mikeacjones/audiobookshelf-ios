@@ -11,7 +11,7 @@ import XCTest
 ///
 /// Each attachment is named with a two-digit order prefix and its
 /// appearance, "01-Home-light"; the script exports them to
-/// `fastlane/screenshots/raw/`. The order and the three dark screenshots
+/// `fastlane/screenshots-raw/`. The order and the three dark screenshots
 /// follow `docs/listing-style.md`.
 @MainActor
 final class ScreenshotTests: XCTestCase {
@@ -45,11 +45,27 @@ final class ScreenshotTests: XCTestCase {
         add(attachment)
     }
 
-    private func launch(_ appearance: String, _ extra: [String] = []) -> XCUIApplication {
+    /// Launches the app. The simulator is in the light appearance (the
+    /// capture script sees to that); the dark screenshots come from the
+    /// app's own Appearance setting. The `-AppleInterfaceStyle` launch
+    /// argument does not change what an iOS app draws.
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = extra + ["-AppleInterfaceStyle", appearance]
+        app.launchArguments = extra
         app.launch()
         return app
+    }
+
+    private func home(_ app: XCUIApplication) {
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 30), "Home didn't load")
+    }
+
+    /// Home, Settings, Appearance.
+    private func openAppearance(_ app: XCUIApplication) {
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 10))
+        app.element("settings.appearance").tap()
+        XCTAssertTrue(app.element("appearance.mode").waitForExistence(timeout: 10))
     }
 
     private func signIn(_ app: XCUIApplication, to server: Server) {
@@ -68,14 +84,27 @@ final class ScreenshotTests: XCTestCase {
         password.tap()
         password.typeText(server.password)
         app.buttons["login.submit"].tap()
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 30), "signed in")
-        // The system may offer to save the password, over the tab bar.
-        let home = app.element("shelf.continue")
-        for _ in 0..<4 where !home.waitForExistence(timeout: 8) {
-            let notNow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
-            if notNow.exists { notNow.tap() }
-            if app.buttons["Not Now"].exists { app.buttons["Not Now"].tap() }
+        // Not the tab bar: on iPhone Duo the tabs are not one.
+        XCTAssertTrue(app.element("tab.library").waitForExistence(timeout: 30), "signed in")
+        // The system offers to save the password, in a panel over Home that
+        // comes up a moment after the sign-in and would be in every
+        // screenshot: wait for it and turn it down. Home loads beneath it,
+        // so Home being there says nothing about the panel.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func panel() -> XCUIElement? {
+            [springboard.buttons["Not Now"], app.buttons["Not Now"]].first { $0.exists }
         }
+        // Up to twelve seconds for it to come, then tapped until it has
+        // gone: a tap while it is still sliding in does nothing.
+        var deadline = Date().addingTimeInterval(12)
+        while panel() == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.5) }
+        deadline = Date().addingTimeInterval(15)
+        while let notNow = panel(), Date() < deadline {
+            if notNow.isHittable { notNow.tap() }
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        XCTAssertNil(panel(), "the save-password panel is still up")
+        let home = app.element("shelf.continue")
         XCTAssertTrue(home.waitForExistence(timeout: 30), "Home shows the books in progress once the library has synced")
     }
 
@@ -119,27 +148,47 @@ final class ScreenshotTests: XCTestCase {
 
         // MARK: Light
 
-        var app = launch("Light", ["-resetAccounts"])
+        var app = launch(["-resetAccounts"])
         signIn(app, to: server)
+        // Settings outlive an uninstall on a simulator (they sync through
+        // iCloud's key-value store), so an earlier run that stopped half-way
+        // can have left a dark theme chosen. Start from the system look.
+        openAppearance(app)
+        app.element("appearance.mode").buttons["System"].tap()
+        tile(app, "theme.light.system").tap()
+        app.terminate()
+
+        app = launch()
+        home(app)
         capture(app, "01-Home-light")
 
-        // Downloads under way: two books asked for from Home. The
+        // Downloads under way: three books asked for from Home. The
         // screenshot server's proxy slows them, so they are still coming
         // in when the list is opened.
         let nextInSeries = app.element("shelf.continueSeries")
         XCTAssertTrue(nextInSeries.waitForExistence(timeout: 10), "Home shows Continue Series")
-        download(nextInSeries.buttons.element(boundBy: 0), in: app)
-        download(nextInSeries.buttons.element(boundBy: 1), in: app)
+        for index in 0..<3 { download(nextInSeries.buttons.element(boundBy: index), in: app) }
         let indicator = app.element("home.downloads")
         XCTAssertTrue(indicator.waitForExistence(timeout: 20), "unfinished downloads show on Home")
-        // Long enough for both to have something in.
-        Thread.sleep(forTimeInterval: 8)
+        // Long enough for each to have something in.
+        Thread.sleep(forTimeInterval: 6)
         indicator.tap()
         XCTAssertTrue(app.buttons.matching(identifier: "downloads.cancel").firstMatch.waitForExistence(timeout: 5), "the downloads list")
         capture(app, "03-Downloads-light")
+        // Cancelled, so that no half-fetched book carries a paused or
+        // failed mark into the screenshots that follow.
+        let cancels = app.buttons.matching(identifier: "downloads.cancel")
+        for _ in 0..<6 where cancels.firstMatch.exists {
+            cancels.firstMatch.tap()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
         app.buttons["Done"].firstMatch.tap()
 
-        open("Library", until: "library.grid", in: app)
+        // The Library comes back on the scope it was last left on, here or
+        // in an earlier run, so the scope is chosen, not assumed.
+        open("Library", until: "library.scope", in: app)
+        app.buttons["Books"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         capture(app, "04-Library-light")
 
         // A playlist, with its books.
@@ -154,9 +203,9 @@ final class ScreenshotTests: XCTestCase {
         // Start again rather than back out, as below: on iPhone Duo some
         // of these screens have no back button to find.
         app.terminate()
-        app = launch("Light")
-        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 30), "Home didn't load")
-        open("Library", until: "library.grid", in: app)
+        app = launch()
+        home(app)
+        open("Library", until: "library.scope", in: app)
         app.element("library.bookmarksButton").tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch.waitForExistence(timeout: 10), "bookmarks from the server")
         capture(app, "07-Bookmarks-light")
@@ -164,10 +213,34 @@ final class ScreenshotTests: XCTestCase {
 
         // MARK: Dark
 
-        app = launch("Dark")
-        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 30), "Home didn't load")
+        // The themes, with the dark appearance and one dark theme chosen.
+        app = launch()
+        home(app)
+        openAppearance(app)
+        // Forced dark, so that only the dark themes are listed.
+        app.element("appearance.mode").buttons["Dark"].tap()
+        tile(app, "theme.dark.tokyoNight").tap()
+        capture(app, "08-Appearance-dark")
+        // Back to the system's own dark look for the two that follow.
+        tile(app, "theme.dark.system").tap()
+        app.terminate()
+
+        // A series part-way through: progress, the next book, ticked
+        // covers. Before anything is played, so the page is all there is.
+        app = launch()
+        home(app)
+        open("Library", until: "library.scope", in: app)
+        app.buttons["Series"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 10))
+        app.staticTexts["Sherlock Holmes"].firstMatch.tap()
+        XCTAssertTrue(app.element("series.primary").waitForExistence(timeout: 10))
+        capture(app, "05-Series-dark")
+        app.terminate()
+
         // The book last listened to, playing: the cover is at its full
         // size only while it plays.
+        app = launch()
+        home(app)
         app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 20))
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 30), "the book is playing")
@@ -178,31 +251,11 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.element("mini.playPause").waitForExistence(timeout: 10))
         app.element("mini.playPause").tap()
 
-        // A series part-way through: progress, the next book, ticked covers.
-        open("Library", until: "library.grid", in: app)
-        app.buttons["Series"].firstMatch.tap()
-        XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 10))
-        app.staticTexts["Sherlock Holmes"].firstMatch.tap()
-        XCTAssertTrue(app.element("series.primary").waitForExistence(timeout: 10))
-        capture(app, "05-Series-dark")
-        app.terminate()
-
-        // The themes, with a dark one chosen.
-        app = launch("Dark")
-        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 30), "Home didn't load")
-        app.element("home.settings").tap()
-        XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 10))
-        app.element("settings.appearance").tap()
-        XCTAssertTrue(app.element("appearance.mode").waitForExistence(timeout: 10))
-        // Forced dark, so that only the dark themes are listed.
-        app.element("appearance.mode").buttons["Dark"].tap()
-        tile(app, "theme.dark.tokyoNight").tap()
-        capture(app, "08-Appearance-dark")
         // Settings are shared by every account on this simulator: put the
-        // system look back for whatever runs next.
-        tile(app, "theme.dark.system").tap()
-        let mode = app.element("appearance.mode")
-        for _ in 0..<6 where !(mode.exists && mode.isHittable) { app.swipeDown() }
-        if mode.exists, mode.isHittable { mode.buttons["System"].tap() }
+        // system appearance back for whatever runs next.
+        app.tab("Home").tap()
+        home(app)
+        openAppearance(app)
+        app.element("appearance.mode").buttons["System"].tap()
     }
 }

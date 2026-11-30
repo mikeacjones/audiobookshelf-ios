@@ -29,7 +29,7 @@ file fetched (Commons' own 1280 or 960 pixel rendition, as it asks scripts
 to use) and its SHA-256 are in `catalog.json`, and the build refuses a file
 that does not match.
 
-What was done to each: `make_covers.swift` crops it to 1200 x 816 around
+What was done to each: `make_covers.swift` crops it to 1200 x 776 around
 the point recorded in `catalog.json`, never stretching it, and sets it over
 a coloured panel with the series, title and author in Literata and Manrope
 (below). Paintings and colour plates keep their colours ("in colour").

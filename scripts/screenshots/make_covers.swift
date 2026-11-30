@@ -105,7 +105,10 @@ func face(_ file: String, _ size: CGFloat) -> NSFont {
 
 // The square, and how it is divided.
 let side: CGFloat = 1200
-let panelHeight: CGFloat = 384
+let panelHeight: CGFloat = 424
+/// Kept clear at the foot of the panel: the app draws a book's progress
+/// bar across the bottom of its cover, about a twentieth of the way up.
+let footClearance: CGFloat = 84
 let ruleHeight: CGFloat = 8
 let artHeight = side - panelHeight
 let margin: CGFloat = 64
@@ -203,7 +206,7 @@ func paragraph() -> NSMutableParagraphStyle {
 /// width with no word broken, and within `height` in at most three lines.
 func fittedTitle(_ text: String, color: NSColor, width: CGFloat, height: CGFloat) -> (NSAttributedString, CGSize) {
     let words = text.split(separator: " ").map(String.init)
-    for size in stride(from: CGFloat(92), through: 44, by: -4) {
+    for size in stride(from: CGFloat(88), through: 44, by: -4) {
         let font = face("Literata-SemiBold.ttf", size)
         let style = paragraph()
         style.lineHeightMultiple = 0.92
@@ -262,11 +265,13 @@ for book in catalog.books where only.isEmpty || only.contains(book.id) {
     let authorHeight: CGFloat = 42, authorGap: CGFloat = 14
     // What the title may take: the panel less the other lines and a
     // margin above and below.
-    let room = (panelHeight - ruleHeight) - 2 * 22 - kickerHeight - kickerGap - authorGap - authorHeight
+    let space = panelHeight - ruleHeight
+    let room = space - 14 - footClearance - kickerHeight - kickerGap - authorGap - authorHeight
     let (title, titleSize) = fittedTitle(book.title, color: text, width: textWidth, height: room)
     let block = kickerHeight + kickerGap + titleSize.height + authorGap + authorHeight
-    // Centred in the panel below the rule.
-    var top = (panelHeight - ruleHeight) - ((panelHeight - ruleHeight) - block) / 2
+    // Centred in the panel, or higher when that would reach into the
+    // clearance at the foot.
+    var top = space - min((space - block) / 2, space - block - footClearance)
     if let kicker {
         kicker.draw(with: CGRect(x: margin, y: top - kickerHeight, width: textWidth, height: kickerHeight), options: [.usesLineFragmentOrigin])
         top -= kickerHeight + kickerGap

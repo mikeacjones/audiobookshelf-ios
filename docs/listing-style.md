@@ -84,7 +84,7 @@ is portrait only).
 | --- | --- | --- | --- |
 | iPhone, large | iPhone 18 Pro Max | 1320 x 2868 | Accepted; shown on large iPhones |
 | iPhone, medium | iPhone 18 Pro | 1206 x 2622 | The size the page names as required |
-| iPhone Duo, outer display | iPhone Duo | 1398 x 2034 | Required from April 2027 for apps built with the iOS 27.1 SDK or later |
+| iPhone Duo, outer display | iPhone Duo, folded | 1398 x 2034 | Required from April 2027 for apps built with the iOS 27.1 SDK or later |
 | Apple Watch | Apple Watch Series 12 (46mm) | 416 x 496 | Required because the version carries a watch app; one size serves all watches |
 
 The page's "required sizes" paragraph names the medium iPhone, while its
@@ -140,7 +140,8 @@ Choices for this app, and why:
   three, so the set shows dark is supported without looking like two apps.
   Apple suggests at least one ([2.3.3][g233]).
 - **Consistency.** Same caption position, type, margins and card on every
-  screenshot; the same demo books throughout; 9:41 and a full status bar.
+  screenshot; the same books throughout; 9:41 and a full status bar on
+  iPhone (the watch simulator's clock cannot be set).
 - **Apple Watch.** Raw captures, edge to edge, no caption and no frame: the
   canvas is 416 pixels wide, and Apple's guidance was to use the full
   space and not to draw the watch ([archived watchOS page][watch-archive]).
