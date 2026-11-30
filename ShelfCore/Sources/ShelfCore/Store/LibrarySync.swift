@@ -63,9 +63,15 @@ public actor LibrarySync {
     /// Syncs every book library. `onProgress` reports the share of a first
     /// full load done, from 0 to 1; incremental syncs report nothing.
     ///
-    /// - Parameter full: read every book again, not only new ones: what
-    ///   a refresh the listener asked for does.
-    public func sync(service: LibraryService, full: Bool = false, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
+    /// - Parameters:
+    ///   - full: read every book again, not only new ones: what a
+    ///     refresh the listener asked for does.
+    ///   - changed: books the server has said were changed. Each is read
+    ///     by itself and stored, which the quick pass, looking only for
+    ///     new books, would not do. One the server no longer has, or
+    ///     will not show this user, is passed over.
+    public func sync(service: LibraryService, full: Bool = false, changed: Set<String> = [],
+                     onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
         let signpost = Self.signposter.beginInterval("Library sync")
         defer { Self.signposter.endInterval("Library sync", signpost) }
 
@@ -73,9 +79,28 @@ public actor LibrarySync {
         let libraries = try await service.libraries()
         try database.replaceLibraries(libraries)
 
+        var changedBooks: [LibraryItem] = []
+        if !full {
+            for id in changed.sorted() {
+                try Task.checkCancellation()
+                do {
+                    changedBooks.append(try await service.item(id: id))
+                } catch APIError.http(let status, _) where status == 404 || status == 403 {
+                    continue
+                }
+            }
+        }
+
         for library in libraries where !library.isPodcast {
             try Task.checkCancellation()
             let readAll = try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
+            if !readAll {
+                // Before the series are built, so they are built from
+                // the books as they now are.
+                let here = changedBooks.filter { $0.libraryId == library.id && $0.mediaType == "book" }
+                try database.upsertBooks(here)
+                report.booksUpserted += here.count
+            }
             var misfit = try await syncGroups(libraryID: library.id, service: service)
             let key = database.url.path + "|" + library.id
             if !readAll, misfit != Self.settledMisfits.value(for: key) {

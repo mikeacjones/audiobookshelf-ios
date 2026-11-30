@@ -147,6 +147,8 @@ final class ServerEventsTests: XCTestCase {
         XCTAssertEqual(user.seriesHideFromContinueListening, ["s"])
 
         socket.serverSays(#"42["item_updated",{"id":"book"}]"#)
+        guard case .booksChanged(["book"]) = await next(events) else { return XCTFail("expected the changed book") }
+        socket.serverSays(#"42["item_removed",{"id":"book"}]"#)
         guard case .libraryChanged = await next(events) else { return XCTFail("expected a library change") }
         socket.serverSays(#"42["playlist_added",{"id":"pl"}]"#)
         guard case .listsChanged = await next(events) else { return XCTFail("expected a lists change") }
@@ -258,7 +260,7 @@ final class ServerEventsTests: XCTestCase {
         signIn(connector.sockets[1])
         guard case .connected = await next(events) else { return XCTFail("expected connected") }
         connector.sockets[1].serverSays(#"42["item_updated",{"id":"from-b"}]"#)
-        guard case .libraryChanged = await next(events) else { return XCTFail("the new server's event, and no stale disconnect before it") }
+        guard case .booksChanged(["from-b"]) = await next(events) else { return XCTFail("the new server's event, and no stale disconnect before it") }
         await events.stop()
     }
 
@@ -294,6 +296,16 @@ final class ServerEventsTests: XCTestCase {
         if case .other = SocketFrame("") {} else { XCTFail("an empty frame is ignored") }
         XCTAssertEqual(SocketFrame.event("auth", "a\"b"), #"42["auth","a\"b"]"#, "the token is JSON-escaped")
         XCTAssertNil(ServerEvents.event(named: "user_stream_update", payload: nil))
+        func ids(_ name: String, _ json: String?) -> [String]? {
+            if case .booksChanged(let ids) = ServerEvents.event(named: name, payload: json.map { Data($0.utf8) }) { return ids }
+            return nil
+        }
+        XCTAssertEqual(ids("items_updated", #"[{"id":"a","media":{}},{"id":"b"},{"no":"id"}]"#), ["a", "b"], "a scan names several at once")
+        XCTAssertEqual(ids("item_added", #"{"id":"new"}"#), ["new"])
+        XCTAssertNil(ids("item_updated", nil), "with nothing to say which, it is only a change")
+        XCTAssertNil(ids("item_removed", #"{"id":"gone"}"#), "a book removed is not one to read again")
+        XCTAssertNil(ids("series_updated", #"{"id":"s"}"#))
+        if case .libraryChanged = ServerEvents.event(named: "item_updated", payload: Data("[]".utf8)) {} else { XCTFail("still a change") }
         XCTAssertNil(ServerEvents.event(named: "user_item_progress_updated", payload: Data("{}".utf8)), "a payload that does not decode is dropped")
         XCTAssertEqual(ServerEvents.backoff(afterFailures: 30, jitter: 0), .seconds(300), "never more than five minutes")
         XCTAssertEqual(ServerEvents.backoff(afterFailures: 0, jitter: 0), .seconds(1))

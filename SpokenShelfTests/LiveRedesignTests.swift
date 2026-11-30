@@ -297,6 +297,77 @@ final class LiveRedesignTests: XCTestCase {
         await removeProgress(of: book.id, auth)
     }
 
+    /// A book renamed on the real server: the server announces it by
+    /// its id, and the sync told of it reads that book alone, and stores
+    /// it as the library's own listing would have given it.
+    func test_aBookRenamedOnTheServerIsAnnouncedAndReadByItself() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let me = try await service.me()
+        try XCTSkipUnless(me.permissions?.update == true, "the account may not change books")
+        let database = try LibraryDatabase.temporary()
+        let sync = LibrarySync(database: database)
+        _ = try await sync.sync(service: service)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let stored = try XCTUnwrap(try database.books(libraryID: library.id).first)
+
+        let events = ServerEvents()
+        await events.start(address: auth.client.baseURL, token: { _ in await auth.token })
+        let seen = SeenEvents()
+        let listening = Task { for await event in events.events { await seen.add(event) } }
+        defer { listening.cancel() }
+        func next(_ what: String, where match: @escaping @Sendable (ServerEvent) -> Bool) async throws {
+            for _ in 0..<150 {
+                if await seen.take(match) { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("no event: \(what)")
+        }
+        try await next("signed in on the socket") { if case .connected = $0 { return true } else { return false } }
+
+        var rename = MatchUpdate.Metadata()
+        rename.title = stored.title + " (Renamed)"
+        var back = MatchUpdate.Metadata()
+        back.title = stored.title
+        do {
+            try await service.applyMatch(itemID: stored.id, MatchUpdate(metadata: rename))
+            try await next("the changed book, by its id") { event in
+                if case .booksChanged(let ids) = event { return ids == [stored.id] }
+                return false
+            }
+
+            _ = try await sync.sync(service: service)
+            XCTAssertEqual(try database.book(id: stored.id)?.title, stored.title, "a sync not told of it still has the old name")
+            _ = try await sync.sync(service: service, changed: [stored.id])
+            let after = try XCTUnwrap(try database.book(id: stored.id))
+            XCTAssertEqual(after.title, stored.title + " (Renamed)")
+
+            // Read by itself, the book is what the listing gives: put
+            // back, the two ways of reading it must agree.
+            try await service.applyMatch(itemID: stored.id, MatchUpdate(metadata: back))
+            _ = try await sync.sync(service: service, changed: [stored.id])
+            let alone = try XCTUnwrap(try database.book(id: stored.id))
+            _ = try await sync.sync(service: service, full: true)
+            let listed = try XCTUnwrap(try database.book(id: stored.id))
+            XCTAssertEqual(alone.title, listed.title)
+            XCTAssertEqual(alone.authorName, listed.authorName)
+            XCTAssertEqual(alone.narratorName, listed.narratorName)
+            XCTAssertEqual(alone.media.metadata.seriesName, listed.media.metadata.seriesName)
+            XCTAssertEqual(alone.duration, listed.duration, accuracy: 0.01)
+            XCTAssertEqual(alone.media.numAudioFiles, listed.media.numAudioFiles)
+            XCTAssertEqual(alone.media.numChapters, listed.media.numChapters)
+            XCTAssertEqual(alone.media.coverPath, listed.media.coverPath)
+            XCTAssertEqual(alone.addedAt, listed.addedAt)
+            XCTAssertEqual(alone.size ?? alone.media.size, listed.size ?? listed.media.size)
+        } catch {
+            try? await service.applyMatch(itemID: stored.id, MatchUpdate(metadata: back))
+            await events.stop()
+            throw error
+        }
+        await events.stop()
+    }
+
     /// Playlists and collections against the real server: made offline and
     /// saved later as one request, edited, synced back, and deleted.
     func test_listsMadeOfflineReachTheServerAndEditsRoundTrip() async throws {

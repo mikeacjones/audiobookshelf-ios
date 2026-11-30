@@ -20,15 +20,34 @@ final class LiveUpdates {
     private var lastCommand: Task<Void, Never>?
     /// Tests feed events without a socket behind them.
     var isApplyingForTests = false
-    /// What a library or lists change does: an incremental sync.
-    var refreshLibrary: (@MainActor () async -> Void)?
+    /// What a change in the library asks for.
+    enum Refresh: Equatable {
+        /// Look for new books, and read the series, authors and lists.
+        case quick
+        /// The same, and read these books again, one by one.
+        case books(Set<String>)
+        /// Read every book again.
+        case everything
+    }
+
+    /// More changed books than this at once are a scan, or an edit of
+    /// many: every book is read in one pass, not each by itself.
+    static let manyBooks = 20
+    /// Books the server has said were changed, not yet read again.
+    private var changedBooks: Set<String> = []
+    private var lastReadOfEverything: ContinuousClock.Instant?
+    /// While a scan goes on, every book is read again this often at most.
+    private let everythingGap: Duration
+    /// What a library or lists change does, in place of a sync: tests.
+    var refreshLibrary: (@MainActor (Refresh) async -> Void)?
     /// What reconnecting after a gap does: a full `syncNow`.
     var catchUp: (@MainActor () async -> Void)?
 
-    init(model: AppModel, events: ServerEvents = ServerEvents(), debounce: Duration = .seconds(2)) {
+    init(model: AppModel, events: ServerEvents = ServerEvents(), debounce: Duration = .seconds(2), everythingGap: Duration = .seconds(60)) {
         self.model = model
         self.events = events
         self.debounce = debounce
+        self.everythingGap = everythingGap
         let stream = events.events
         listening = Task { [weak self] in
             for await event in stream { self?.handle(event) }
@@ -68,6 +87,7 @@ final class LiveUpdates {
         guard address != nil else { return }
         address = nil
         hasBeenConnected = false
+        changedBooks = []
         pendingRefresh?.cancel()
         inOrder { [events] in await events.stop() }
     }
@@ -104,21 +124,52 @@ final class LiveUpdates {
             model.cache.apply(serverProgress: user.mediaProgress ?? [], replacingAll: true)
             model.apply(user: user)
             for progress in user.mediaProgress ?? [] { model.player.adopt(serverProgress: progress) }
+        case .booksChanged(let ids):
+            changedBooks.formUnion(ids)
+            scheduleRefresh()
         case .libraryChanged, .listsChanged:
             scheduleRefresh()
         }
     }
 
     /// A scan or an edit sends a burst of events; they become one sync.
+    /// The books it names are read again by themselves: the sync alone
+    /// looks only for new books, and a book renamed, matched or given a
+    /// new cover on the server would otherwise show as it was until the
+    /// listener pulled to refresh.
     private func scheduleRefresh() {
         pendingRefresh?.cancel()
         pendingRefresh = Task { [weak self, debounce] in
             try? await Task.sleep(for: debounce)
-            guard !Task.isCancelled, let self, let model = self.model else { return }
-            if let refreshLibrary = self.refreshLibrary { return await refreshLibrary() }
-            await model.cache.refresh(service: model.service)
+            guard !Task.isCancelled, let self else { return }
+            if self.changedBooks.count > Self.manyBooks, let last = self.lastReadOfEverything {
+                // A scan still going: what it names meanwhile is kept
+                // for the next read of everything.
+                let wait = self.everythingGap - (ContinuousClock.now - last)
+                if wait > .zero { try? await Task.sleep(for: wait) }
+                guard !Task.isCancelled else { return }
+            }
+            guard let model = self.model else { return }
+            let ids = self.changedBooks
+            self.changedBooks = []
+            let refresh: Refresh = ids.isEmpty ? .quick : ids.count > Self.manyBooks ? .everything : .books(ids)
+            if refresh == .everything { self.lastReadOfEverything = .now }
+            if let refreshLibrary = self.refreshLibrary { return await refreshLibrary(refresh) }
+            // A changed book may have a new cover at the old address.
+            if case .books = refresh {
+                for id in ids { LibraryService.coverChanged(for: id, in: model.defaults) }
+            }
+            await model.cache.refresh(service: model.service, full: refresh == .everything, changed: refresh == .everything ? [] : ids)
             model.bookLists.refresh()
             model.preloadCovers()
+            if case .books = refresh {
+                // Fetched while the server is in reach, also for a book
+                // on no shelf that is preloaded.
+                for id in ids {
+                    guard let book = model.cache.book(id: id), let url = LibraryService.coverURL(for: book) else { continue }
+                    Task { _ = await CoverImageCache.shared.load(url) }
+                }
+            }
         }
     }
 }

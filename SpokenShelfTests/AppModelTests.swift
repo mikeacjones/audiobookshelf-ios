@@ -538,11 +538,43 @@ final class LiveUpdatesTests: XCTestCase {
 
     func test_aBurstOfLibraryEventsBecomesOneRefresh() async throws {
         var refreshes = 0
-        live.refreshLibrary = { refreshes += 1 }
+        live.refreshLibrary = { _ in refreshes += 1 }
         for _ in 0..<25 { live.handle(.libraryChanged) }
         live.handle(.listsChanged)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(refreshes, 1)
+    }
+
+    func test_changedBooksAreReadAgainByThemselvesInOneRefresh() async throws {
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged(["a"]))
+        live.handle(.libraryChanged)
+        live.handle(.booksChanged(["b", "a"]))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.books(["a", "b"])])
+
+        // Nothing named: as before, a look for what is new.
+        live.handle(.listsChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.last, .quick, "the books of the last refresh are not asked for again")
+    }
+
+    func test_aScanReadsEveryBookOnceAndNotAgainWhileItGoesOn() async throws {
+        live = LiveUpdates(model: model, debounce: .milliseconds(40), everythingGap: .milliseconds(600))
+        live.isApplyingForTests = true
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "first-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.everything], "too many to read one by one")
+
+        // The scan goes on: the next read of everything waits its turn.
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "second-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.count, 1)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(asked, [.everything, .everything])
     }
 
     func test_reconnectingAfterAGapCatchesUpButTheFirstConnectionDoesNot() async throws {
