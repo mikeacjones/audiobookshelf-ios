@@ -681,7 +681,9 @@ final class DemoUITests: XCTestCase {
         app.element("series.more").tap()
         let addRemaining = app.buttons.matching(NSPredicate(format: "label CONTAINS 'to Up Next'")).firstMatch
         XCTAssertTrue(addRemaining.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download Next'")).firstMatch.exists)
+        XCTAssertTrue(app.buttons["Download Next Three"].exists)
+        XCTAssertTrue(app.buttons["Download Unplayed"].exists)
+        XCTAssertTrue(app.buttons["Download All"].isEnabled, "Download All can always be chosen")
         addRemaining.tap()
         app.element("series.more").tap()
         XCTAssertTrue(addRemaining.waitForExistence(timeout: 5))

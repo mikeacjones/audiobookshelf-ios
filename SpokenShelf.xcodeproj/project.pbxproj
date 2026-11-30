@@ -66,6 +66,7 @@
 		40E34A59D6719ED44A94222B /* demo-cover-li-a-tale-of-two-cities.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 0E4EB1A5814338EA24D47F04 /* demo-cover-li-a-tale-of-two-cities.jpg */; };
 		41648707A39C987E0D7438F5 /* AppModel+Lists.swift in Sources */ = {isa = PBXBuildFile; fileRef = E79D0F2E37F0C8F5B17EBDB6 /* AppModel+Lists.swift */; };
 		41EC41FEAACA810972D6C842 /* demo-cover-li-ozma-of-oz.jpg in Resources */ = {isa = PBXBuildFile; fileRef = FDABDB280C4C28B9161984E0 /* demo-cover-li-ozma-of-oz.jpg */; };
+		42ECD6A4A7CE4DECACA8FDCC /* DownloadBadgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 952F1C9F4C37DD6A47344B1B /* DownloadBadgeTests.swift */; };
 		4314DEA500CE53C336A14BE0 /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B03FD05DB22A2FB88ACF21F6 /* LibraryView.swift */; };
 		4BA30C7DF2C410B86D2C6A75 /* demo-cover-li-the-invisible-man.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3F2E1B06EAAE1406B12C2D37 /* demo-cover-li-the-invisible-man.jpg */; };
 		4CC2FF1A23623DB64F14BC95 /* DownloadStorageTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3E0640C454FCC00138D85B /* DownloadStorageTests.swift */; };
@@ -385,6 +386,7 @@
 		92FFB721CBA8AF1371BD1626 /* Manrope-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Regular.ttf"; sourceTree = "<group>"; };
 		94B4E4B6A2950C5E12B06719 /* SpokenShelfWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpokenShelfWidgets.entitlements; sourceTree = "<group>"; };
 		94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverPreloader.swift; sourceTree = "<group>"; };
+		952F1C9F4C37DD6A47344B1B /* DownloadBadgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadBadgeTests.swift; sourceTree = "<group>"; };
 		957AEBB73D60D3287C1BCCD5 /* UnifiedLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnifiedLibrary.swift; sourceTree = "<group>"; };
 		9667F42EE2E788A1D60A44BF /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		979404C44BED4AEF1EDF6AE6 /* JetBrainsMono-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "JetBrainsMono-Bold.ttf"; sourceTree = "<group>"; };
@@ -495,6 +497,7 @@
 				4C03F42E6D267D9388345AC7 /* BookListsTests.swift */,
 				B87DA9CD0CA5943B124A4002 /* BookmarkListTests.swift */,
 				1AF1B943771034AC39F30A5D /* DemoServerTests.swift */,
+				952F1C9F4C37DD6A47344B1B /* DownloadBadgeTests.swift */,
 				9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */,
 				2E3E0640C454FCC00138D85B /* DownloadStorageTests.swift */,
 				76831D1D9401534A7B6946FA /* DownloadTests.swift */,
@@ -1330,6 +1333,7 @@
 				3F5BFC3FD73DC43BFAE9222C /* BookListsTests.swift in Sources */,
 				3766DDCEADCEFD834E21DC2D /* BookmarkListTests.swift in Sources */,
 				F4560D1E74B2A9B726341F11 /* DemoServerTests.swift in Sources */,
+				42ECD6A4A7CE4DECACA8FDCC /* DownloadBadgeTests.swift in Sources */,
 				B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */,
 				4CC2FF1A23623DB64F14BC95 /* DownloadStorageTests.swift in Sources */,
 				BB9124265151D01DE21CF0F1 /* DownloadTests.swift in Sources */,
