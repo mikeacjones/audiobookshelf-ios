@@ -550,6 +550,40 @@ final class DemoUITests: XCTestCase {
         again.element("books.layout").tap()
     }
 
+    /// While downloads are unfinished Home shows a sign of it; a tap
+    /// lists them, each with its progress and a way to cancel.
+    func testHomeShowsUnfinishedDownloadsAndTheListCancelsThem() {
+        let plain = XCUIApplication.demo()
+        plain.launch()
+        XCTAssertTrue(plain.element("shelf.continue").waitForExistence(timeout: 15))
+        XCTAssertFalse(plain.element("home.downloads").exists, "nothing downloading, nothing shown")
+        plain.terminate()
+
+        let app = XCUIApplication.demo(["-pretendDownloads"])
+        app.launch()
+        let indicator = app.element("home.downloads")
+        XCTAssertTrue(indicator.waitForExistence(timeout: 15), "unfinished downloads show on Home")
+        XCTAssertTrue((indicator.value as? String)?.contains("failed") == true, "\(String(describing: indicator.value))")
+        XCTAssertGreaterThanOrEqual(indicator.frame.width, 24)
+        indicator.tap()
+        // One cancel button a row.
+        let rows = app.buttons.matching(identifier: "downloads.cancel")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 2)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Paused'")).firstMatch.exists, "the paused one says so, with how much is in")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Failed'")).firstMatch.exists, "the failed one says why")
+        XCTAssertTrue(app.element("downloads.resumeAll").exists, "nothing is moving: all can be resumed at once")
+
+        // Cancel both: the list empties and Home's sign goes.
+        rows.firstMatch.tap()
+        let one = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rows.count == 1 }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [one], timeout: 5), .completed)
+        rows.firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Nothing Downloading"].waitForExistence(timeout: 5))
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertFalse(indicator.waitForExistence(timeout: 2), "and the sign is gone from Home")
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

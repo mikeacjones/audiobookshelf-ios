@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(PlayerEngine.self) private var player
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var isShowingDownloads = false
 
     /// One section's shelf; nothing when the section is empty.
     @ViewBuilder
@@ -68,6 +69,8 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .toolbar {
+            // While books are downloading, and until every one is in.
+            ToolbarItem(placement: .topBarTrailing) { DownloadsIndicator(isShowingList: $isShowingDownloads) }
             // Only where it would change something: with shelves on show,
             // and not at the accessibility text sizes, where Home is a
             // list whatever is chosen.
@@ -87,6 +90,7 @@ struct HomeView: View {
                 .accessibilityIdentifier("home.settings")
             }
         }
+        .sheet(isPresented: $isShowingDownloads) { DownloadsSheet().themed() }
         .refreshable { await model.syncNow(full: true) }
         .onAppear { PerfSignpost.endLaunch() }
         .themedScreen()
