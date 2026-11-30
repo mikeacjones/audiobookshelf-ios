@@ -14,6 +14,8 @@ public final class WatchSideLink {
     /// The account the phone says it is signed in to; nil until it has
     /// said.
     public private(set) var account: WatchAccountMarker?
+    /// What the phone wants on this watch and off it.
+    public private(set) var requests = WatchRequests()
     /// Bumped when a cover arrives or goes, so views that show covers
     /// redraw.
     public private(set) var coverRevision = 0
@@ -141,6 +143,9 @@ public final class WatchSideLink {
         }
         if let data = context[WatchLinkContextKey.player], let decoded = try? decoder.decode(PhonePlayerState.self, from: data) {
             take(decoded)
+        }
+        if let data = context[WatchLinkContextKey.requests], let decoded = try? decoder.decode(WatchRequests.self, from: data), decoded != requests {
+            requests = decoded
         }
         if let data = context[WatchLinkContextKey.account], let decoded = try? decoder.decode(WatchAccountMarker.self, from: data), decoded != account {
             account = decoded

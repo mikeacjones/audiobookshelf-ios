@@ -15,6 +15,9 @@ import Foundation
 @MainActor
 public protocol WatchLinkTransport: AnyObject {
     var isReachable: Bool { get }
+    /// On the phone: whether a watch is paired with the app on it. On the
+    /// watch it is always true.
+    var hasCounterpartApp: Bool { get }
     /// The latest context received from the other side, kept by the system
     /// across launches.
     var receivedContext: [String: Data] { get }
@@ -57,6 +60,7 @@ public final class InMemoryWatchLinkTransport: WatchLinkTransport {
     public var onFile: ((URL, String) -> Void)?
     public private(set) var receivedContext: [String: Data] = [:]
     public private(set) var isActivated = false
+    public var hasCounterpartApp = true
     /// Every context this end has sent, oldest first.
     public private(set) var sentContexts: [[String: Data]] = []
     /// Every message this end has delivered, oldest first.

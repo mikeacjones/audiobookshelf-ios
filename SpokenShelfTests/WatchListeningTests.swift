@@ -46,6 +46,116 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(report.books[0].isComplete)
     }
 
+    // MARK: What the phone asked for
+
+    private func book(_ id: String, asked: Int = 1) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author", asked: asked) }
+
+    private func asks() -> Int { listening.log.entries.filter { $0.text.contains("Asked for by the phone") }.count }
+
+    func test_aBookThePhoneAsksForIsDownloadedAndOneItWantsOffIsRemoved() async throws {
+        let id = try await firstBookID()
+        await listening.carryOut(WatchRequests(wanted: [book(id)], revision: 1))
+        await eventually("the book the phone asked for downloads") { listening.state(of: id) == .downloaded }
+        XCTAssertTrue(listening.refused.isEmpty)
+        XCTAssertEqual(listening.storageReport.carriedOut, 1, "and the phone is told which requests were acted on")
+        // Asked again, nothing more happens.
+        await listening.carryOut(WatchRequests(wanted: [book(id)], revision: 1))
+        XCTAssertEqual(listening.storageReport.books.map(\.id), [id])
+        XCTAssertEqual(asks(), 1)
+
+        await listening.carryOut(WatchRequests(wanted: [], unwanted: [id], revision: 2))
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(listening.dropped.isEmpty, "the phone asked for it to go: nothing to tell the phone")
+        XCTAssertEqual(listening.storageReport.carriedOut, 2)
+    }
+
+    func test_aBookThatDoesNotFitIsRefusedWithTheReasonAndTriedAgainWhenTheLimitIsRaised() async throws {
+        let id = try await firstBookID()
+        listening.storagePolicy.limitBytes = 1
+        await listening.carryOut(WatchRequests(wanted: [book(id)], revision: 1))
+        XCTAssertEqual(listening.state(of: id), .notDownloaded)
+        XCTAssertTrue(listening.refused[id]?.reason.contains("limit") == true, listening.refused[id]?.reason ?? "no reason")
+        XCTAssertEqual(listening.storageReport.refused[id]?.asked, 1, "and the phone is told, against the asking it was")
+        await listening.carryOut(WatchRequests(wanted: [book(id)], revision: 1))
+        XCTAssertEqual(asks(), 1, "not tried again while nothing has changed")
+
+        // Raised on the phone: the policy arrives with the requests.
+        await listening.carryOut(WatchRequests(wanted: [book(id)], policy: WatchStoragePolicy(limitBytes: nil, removesFinished: true), policySetAt: 2, revision: 2))
+        await eventually("with room it downloads") { listening.state(of: id) == .downloaded }
+        XCTAssertNil(listening.refused[id])
+        XCTAssertNil(listening.storagePolicy.limitBytes)
+    }
+
+    /// "Try Sending Again" on the phone: the same book, asked anew.
+    func test_aRefusedBookAskedForAgainIsTriedAgain() async throws {
+        let id = "no-such-book"
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))
+        XCTAssertEqual(listening.refused[id]?.asked, 1)
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 2)], revision: 2))
+        XCTAssertEqual(asks(), 2, "a new asking is a new try")
+        XCTAssertEqual(listening.refused[id]?.asked, 2, "and its answer is about the new asking")
+    }
+
+    func test_aBookRemovedOnTheWatchIsNotFetchedAgainUntilThePhoneAsksAnew() async throws {
+        let id = try await firstBookID()
+        let requests = WatchRequests(wanted: [book(id, asked: 1)], revision: 1)
+        await listening.carryOut(requests)
+        await eventually("downloaded") { listening.state(of: id) == .downloaded }
+        listening.removeDownload(bookID: id)          // by hand, on the watch
+        XCTAssertEqual(listening.dropped, [id: 1])
+        XCTAssertEqual(listening.storageReport.dropped, [id: 1])
+        await listening.carryOut(requests)
+        XCTAssertEqual(listening.state(of: id), .notDownloaded, "the phone still asks as before, and the watch does not fetch it again")
+
+        // Sent again from the phone: a new asking, and it comes back.
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 2)], revision: 2))
+        await eventually("asked anew, it downloads") { listening.state(of: id) == .downloaded }
+    }
+
+    /// The watch app is closed and opened: a book the phone asked for is
+    /// removed here before the requests have been looked at again.
+    func test_aBookRemovedJustAfterALaunchIsStillKnownToHaveBeenAskedFor() async throws {
+        let id = try await firstBookID()
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))
+        await eventually("downloaded") { listening.state(of: id) == .downloaded }
+        listening.player.teardown()
+        listening = WatchListening(
+            auth: auth, directory: tempDir, deviceID: "test-watch",
+            sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)",
+            localSourceProvider: { DemoServer.localFileURL(for: $0) }, defaults: defaults
+        )
+        listening.removeDownload(bookID: id)
+        XCTAssertEqual(listening.dropped, [id: 1], "what the phone wanted was remembered across the launch")
+    }
+
+    func test_requestsThatArriveWhileOthersAreBeingCarriedOutAreNotLost() async throws {
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let ids = try await service.itemsPage(libraryId: library.id, limit: 5, page: 0).results.map(\.id)
+        try XCTSkipIf(ids.count < 3, "needs three books")
+        let listening = self.listening!
+        let first = WatchRequests(wanted: [book(ids[0])], revision: 1)
+        let second = WatchRequests(wanted: [book(ids[0]), book(ids[1], asked: 2)], revision: 2)
+        let third = WatchRequests(wanted: [book(ids[0]), book(ids[1], asked: 2), book(ids[2], asked: 3)], revision: 3)
+        let tasks = [first, second, third].map { requests in Task { @MainActor in await listening.carryOut(requests) } }
+        for task in tasks { await task.value }
+        await eventually("all three are fetched") { ids.prefix(3).allSatisfy { listening.downloads.record(for: $0) != nil } }
+        XCTAssertEqual(listening.carriedOutRevision, 3)
+    }
+
+    func test_aPolicyFromThePhoneIsTakenOnceAndAChoiceMadeOnTheWatchThenStands() async {
+        let fromPhone = WatchStoragePolicy(limitBytes: 4 * WatchStoragePolicy.gigabyte, removesFinished: false)
+        await listening.carryOut(WatchRequests(policy: fromPhone, policySetAt: 1, revision: 1))
+        XCTAssertEqual(listening.storagePolicy, fromPhone)
+        listening.storagePolicy.limitBytes = WatchStoragePolicy.gigabyte      // changed on the watch
+        await listening.carryOut(WatchRequests(policy: fromPhone, policySetAt: 1, revision: 1))   // the same one arrives again
+        XCTAssertEqual(listening.storagePolicy.limitBytes, WatchStoragePolicy.gigabyte, "not undone by what the phone said before")
+        // Chosen again on the phone, the very same value: it is a new choice.
+        await listening.carryOut(WatchRequests(policy: fromPhone, policySetAt: 2, revision: 2))
+        XCTAssertEqual(listening.storagePolicy, fromPhone, "the phone's choice, made anew, is taken")
+    }
+
     /// Two downloads started together each checked the limit before
     /// either had a record, and both were let through.
     func test_twoDownloadsStartedTogetherDoNotBothPassTheLimit() async throws {
@@ -72,6 +182,22 @@ final class WatchListeningTests: XCTestCase {
         let started = sized.filter { listening.state(of: $0.id) != .notDownloaded }
         XCTAssertEqual(started.count, 1, "only one was let through")
         XCTAssertLessThanOrEqual(listening.storageReport.usedBytes, listening.storagePolicy.limitBytes ?? .max)
+    }
+
+    /// A book already finished when it was put on the watch is there to
+    /// be heard again, not to be cleared away the moment it arrives.
+    func test_aBookAlreadyFinishedWhenItWasPutOnTheWatchIsKept() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        listening.removeFinished([id])
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .downloaded, "finished before it ever arrived: kept, however often it is looked at")
+
+        // Started again, so no longer finished; then finished here.
+        listening.removeFinished([])
+        listening.removeFinished([id])
+        XCTAssertEqual(listening.state(of: id), .notDownloaded, "finished since it has been on the watch: removed")
     }
 
     func test_finishedBooksLeaveTheWatchWhenThePolicySaysSo() async throws {

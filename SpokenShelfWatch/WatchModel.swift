@@ -94,7 +94,7 @@ final class WatchModel {
     private func startStorage() {
         guard listening != nil else { return }
         link.onStorageRequest = { [weak self] in self?.reportStorage(evenIfUnchanged: true) }
-        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id) }
+        link.onRemoveDownload = { [weak self] id in self?.listening?.removeDownload(bookID: id, askedByPhone: true) }
         keepStorage()
     }
 
@@ -107,11 +107,32 @@ final class WatchModel {
             // here, not through the link's one reachability callback,
             // which belongs to the account session.
             _ = link.isPhoneReachable
+            // What the phone asked for, and whether this watch is signed
+            // in to fetch it.
+            _ = link.requests
+            _ = listening.refused
+            _ = listening.dropped
+            _ = account?.status
+            _ = listening.carriedOutRevision
             return Set(link.shelf.books.filter(\.isFinished).map(\.id))
         } onChange: { [weak self] in
             Task { @MainActor in self?.keepStorage() }
         }
         listening.removeFinished(finished)
+        // Not on every tick of a download's progress, which is what most
+        // changes to the records are: only when what it depends on did.
+        let requests = link.requests
+        var signedIn = false
+        if case .signedIn = listening.auth.state { signedIn = true }
+        let matter = CarryOutInputs(requests: requests, books: Set(listening.downloads.records.keys), signedIn: signedIn,
+                                    policy: listening.storagePolicy, refused: listening.refused)
+        if matter != lastCarriedOut {
+            lastCarriedOut = matter
+            Task { [weak self] in
+                await listening.carryOut(requests)
+                self?.reportStorage()
+            }
+        }
         reportStorage()
     }
 
@@ -120,6 +141,16 @@ final class WatchModel {
     /// time: the report itself changes only when a book is added,
     /// finished or removed, or the policy does.
     @ObservationIgnored private var lastStorageReport: WatchStorageReport?
+
+    /// What a carrying-out of the phone's requests depends on.
+    private struct CarryOutInputs: Equatable {
+        var requests: WatchRequests
+        var books: Set<String>
+        var signedIn: Bool
+        var policy: WatchStoragePolicy
+        var refused: [String: WatchStorageReport.Refusal]
+    }
+    @ObservationIgnored private var lastCarriedOut: CarryOutInputs?
 
     private func reportStorage(evenIfUnchanged: Bool = false) {
         guard let listening else { return }

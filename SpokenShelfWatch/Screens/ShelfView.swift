@@ -10,8 +10,13 @@ struct ShelfView: View {
 
     var body: some View {
         let shelf = model.link.shelf
+        // Books on this watch that the phone's shelf does not list: sent
+        // from the phone, or downloaded here and since off the shelf.
+        let onShelf = Set(shelf.books.map(\.id))
+        let onlyHere = (model.listening?.downloads.records.values.filter { !onShelf.contains($0.id) } ?? [])
+            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         Group {
-            if shelf.books.isEmpty {
+            if shelf.books.isEmpty, onlyHere.isEmpty {
                 ContentUnavailableView {
                     Label("No Books Yet", systemImage: "books.vertical")
                 } description: {
@@ -30,6 +35,19 @@ struct ShelfView: View {
                                     }
                                     .accessibilityIdentifier("watch.shelf.book.\(book.id)")
                                 }
+                            }
+                        }
+                    }
+                    if !onlyHere.isEmpty {
+                        Section("On This Watch") {
+                            ForEach(onlyHere) { record in
+                                NavigationLink(value: ShelfDestination.onWatch(record.id)) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(record.title).font(.headline).lineLimit(2)
+                                        Text(record.author).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                                .accessibilityIdentifier("watch.onWatch.book.\(record.id)")
                             }
                         }
                     }
@@ -72,6 +90,7 @@ struct ShelfView: View {
                 switch destination {
                 case .deviceLog: DeviceLogView(model: model, listening: listening)
                 case .storage: WatchStorageView(listening: listening)
+                case .onWatch(let id): OnWatchBookView(model: model, listening: listening, bookID: id, showNowPlaying: showNowPlaying)
                 }
             }
         }
@@ -286,7 +305,41 @@ private struct OnThisWatchSection: View {
     }
 }
 
-enum ShelfDestination: Hashable { case deviceLog, storage }
+enum ShelfDestination: Hashable {
+    case deviceLog, storage
+    /// A book that is on the watch and not on the phone's shelf.
+    case onWatch(String)
+}
+
+/// A book the watch holds that the phone's shelf does not list: what it
+/// is, and the same play, download and remove controls a shelf book has.
+struct OnWatchBookView: View {
+    let model: WatchModel
+    let listening: WatchListening
+    let bookID: String
+    let showNowPlaying: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if let record = listening.downloads.record(for: bookID) {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(record.title).font(.headline)
+                        Text(record.author).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(Color.clear)
+                }
+                OnThisWatchSection(model: model, listening: listening, bookID: bookID, showNowPlaying: showNowPlaying)
+            }
+            .navigationTitle(record.title)
+        } else {
+            // Removed while this page was open.
+            Color.clear.onAppear { dismiss() }
+        }
+    }
+}
 
 /// What is on this watch and how much room it may take.
 struct WatchStorageView: View {

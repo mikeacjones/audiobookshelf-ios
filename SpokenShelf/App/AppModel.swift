@@ -78,8 +78,11 @@ final class AppModel {
     /// Download errors already shown once.
     @ObservationIgnored private var reportedDownloadFailures: Set<String> = []
     @ObservationIgnored private var watchBridge: WatchBridge?
+    #if DEBUG
+    @ObservationIgnored private var pretendWatch: PretendWatch?
+    #endif
     /// What is on the Apple Watch, for Settings.
-    let watchStorage = WatchStorageOnPhone()
+    @ObservationIgnored private(set) lazy var watchStorage = WatchStorageOnPhone(defaults: environment.defaults)
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
@@ -307,8 +310,22 @@ final class AppModel {
     private func startWatchBridge() {
         // The unit tests build app models of their own; none of them should
         // take over the simulator's real session with a watch.
-        guard watchBridge == nil, !SpokenShelfApp.isHostingUnitTests,
-              let transport = WatchConnectivityTransport.makeIfSupported() else { return }
+        guard watchBridge == nil, !SpokenShelfApp.isHostingUnitTests else { return }
+        #if DEBUG
+        // UI tests have no paired watch: `-pretendWatch` puts a stand-in
+        // at the other end of the link, which "downloads" what it is
+        // asked for and reports it.
+        if ProcessInfo.processInfo.arguments.contains("-pretendWatch") {
+            let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
+            pretendWatch = PretendWatch(transport: watchWire)
+            let bridge = WatchBridge(model: self, link: PhoneSideLink(transport: phoneWire))
+            watchBridge = bridge
+            bridge.start()
+            pretendWatch?.start()
+            return
+        }
+        #endif
+        guard let transport = WatchConnectivityTransport.makeIfSupported() else { return }
         let bridge = WatchBridge(model: self, link: PhoneSideLink(transport: transport))
         watchBridge = bridge
         bridge.start()
@@ -532,6 +549,7 @@ final class AppModel {
         libraryPath = NavigationPath()
         searchPath = NavigationPath()
         auth.signOut()
+        watchStorage.clear()
         systemSearch.forget()
         bookLists.canEditCollections = false
         defaults.removeObject(forKey: Self.canEditCollectionsKey)

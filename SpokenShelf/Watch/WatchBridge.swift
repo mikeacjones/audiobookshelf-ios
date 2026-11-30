@@ -11,28 +11,169 @@ import UIKit
 /// (`WatchShelf.make`) and the player state (`PhonePlayerState.make`).
 /// Each is rebuilt whenever something it was built from changes; the link
 /// itself decides whether the result is worth sending.
-/// The watch's books as the phone last heard of them, and the two things
-/// the phone can ask of the watch about them.
+/// The Apple Watch's books as the phone sees and manages them: what the
+/// watch last said it holds, what the phone has asked it to hold or let
+/// go of, and the limit on it all. Everything about the watch's books
+/// can be done from here; the watch carries it out when it next can, and
+/// what it does is what counts (`report`).
 @Observable
 @MainActor
 final class WatchStorageOnPhone {
     private(set) var report: WatchStorageReport?
     private(set) var heardAt: Date?
     private(set) var isWatchReachable = false
+    /// Whether there is a paired watch with the app on it.
+    private(set) var hasWatchApp = false
+    /// What the phone has asked for. Kept across launches, and carried to
+    /// the watch in the link's context.
+    private(set) var requests: WatchRequests
     @ObservationIgnored fileprivate var ask: () -> Void = {}
     @ObservationIgnored fileprivate var askToRemove: (String) -> Void = { _ in }
+    @ObservationIgnored var publish: (WatchRequests) -> Void = { _ in }
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let key = "watch.requests"
+    /// The numbers given to revisions and askings come from one count
+    /// for the whole phone, not one per account. The watch keeps a
+    /// single note of what it has carried out and answered; two accounts
+    /// each counting from one would hand it the same numbers for
+    /// different things, and it would take one account's new asking for
+    /// the other's old one.
+    @ObservationIgnored private let counter: UserDefaults
+    private static let counterKey = "watch.requests.number"
+
+    private var nextNumber: Int { max(counter.integer(forKey: Self.counterKey), requests.revision) + 1 }
+
+    init(defaults: UserDefaults = .standard, counter: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.counter = counter
+        requests = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WatchRequests.self, from: $0) } ?? WatchRequests()
+    }
+
+    /// Where a book stands with the watch.
+    enum BookState: Equatable {
+        case notOnWatch
+        /// Asked for; the watch has not started on it (it may be away).
+        case waiting
+        case downloading
+        case onWatch
+        /// Asked for and turned down, with the watch's reason.
+        case refused(String)
+    }
+
+    func state(of id: String) -> BookState {
+        if let book = report?.books.first(where: { $0.id == id }), !requests.unwanted.contains(id) {
+            return book.isComplete ? .onWatch : .downloading
+        }
+        guard let wanted = requests.wanted.first(where: { $0.id == id }) else { return .notOnWatch }
+        // Refused, if that is the watch's answer to this asking and not
+        // to an earlier one.
+        if let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
+        return .waiting
+    }
+
+    /// Books asked for that the watch does not hold yet, oldest first.
+    var waiting: [WatchRequests.Book] {
+        let held = Set(report?.books.map(\.id) ?? [])
+        return requests.wanted.filter { !held.contains($0.id) }
+    }
+
+    /// The limit and finished-book rule in force, as far as the phone
+    /// knows: what it last set, else what the watch reported.
+    var policy: WatchStoragePolicy { requests.policy ?? report?.policy ?? WatchStoragePolicy() }
+
+    /// True when the watch has acted on everything the phone now asks.
+    var isUpToDate: Bool { (report?.carriedOut ?? -1) >= requests.revision }
 
     /// Asks the watch for what is on it now.
     func refresh() { ask() }
-    /// Asks the watch to take a book off itself; its next report shows it gone.
-    func remove(_ id: String) { askToRemove(id) }
 
-    fileprivate func heard(_ report: WatchStorageReport) {
+    /// Asks for a book to be put on the watch. Asking again for one that
+    /// was refused, or that was taken off on the watch, is a new asking.
+    func send(_ item: LibraryItem) {
+        var next = requests
+        next.unwanted.removeAll { $0 == item.id }
+        next.wanted.removeAll { $0.id == item.id }
+        next.wanted.append(.init(id: item.id, title: item.title, author: item.authorName, asked: nextNumber))
+        set(next)
+    }
+
+    /// Takes a book off the watch, or withdraws the asking for it.
+    func remove(_ id: String) {
+        var next = requests
+        let wasWanted = next.wanted.contains { $0.id == id }
+        next.wanted.removeAll { $0.id == id }
+        // Asked off whenever the watch has it or may be fetching it: its
+        // last report can be older than its starting on the book.
+        if wasWanted || report?.books.contains(where: { $0.id == id }) == true, !next.unwanted.contains(id) {
+            next.unwanted.append(id)
+            // Not without end, for a watch that never reports: past 200,
+            // the oldest the watch is not known to hold are let go. One
+            // it holds is always kept, however many there are.
+            if next.unwanted.count > 200 {
+                let held = Set(report?.books.map(\.id) ?? [])
+                var over = next.unwanted.count - 200
+                next.unwanted.removeAll { candidate in
+                    guard over > 0, !held.contains(candidate) else { return false }
+                    over -= 1
+                    return true
+                }
+            }
+        }
+        set(next)
+        // At once when the watch is listening; the request stands either way.
+        askToRemove(id)
+    }
+
+    func setPolicy(_ policy: WatchStoragePolicy) {
+        guard policy != self.policy || requests.policy == nil else { return }
+        var next = requests
+        next.policy = policy
+        next.policySetAt = nextNumber
+        set(next)
+    }
+
+    /// Signing out: this account asks nothing more of the watch.
+    func clear() {
+        report = nil
+        set(WatchRequests())
+    }
+
+    private func set(_ next: WatchRequests) {
+        var next = next
+        next.revision = requests.revision
+        guard next != requests else { return }
+        next.revision = nextNumber
+        counter.set(next.revision, forKey: Self.counterKey)
+        requests = next
+        defaults.set(try? JSONEncoder().encode(next), forKey: Self.key)
+        publish(next)
+    }
+
+    /// The watch reported (called by the bridge).
+    func heard(_ report: WatchStorageReport) {
         self.report = report
         heardAt = Date()
+        var next = requests
+        // A book the listener took off on the watch itself is no longer
+        // asked for, unless it has been asked for again since.
+        next.wanted.removeAll { report.dropped[$0.id] == $0.asked }
+        // Once the watch has acted on everything now asked, a book it no
+        // longer holds needs no more asking off, and a policy that
+        // differs from the phone's was changed on the watch: the watch's
+        // is the one in force, and is what the phone then shows.
+        if report.carriedOut >= requests.revision {
+            let held = Set(report.books.map(\.id))
+            next.unwanted.removeAll { !held.contains($0) }
+            if let mine = next.policy, mine != report.policy {
+                next.policy = nil
+                next.policySetAt = nil
+            }
+        }
+        set(next)
     }
 
     fileprivate func reachable(_ value: Bool) { isWatchReachable = value }
+    func watchApp(_ present: Bool) { hasWatchApp = present }
 }
 
 @MainActor
@@ -52,13 +193,16 @@ final class WatchBridge {
         link.onStorage = { [weak storage] report in storage?.heard(report) }
         link.onReachabilityChange = { [weak storage, weak link] reachable in
             storage?.reachable(reachable)
+            storage?.watchApp(link?.hasWatchApp ?? false)
             if reachable { link?.requestStorage() }
         }
         storage.ask = { [weak link, weak storage] in
             storage?.reachable(link?.isWatchReachable ?? false)
+            storage?.watchApp(link?.hasWatchApp ?? false)
             link?.requestStorage()
         }
         storage.askToRemove = { [weak link] id in link?.removeWatchDownload(id: id) }
+        storage.publish = { [weak link] requests in link?.publish(requests: requests) }
         link.onCommand = { [weak self] command in self?.perform(command) }
         link.onDeviceLog = { line in DiagnosticsLog.shared.record("Watch: \(line)") }
         link.credentials = { [weak self] in
@@ -73,6 +217,10 @@ final class WatchBridge {
 
     func start() {
         link.start()
+        if let storage = model?.watchStorage {
+            link.publish(requests: storage.requests)
+            storage.watchApp(link.hasWatchApp)
+        }
         publishShelf()
         publishPlayer()
         publishAccount()
@@ -337,3 +485,61 @@ enum WatchAccount {
         return Data(hmac.finalize()).prefix(12).map { String(format: "%02x", $0) }.joined()
     }
 }
+
+#if DEBUG
+/// A stand-in for the watch, for UI tests of the phone's side: the real
+/// watch end of the link, with the least behind it that answers as a
+/// watch would. A book asked for is "downloading" for a moment and then
+/// held, at 250 MB; one that would pass the limit is refused, with a
+/// reason; one asked off is let go.
+@MainActor
+final class PretendWatch {
+    private let link: WatchSideLink
+    private var held: [String: (title: String, done: Bool)] = [:]
+    private var refused: [String: WatchStorageReport.Refusal] = [:]
+    private var carriedOut = 0
+    private static let bookBytes: Int64 = 250_000_000
+
+    init(transport: WatchLinkTransport) {
+        link = WatchSideLink(transport: transport, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("PretendWatchCovers"))
+        link.onStorageRequest = { [weak self] in self?.report() }
+        link.onRemoveDownload = { [weak self] id in
+            self?.held[id] = nil
+            self?.report()
+        }
+    }
+
+    func start() {
+        link.start()
+        follow()
+    }
+
+    private func follow() {
+        let requests = withObservationTracking { link.requests } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        let policy = requests.policy ?? WatchStoragePolicy()
+        for id in requests.unwanted { held[id] = nil }
+        refused = refused.filter { id, refusal in requests.wanted.contains { $0.id == id && $0.asked == refusal.asked } }
+        for book in requests.wanted where held[book.id] == nil && refused[book.id] == nil {
+            if policy.refuses(adding: Self.bookBytes, used: Int64(held.count) * Self.bookBytes) {
+                refused[book.id] = .init(asked: book.asked, reason: "Over the watch's limit of \(WatchStorageReport.limitName(policy.limitBytes)). Remove a book from the watch or raise its limit.")
+                continue
+            }
+            held[book.id] = (book.title, false)
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                if self?.held[book.id] != nil { self?.held[book.id]?.done = true }
+                self?.report()
+            }
+        }
+        carriedOut = requests.revision
+        report()
+    }
+
+    private func report() {
+        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done) }
+        link.send(storage: WatchStorageReport(books: books, policy: link.requests.policy ?? WatchStoragePolicy(), refused: refused, carriedOut: carriedOut))
+    }
+}
+#endif
