@@ -1,0 +1,51 @@
+import SwiftUI
+import XCTest
+@testable import SpokenShelf
+@testable import ShelfCore
+
+/// The mark a book carries for its download: said in words for
+/// VoiceOver, and drawn (a picture is written for a person to look at).
+@MainActor
+final class DownloadBadgeTests: XCTestCase {
+    private func record(_ id: String, _ status: DownloadRecord.Status, done: Int64 = 0, of total: Int64? = 100) -> DownloadRecord {
+        DownloadRecord(id: id, title: id, author: "", duration: 60, fileName: "a.m4a", remoteURL: "https://x/a", totalBytes: total,
+                       downloadedBytes: done, status: status, lastError: nil, startedAt: Date(), completedAt: nil)
+    }
+
+    func test_theBadgeInWords() {
+        XCTAssertNil(DownloadBadge.spoken(nil))
+        XCTAssertEqual(DownloadBadge.spoken(record("a", .downloading, done: 40)), "downloading, 40 percent")
+        XCTAssertEqual(DownloadBadge.spoken(record("a", .queued)), "downloading, 0 percent")
+        XCTAssertEqual(DownloadBadge.spoken(record("a", .completed, done: 100)), "downloaded")
+        XCTAssertEqual(DownloadBadge.spoken(record("a", .paused, done: 40)), "download paused")
+        XCTAssertEqual(DownloadBadge.spoken(record("a", .failed)), "download failed")
+    }
+
+    func test_theBadgeDrawsForEveryState() throws {
+        let store = DownloadStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("badge-\(UUID().uuidString)"))
+        store.upsert(record("queued", .queued), persist: false)
+        store.upsert(record("part", .downloading, done: 40), persist: false)
+        store.upsert(record("most", .downloading, done: 85), persist: false)
+        store.upsert(record("done", .completed, done: 100), persist: false)
+        store.upsert(record("paused", .paused, done: 40), persist: false)
+        store.upsert(record("failed", .failed), persist: false)
+        let view = HStack(spacing: 12) {
+            ForEach(["none", "queued", "part", "most", "done", "paused", "failed"], id: \.self) { id in
+                ZStack(alignment: .bottomTrailing) {
+                    RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.55, green: 0.35, blue: 0.5)).frame(width: 90, height: 90)
+                    DownloadBadge(itemID: id, onCover: true).padding(6)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color.white)
+        .environment(store)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 3
+        let image = try XCTUnwrap(renderer.uiImage)
+        XCTAssertGreaterThan(image.size.width, 600)
+        if let path = ProcessInfo.processInfo.environment["BADGE_PICTURE"] {
+            try image.pngData()?.write(to: URL(fileURLWithPath: path))
+        }
+    }
+}

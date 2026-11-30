@@ -12,30 +12,27 @@ struct SeriesDetailView: View {
     @Environment(UpNextQueue.self) private var queue
     @Environment(PlayerEngine.self) private var player
 
-    /// How many books "Download Next" takes.
+    /// How many books "Download Next Three" takes.
     static let downloadBatch = 3
 
-    /// Download the next few or all of what is left, or queue it.
+    /// Three ways to download a series, or queue what is left.
     @ViewBuilder
     private func bulkMenu(_ reading: SeriesReading) -> some View {
         let hasDownload: (String) -> Bool = { downloads.record(for: $0) != nil }
         let nextFew = reading.toDownload(limit: Self.downloadBatch, hasDownload: hasDownload)
-        let allMissing = reading.toDownload(hasDownload: hasDownload)
+        let unplayed = reading.toDownload(hasDownload: hasDownload)
+        let everything = reading.books.filter { !hasDownload($0.id) }
         let toQueue = reading.toQueue(queued: { queue.contains($0) }, loadedID: player.loadedItem?.id)
         Menu {
             Section {
-                Button(nextFew.count == 1 ? "Download Next Book" : "Download Next \(nextFew.count) Books", systemImage: "arrow.down.circle") {
-                    nextFew.forEach { model.download($0) }
-                    model.showToast(nextFew.count == 1 ? "Downloading 1 book" : "Downloading \(nextFew.count) books")
-                }
-                .disabled(nextFew.isEmpty || cache.isOffline)
-                if allMissing.count > nextFew.count {
-                    Button("Download All \(allMissing.count) Remaining", systemImage: "arrow.down.circle.fill") {
-                        allMissing.forEach { model.download($0) }
-                        model.showToast("Downloading \(allMissing.count) books")
-                    }
-                    .disabled(cache.isOffline)
-                }
+                Button("Download Next Three", systemImage: "arrow.down.circle") { download(nextFew) }
+                    .disabled(nextFew.isEmpty)
+                Button("Download Unplayed", systemImage: "arrow.down.circle") { download(unplayed) }
+                    .disabled(unplayed.isEmpty)
+                // Always there to be chosen: with nothing left to fetch
+                // it says so, where a greyed-out row would leave the
+                // listener wondering why.
+                Button("Download All", systemImage: "arrow.down.circle.fill") { download(everything) }
             }
             Section {
                 Button(toQueue.count == 1 ? "Add Remaining Book to Up Next" : "Add \(toQueue.count) Remaining to Up Next", systemImage: "text.badge.plus") {
@@ -49,6 +46,13 @@ struct SeriesDetailView: View {
         }
         .accessibilityLabel("Series actions")
         .accessibilityIdentifier("series.more")
+    }
+
+    private func download(_ books: [LibraryItem]) {
+        guard !books.isEmpty else { return model.showToast("Every book is already downloaded") }
+        guard !cache.isOffline else { return model.showToast("Can't download while offline") }
+        books.forEach { model.download($0) }
+        model.showToast(books.count == 1 ? "Downloading 1 book" : "Downloading \(books.count) books")
     }
 
     var body: some View {
@@ -285,9 +289,7 @@ private struct SeriesBookRow: View {
                             .background(Capsule().fill(.tint.opacity(0.2)))
                             .foregroundStyle(.tint)
                     }
-                    if downloaded {
-                        Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
-                    }
+                    DownloadBadge(itemID: item.id, onCover: false)
                     Text(detail(progress: progress, finished: finished, started: started))
                 }
                 .font(.footnote)
