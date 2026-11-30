@@ -51,14 +51,25 @@ struct DownloadsInProgress: Equatable {
         }
     }
 
+    /// How long a transfer may bring nothing in before its line says so.
+    static let quietTime: TimeInterval = 20
+
     /// One download's line under its title.
-    static func detail(_ record: DownloadRecord) -> String {
+    ///
+    /// - Parameter quietFor: how long it has been since anything came
+    ///   in, for one that is transferring. A server that cannot be
+    ///   reached fails nothing for minutes: the system keeps waiting.
+    static func detail(_ record: DownloadRecord, quietFor: TimeInterval = 0) -> String {
         let done = ByteCountFormatter.string(fromByteCount: record.downloadedBytes, countStyle: .file)
         let size = record.totalBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) }
         let amount = size.map { "\(done) of \($0)" } ?? done
         switch record.status {
-        case .queued: return record.downloadedBytes > 0 ? "Waiting · \(amount)" : "Waiting"
-        case .downloading: return amount
+        case .queued:
+            // Waiting to try again says why; waiting its turn does not need to.
+            if let reason = record.lastError, !reason.isEmpty { return "Trying again · \(reason)" }
+            return record.downloadedBytes > 0 ? "Waiting · \(amount)" : "Waiting"
+        case .downloading:
+            return quietFor >= quietTime ? "Nothing coming in · \(amount)" : amount
         case .paused: return "Paused · \(amount)"
         case .failed: return record.lastError.map { "Failed: \($0)" } ?? "Failed"
         case .completed: return size ?? done
@@ -150,43 +161,57 @@ struct DownloadsSheet: View {
 private struct DownloadRow: View {
     let record: DownloadRecord
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// When anything last came in for this book, as seen from here.
+    @State private var lastMoved = Date()
 
     private var isMoving: Bool { record.status == .downloading || record.status == .queued }
 
     var body: some View {
-        HStack(spacing: Spacing.m) {
+        // At the accessibility sizes the text needs the row's whole
+        // width, so the buttons go beneath it.
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s)) : AnyLayout(HStackLayout(spacing: Spacing.m))
+        layout {
             VStack(alignment: .leading, spacing: 4) {
-                Text(record.title).lineLimit(2)
+                Text(record.title).lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
                 ProgressView(value: record.progress)
                     .tint(record.status == .failed ? .orange : .accentColor)
-                Text(DownloadsInProgress.detail(record))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(record.status == .failed ? Color.orange : Color.secondary)
-                    .lineLimit(2)
+                TimelineView(.periodic(from: .now, by: 5)) { context in
+                    Text(DownloadsInProgress.detail(record, quietFor: context.date.timeIntervalSince(lastMoved)))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(record.status == .failed ? Color.orange : Color.secondary)
+                        .lineLimit(typeSize.isAccessibilitySize ? 5 : 2)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
             .accessibilityValue("\(Int((record.progress * 100).rounded())) percent")
-            Spacer(minLength: 0)
-            Button {
-                if isMoving { model.pauseDownload(id: record.id) } else { model.resumeDownload(id: record.id) }
-            } label: {
-                Image(systemName: isMoving ? "pause.circle" : (record.status == .failed ? "arrow.clockwise.circle" : "play.circle"))
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+            HStack(spacing: Spacing.m) {
+                Button {
+                    if isMoving { model.pauseDownload(id: record.id) } else { model.resumeDownload(id: record.id) }
+                } label: {
+                    Image(systemName: isMoving ? "pause.circle" : (record.status == .failed ? "arrow.clockwise.circle" : "play.circle"))
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(isMoving ? "Pause \(record.title)" : (record.status == .failed ? "Try \(record.title) again" : "Resume \(record.title)"))
+                .accessibilityIdentifier("downloads.toggle")
+                Button(role: .destructive) { model.cancelDownload(record.id) } label: {
+                    Image(systemName: "xmark.circle")
+                        .font(.title2)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Cancel \(record.title)")
+                .accessibilityIdentifier("downloads.cancel")
             }
-            .buttonStyle(.borderless)
-            .accessibilityLabel(isMoving ? "Pause \(record.title)" : (record.status == .failed ? "Try \(record.title) again" : "Resume \(record.title)"))
-            .accessibilityIdentifier("downloads.toggle")
-            Button(role: .destructive) { model.cancelDownload(record.id) } label: {
-                Image(systemName: "xmark.circle")
-                    .font(.title2)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .accessibilityLabel("Cancel \(record.title)")
-            .accessibilityIdentifier("downloads.cancel")
+            // The glyphs stay the size of their frames.
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
+        .onChange(of: record.downloadedBytes) { lastMoved = Date() }
+        .onChange(of: record.status) { lastMoved = Date() }
     }
 }

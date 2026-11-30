@@ -45,6 +45,10 @@ final class DownloadsInProgressTests: XCTestCase {
         XCTAssertTrue(DownloadsInProgress.detail(record("a", .paused, done: 40_000_000, of: 100_000_000)).hasPrefix("Paused"))
         XCTAssertEqual(DownloadsInProgress.detail(record("a", .failed, error: "No connection")), "Failed: No connection")
         XCTAssertEqual(DownloadsInProgress.detail(record("a", .failed)), "Failed")
+        // Waiting to try again says why; a transfer bringing nothing in says so.
+        XCTAssertEqual(DownloadsInProgress.detail(record("a", .queued, error: "Server returned HTTP 503; retrying")), "Trying again · Server returned HTTP 503; retrying")
+        XCTAssertTrue(DownloadsInProgress.detail(record("a", .downloading, done: 40_000_000, of: 100_000_000), quietFor: 30).hasPrefix("Nothing coming in"))
+        XCTAssertFalse(DownloadsInProgress.detail(record("a", .downloading, done: 40_000_000, of: 100_000_000), quietFor: 5).hasPrefix("Nothing"))
     }
 
     func test_whatVoiceOverSays() {
