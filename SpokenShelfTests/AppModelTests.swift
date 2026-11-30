@@ -92,6 +92,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(again.continueListening.first?.id, playing.id)
     }
 
+    /// The same with the book really in the player and playing, which
+    /// is how it is marked from the mini player's book: the player
+    /// stops, and its next saves do not write the old place back as
+    /// unfinished. That is what undid the mark, a moment after it.
+    func test_markingThePlayingBookAsPlayedStopsItAndItStaysPlayed() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        let loaded = NSPredicate { [model] _, _ in model!.player.loadedItem?.id == book.id && model!.player.duration > 0 }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: loaded, object: nil)], timeout: 10)
+
+        model.markFinished(book, true)
+        XCTAssertFalse(model.player.isPlaying, "played means it stops")
+        // What the player does on a pause and every few seconds.
+        model.player.saveNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, true, "still played after the player saves its place")
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: model.player.loadedItem?.id)
+        XCTAssertFalse(after.continueListening.contains { $0.id == book.id })
+
+        // Played again by the listener, it is a book in progress again.
+        model.player.play()
+        model.player.saveNow()
+        XCTAssertEqual(model.player.progressStore.pendingRecords.first { $0.itemId == book.id }?.isFinished, false,
+                       "the player's own record says unfinished once more")
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)

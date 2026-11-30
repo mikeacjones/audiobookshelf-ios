@@ -15,7 +15,9 @@ import os
 ///   once.
 /// - A full pass also runs at most once a day, and whenever the listener
 ///   asks for a refresh: it brings changes to books already here and
-///   removes books deleted on the server.
+///   removes books deleted on the server. A change the server announces
+///   over its socket while the app is open is not fetched by the quick
+///   pass that follows; it waits for one of these.
 /// - Series and author ids come from `/filterdata`; series membership and
 ///   order come from each book's series field, so no endpoint that embeds
 ///   whole books is needed.
@@ -79,6 +81,7 @@ public actor LibrarySync {
         var seenIDs = Set<String>()
         var page = 0
         var total = 0
+        var quickUpserts = 0
         pages: while true {
             try Task.checkCancellation()
             let response = try await service.itemsPage(libraryId: libraryID, limit: pageSize, page: page)
@@ -93,6 +96,7 @@ public actor LibrarySync {
                 let fresh = items.filter { $0.addedAt > state.cursor }
                 try database.upsertBooks(fresh)
                 report.booksUpserted += fresh.count
+                quickUpserts += fresh.count
                 if fresh.count < items.count { break pages }
             } else {
                 try database.upsertBooks(items)
@@ -110,6 +114,8 @@ public actor LibrarySync {
             // The server has more or fewer books than are here: one was
             // added in a way the pass above did not see, or removed.
             // Everything is read again, now.
+            // (Not counted twice: the full pass counts every book.)
+            report.booksUpserted -= quickUpserts
             return try await syncBooks(libraryID: libraryID, service: service, full: true, report: &report, onProgress: onProgress)
         }
         if needsFullPass {
