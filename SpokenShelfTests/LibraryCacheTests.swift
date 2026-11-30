@@ -195,8 +195,68 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertNotNil(try database.book(id: "b6"))
     }
 
+    /// Reported from use: books were matched on the server, which put
+    /// them in a series under a new name, and the app went on showing
+    /// the old series with the old books. Nothing was added or removed,
+    /// so the quick pass saw nothing; the series no longer fitting the
+    /// stored books is what gives it away.
+    func test_booksMovedToAnotherSeriesOnTheServerAreReadAgainAtTheNextSync() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        server.books[0].series = "Discworld: Rincewind #1"
+        server.books[1].series = "Discworld: Rincewind #2"
+        _ = try await sync()
+        var cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        XCTAssertEqual(cache.series.map(\.name), ["Discworld: Rincewind"])
+
+        // Matched: the two move to "Discworld", and a third joins them.
+        server.books[0].series = "Discworld #1"
+        server.books[1].series = "Discworld #2"
+        server.books[2].series = "Discworld #3"
+        _ = try await sync()
+        cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        XCTAssertEqual(cache.series.map(\.name), ["Discworld"], "the old series is gone and the new one is here")
+        XCTAssertEqual(cache.series.first?.books.count, 3)
+
+        // And when they fit, the quick pass is all there is.
+        let before = server.pageRequests
+        _ = try await sync()
+        XCTAssertEqual(server.pageRequests - before, 1)
+    }
+
+    /// A library whose series cannot be matched to its books at all is
+    /// read in full once, not at every sync.
+    func test_aLibraryWhoseSeriesNeverFitIsNotReadInFullAtEverySync() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        // The server names it whole; a book's own field splits at the comma.
+        server.books[0].series = "Me, Myself and I #1"
+        let sync = LibrarySync(database: database, pageSize: 3)
+        _ = try await sync.sync(service: service)
+        var before = server.pageRequests
+        _ = try await sync.sync(service: service)
+        XCTAssertEqual(server.pageRequests - before, 1 + 3, "one more full pass, to be sure")
+        before = server.pageRequests
+        _ = try await sync.sync(service: service)
+        XCTAssertEqual(server.pageRequests - before, 1, "and then the quick pass alone")
+    }
+
+    func test_storedBooksAreStaleExactlyWhenTheirSeriesAndTheServersDiffer() {
+        func book(_ id: String, _ series: String?) -> ShelfCore.LibraryItem {
+            let json = FakeLibraryServer.itemJSON(.init(id: id, title: id, series: series, updatedAt: 1))
+            return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+        }
+        func named(_ names: String...) -> [LibraryFilterData.Named] {
+            try! JSONDecoder().decode([LibraryFilterData.Named].self, from: JSONSerialization.data(withJSONObject: names.map { ["id": "s-\($0)", "name": $0] }))
+        }
+        let books = [book("a", "Saga #1"), book("b", "Saga #2, Other #1"), book("c", nil)]
+        XCTAssertFalse(LibrarySync.booksLookStale(books, against: named("Saga", "Other")))
+        XCTAssertFalse(LibrarySync.booksLookStale(books, against: named("saga", "OTHER")), "names are compared without case, as series are built")
+        XCTAssertTrue(LibrarySync.booksLookStale(books, against: named("Saga")), "a series here that the server no longer has")
+        XCTAssertTrue(LibrarySync.booksLookStale(books, against: named("Saga", "Other", "New")), "a series on the server that no stored book is in")
+        XCTAssertFalse(LibrarySync.booksLookStale([book("c", nil)], against: []))
+    }
+
     /// With nothing added or removed, the quick pass reads one page and
-    /// the daily full pass reads them all.
+    /// a full pass every few hours reads them all.
     func test_aFullPassRunsOnceADay() async throws {
         let start = Date()
         server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
