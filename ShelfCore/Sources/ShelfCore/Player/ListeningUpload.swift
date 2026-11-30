@@ -1,0 +1,129 @@
+import Foundation
+
+/// Sends listening that was saved on this device and that the server has
+/// not heard of: the time listened, as local sessions, and each book's
+/// position. It needs only an account's own stores and a way to its
+/// server, not a player, so it serves the player for the account on
+/// screen and equally an account that is not, whose listening would
+/// otherwise wait until the listener next switched to it.
+///
+/// The rules it keeps:
+/// - time listened goes up as local sessions, and is marked sent only
+///   for the sessions the server acknowledged;
+/// - the server stamps progress with its own clock when it takes the
+///   first session and ignores the older timestamps of later ones, so
+///   the final position is set explicitly afterwards, unless the server
+///   already had a newer one;
+/// - a position the server holds a newer copy of loses: the server's is
+///   saved, and the local one is kept in the position history so it can
+///   be reached again.
+@MainActor
+public struct ListeningUpload {
+    private let service: LibraryService
+    private let progress: PlaybackProgressStore
+    private let journal: ProgressJournal?
+    private let history: PositionHistory?
+    private let deviceID: String
+
+    /// A playback session still open on the server: its listening is
+    /// sent by the session itself, not here.
+    public var liveSessionID: String?
+    /// The book in the player, if there is a player.
+    public var loadedItem: LibraryItem?
+    /// The server had a newer position for a book than the one saved
+    /// here, and the server's has been saved in its place.
+    public var serverWasNewer: (MediaProgress) -> Void = { _ in }
+    /// A book's saved position changed or was acknowledged.
+    public var positionSaved: (String) -> Void = { _ in }
+
+    public init(service: LibraryService, progress: PlaybackProgressStore, journal: ProgressJournal?, history: PositionHistory? = nil, deviceID: String) {
+        self.service = service
+        self.progress = progress
+        self.journal = journal
+        self.history = history
+        self.deviceID = deviceID
+    }
+
+    /// True when something is waiting to be sent.
+    public var hasAnything: Bool {
+        !progress.pendingRecords.isEmpty || journal?.unsynced().contains { $0.sessionID == nil || $0.sessionID != liveSessionID } == true
+    }
+
+    /// Sends every unacknowledged journal stretch that no live session
+    /// covers as a local session (`POST /api/session/local-all`), so time
+    /// listened offline reaches the server. Then compacts the journal.
+    public func sendListening() async {
+        guard let journal else { return }
+        let entries = journal.unsynced().filter { $0.sessionID == nil || $0.sessionID != liveSessionID }
+        guard !entries.isEmpty else { return }
+        let stretches = ProgressJournal.stretches(from: entries)
+        var payloads: [LocalSessionPayload] = []
+        var seqsByID: [String: [Int64]] = [:]
+        for stretch in stretches {
+            let item = loadedItem?.id == stretch.first?.itemID ? loadedItem : nil
+            guard let payload = ProgressJournal.payload(for: stretch, item: item, deviceID: deviceID) else { continue }
+            // Position-only entries (a seek while paused) are carried by
+            // the progress update.
+            if payload.timeListening > 0 { payloads.append(payload) }
+            seqsByID[payload.id] = stretch.map(\.seq)
+        }
+        do {
+            let serverBefore = (try? await service.allProgress()).map { Dictionary($0.map { ($0.libraryItemId, $0) }, uniquingKeysWith: { a, _ in a }) }
+            var acknowledged: Set<String> = Set(seqsByID.keys).subtracting(payloads.map(\.id))
+            if !payloads.isEmpty {
+                let response = try await service.uploadLocalSessions(payloads)
+                for result in response.results where result.success { acknowledged.insert(result.id) }
+            }
+            let sent = entries.filter { entry in acknowledged.contains { seqsByID[$0]?.contains(entry.seq) == true } }
+            var finals: [String: JournalEntry] = [:]
+            for entry in sent where (finals[entry.itemID]?.wallTime ?? .min) <= entry.wallTime { finals[entry.itemID] = entry }
+            let updates = finals.values.compactMap { last -> MediaProgressBatchUpdate? in
+                if let before = serverBefore?[last.itemID], (before.lastUpdate ?? 0) > last.wallTime { return nil }
+                return MediaProgressBatchUpdate(
+                    libraryItemId: last.itemID, duration: last.duration, currentTime: last.position,
+                    progress: last.duration > 0 ? min(last.position / last.duration, 1) : 0, isFinished: last.isFinished
+                )
+            }
+            if !updates.isEmpty { try await service.batchUpdateProgress(updates) }
+            journal.markSynced(acknowledged.flatMap { seqsByID[$0] ?? [] })
+            journal.compact()
+        } catch {
+            DiagnosticsLog.shared.record("Offline listening upload failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Sends the listening and then each position the server has not
+    /// acknowledged, stopping at the first that cannot be delivered.
+    public func send() async {
+        let pending = progress.pendingRecords
+        guard !pending.isEmpty else {
+            await sendListening()
+            return
+        }
+        let serverProgress: [String: MediaProgress]
+        do {
+            serverProgress = (try await service.me()).progressByItem
+        } catch {
+            return
+        }
+        await sendListening()
+
+        for record in pending {
+            if let server = serverProgress[record.itemId], let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > record.updatedAt {
+                history?.record(itemID: record.itemId, from: record.currentTime, to: server.currentTime, cause: .sync,
+                                offerUndo: record.itemId == loadedItem?.id)
+                progress.save(serverProgress: server)
+                serverWasNewer(server)
+                positionSaved(record.itemId)
+                continue
+            }
+            do {
+                try await service.updateProgress(itemId: record.itemId, update: record.update)
+                progress.markSynced(itemId: record.itemId)
+                positionSaved(record.itemId)
+            } catch {
+                return
+            }
+        }
+    }
+}
