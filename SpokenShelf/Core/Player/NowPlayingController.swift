@@ -108,7 +108,7 @@ final class MediaPlayerPublisher: NowPlayingPublishing {
 
     func refreshMetadata() {
         guard let player, let item = player.loadedItem else { return }
-        artwork.load(url: player.coverURL) { [weak self] in self?.refreshMetadata() }
+        artwork.load(bookID: item.id, url: player.coverURL) { [weak self] in self?.refreshMetadata() }
 
         var info: [String: Any] = [:]
         info[MPMediaItemPropertyTitle] = item.title
@@ -154,35 +154,69 @@ final class MediaPlayerPublisher: NowPlayingPublishing {
     }
 }
 
-/// Loads cover art once per book for the Now Playing surfaces, from the
-/// cover cache when it is there (offline included).
+/// The cover for the Now Playing surfaces: one per book, from the cover
+/// cache when it is there (offline included).
+///
+/// A cover belongs to the book, not to the address it was fetched from:
+/// when the server's address changes (home network to away) the cover in
+/// hand is kept. A fetch that fails is tried again, a few times with
+/// longer waits, and again whenever the surfaces are next refreshed; it
+/// used to be tried once per address and never again, which left the
+/// lock screen without artwork until the book changed.
 @MainActor
 final class NowPlayingArtworkLoader {
     private(set) var image: UIImage?
-    private var url: URL?
+    private var bookID: String?
     private var task: Task<Void, Never>?
+    private let cached: @MainActor (URL) -> UIImage?
+    private let fetch: @MainActor (URL) async -> UIImage?
+    /// The waits between tries of one fetch that keeps failing.
+    var retryDelays: [Duration] = [.seconds(3), .seconds(10), .seconds(30), .seconds(120)]
 
-    func load(url newURL: URL?, onLoad: @escaping @MainActor () -> Void) {
-        guard newURL != url else { return }
-        task?.cancel()
-        url = newURL
-        image = nil
-        guard let newURL else { return }
-        if let hit = CoverImageCache.shared.cached(newURL) {
+    init(cached: @escaping @MainActor (URL) -> UIImage? = { CoverImageCache.shared.cached($0) },
+         fetch: @escaping @MainActor (URL) async -> UIImage? = { await CoverImageCache.shared.load($0) }) {
+        self.cached = cached
+        self.fetch = fetch
+    }
+
+    /// Makes sure the cover of `bookID` is loaded or being loaded.
+    /// `onLoad` is called when one arrives later.
+    func load(bookID newID: String?, url: URL?, onLoad: @escaping @MainActor () -> Void) {
+        if newID != bookID {
+            task?.cancel()
+            task = nil
+            image = nil
+            bookID = newID
+        }
+        // Have it, or fetching it, or nowhere to fetch it from.
+        guard image == nil, task == nil, let url, let newID else { return }
+        if let hit = cached(url) {
             image = hit
             return
         }
         task = Task { [weak self] in
-            let loaded = await CoverImageCache.shared.load(newURL)
-            guard let self, !Task.isCancelled, self.url == newURL, let loaded else { return }
-            self.image = loaded
-            onLoad()
+            var waits = (self?.retryDelays ?? [])[...]
+            while !Task.isCancelled {
+                let loaded = await self?.fetch(url)
+                guard let self, !Task.isCancelled, self.bookID == newID else { return }
+                if let loaded {
+                    self.image = loaded
+                    self.task = nil
+                    onLoad()
+                    return
+                }
+                guard let wait = waits.popFirst() else { break }
+                try? await Task.sleep(for: wait)
+            }
+            // Given up for now; the next refresh starts again.
+            if let self, self.bookID == newID { self.task = nil }
         }
     }
 
     func reset() {
         task?.cancel()
-        url = nil
+        task = nil
+        bookID = nil
         image = nil
     }
 }

@@ -73,7 +73,7 @@ final class NowPlayingFrameworkPublisher: NowPlayingPublishing {
 
     func refreshMetadata() {
         guard let player, let item = player.loadedItem else { return }
-        artwork.load(url: player.coverURL) { [weak self] in
+        artwork.load(bookID: item.id, url: player.coverURL) { [weak self] in
             self?.contentKey = nil
             self?.refreshMetadata()
         }

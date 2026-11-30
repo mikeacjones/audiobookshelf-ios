@@ -170,6 +170,7 @@
 		CFDF9B2E8FC928B58C579E38 /* AtkinsonHyperlegibleNext-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 104263E98B2AF43A83E62DBD /* AtkinsonHyperlegibleNext-SemiBold.ttf */; };
 		D19734C3DF0CE57CFE314B98 /* OFL-Manrope.txt in Resources */ = {isa = PBXBuildFile; fileRef = E467675998E88CBA85762968 /* OFL-Manrope.txt */; };
 		D19BB094414B70D7DAFA2AAE /* BookViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E4823F69C8AB7B48FCE9D15 /* BookViews.swift */; };
+		D29DA235D4B32D1717698014 /* NowPlayingArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20B97429CDB8BFD3E804325B /* NowPlayingArtworkTests.swift */; };
 		D548C14E9E43FAFFA33BB440 /* OFL-JetBrainsMono.txt in Resources */ = {isa = PBXBuildFile; fileRef = D4E3C9DCD5F24B9108DBCAE7 /* OFL-JetBrainsMono.txt */; };
 		D6BCC7EF0AF6B5C534A730BE /* Style.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8013C41210A4F11496BE929 /* Style.swift */; };
 		D7C09AB81CAB789DB1AEADDE /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 3E32248E9D231758686EF4F9 /* demo-cover-li-a-connecticut-yankee-in-king-arthurs-court.jpg */; };
@@ -291,6 +292,7 @@
 		1DB2675DF3A15E1F78DB8E16 /* WatchBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchBridgeTests.swift; sourceTree = "<group>"; };
 		1F109D6392E23E63246068F2 /* demo-cover-li-frankenstein.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-frankenstein.jpg"; sourceTree = "<group>"; };
 		1F2525949854CFF6F1099675 /* AllAccountsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AllAccountsView.swift; sourceTree = "<group>"; };
+		20B97429CDB8BFD3E804325B /* NowPlayingArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingArtworkTests.swift; sourceTree = "<group>"; };
 		22D92532A60D318537E5151A /* WatchAppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchAppDelegate.swift; sourceTree = "<group>"; };
 		2441A23D86169E22B58DA59E /* SpokenShelfWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenShelfWidgets.swift; sourceTree = "<group>"; };
 		24AD4FB2C0D8E0A9A001DE97 /* demo-cover-li-the-gods-of-mars.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = "demo-cover-li-the-gods-of-mars.jpg"; sourceTree = "<group>"; };
@@ -504,6 +506,7 @@
 				80697001B059D15042DEEE55 /* LiveRedesignTests.swift */,
 				8D95F3DC2878424D99D1437A /* LiveServerTests.swift */,
 				0541484938E9FAA22495B5A6 /* ModelDecodingTests.swift */,
+				20B97429CDB8BFD3E804325B /* NowPlayingArtworkTests.swift */,
 				458AA813E2BE55B220561733 /* OfflineModeTests.swift */,
 				528628497F693858EED1DBC7 /* OutboxTests.swift */,
 				E30ABD96DA2264DEB994259B /* PassageTranscriberTests.swift */,
@@ -1339,6 +1342,7 @@
 				5525DCCC0BDFB081881AFA11 /* LiveRedesignTests.swift in Sources */,
 				F682871FE5C04612A85A9837 /* LiveServerTests.swift in Sources */,
 				CE8B0D103979FBFD59430EE4 /* ModelDecodingTests.swift in Sources */,
+				D29DA235D4B32D1717698014 /* NowPlayingArtworkTests.swift in Sources */,
 				BE2EDBCE4B0579238F185ACA /* OfflineModeTests.swift in Sources */,
 				92FF518E7B03171B45AAE439 /* OutboxTests.swift in Sources */,
 				B5A46D7472F9E09A9E579757 /* PassageTranscriberTests.swift in Sources */,
