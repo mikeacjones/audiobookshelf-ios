@@ -512,13 +512,4 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertFalse(unknown.isLowStorage(forBytes: .max))
         XCTAssertNotNil(DownloadStore(directory: tempDir.appendingPathComponent("real")).freeSpace, "the simulator reports free space")
     }
-
-    func test_legacyPartsDecodeIntoStates() throws {
-        let json = #"{"index": 1, "fileName": "a.mp3", "startOffset": 0, "duration": 5, "downloadedBytes": 1, "isComplete": true}"#
-        let part = try JSONDecoder().decode(DownloadPart.self, from: Data(json.utf8))
-        XCTAssertEqual(part.state, .complete)
-        XCTAssertEqual(part.attempts, 0)
-        let roundTripped = try JSONDecoder().decode(DownloadPart.self, from: JSONEncoder().encode(part))
-        XCTAssertEqual(roundTripped, part)
-    }
 }

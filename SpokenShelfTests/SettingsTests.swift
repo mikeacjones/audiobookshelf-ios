@@ -84,46 +84,6 @@ final class SettingsTests: XCTestCase {
         XCTAssertEqual(reloaded.removeFinished, .never)
     }
 
-    func test_migrationFromTheOldKeys() {
-        defaults.set(60, forKey: "abs.settings.skipInterval")
-        defaults.set(true, forKey: "abs.settings.disableScrubbing")
-        defaults.set(true, forKey: "abs.settings.disableSkipButtons")
-        defaults.set(false, forKey: "abs.settings.autoDownload")
-        defaults.set(1.5, forKey: "abs.settings.defaultSpeed")
-        defaults.set(true, forKey: "abs.settings.downloadCellular")
-        defaults.set("midnight", forKey: "abs.themeKind")
-
-        let s = SettingsStore(defaults: defaults)
-        XCTAssertEqual(s.skipForwardInterval, 60, "the old interval becomes the forward interval")
-        XCTAssertEqual(s.skipBackInterval, 15, "back defaults to 15")
-        XCTAssertFalse(s.lockScreenScrubbing)
-        XCTAssertEqual(s.lockScreenButtons, .none)
-        XCTAssertFalse(s.autoDownload, "an explicit choice is kept")
-        XCTAssertEqual(s.defaultSpeed, 1.5)
-        XCTAssertTrue(s.downloadOverCellular)
-        XCTAssertNil(defaults.object(forKey: "abs.themeKind"), "the theme key is dropped")
-        XCTAssertNil(defaults.object(forKey: "abs.settings.skipInterval"))
-    }
-
-    func test_migrationTurnsAutoDownloadOnWhenNeverSet() {
-        defaults.set(30, forKey: "abs.settings.skipInterval")
-        let s = SettingsStore(defaults: defaults)
-        XCTAssertTrue(s.autoDownload)
-    }
-
-    func test_userWhoAllowedScrubbingKeepsIt() {
-        defaults.set(false, forKey: "abs.settings.disableScrubbing")
-        XCTAssertTrue(SettingsStore(defaults: defaults).lockScreenScrubbing)
-    }
-
-    func test_migrationRunsOnceAndLaterChangesStick() {
-        defaults.set(60, forKey: "abs.settings.skipInterval")
-        let first = SettingsStore(defaults: defaults)
-        first.skipForwardInterval = 45
-        defaults.set(90, forKey: "abs.settings.skipInterval")
-        XCTAssertEqual(SettingsStore(defaults: defaults).skipForwardInterval, 45)
-    }
-
     func test_speedIsClampedToTheRangeAndStep() {
         XCTAssertEqual(SettingsStore.clampSpeed(5), 3.0)
         XCTAssertEqual(SettingsStore.clampSpeed(0.1), 0.5)

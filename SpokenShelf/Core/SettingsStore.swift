@@ -21,7 +21,6 @@ final class SettingsStore {
     static let speedStep = PlaybackSpeed.step
 
     enum Key {
-        static let version = "settings.version"
         static let skipBack = "settings.v2.skipBack"
         static let skipForward = "settings.v2.skipForward"
         static let smartRewind = "settings.v2.smartRewind"
@@ -57,18 +56,6 @@ final class SettingsStore {
         static let homeShowsFinished = "settings.v2.homeShowsFinished"
     }
 
-    /// Keys from before the redesign, read once by `migrate`.
-    enum LegacyKey {
-        static let disableScrubbing = "abs.settings.disableScrubbing"
-        static let disableSkipButtons = "abs.settings.disableSkipButtons"
-        static let defaultSpeed = "abs.settings.defaultSpeed"
-        static let skipInterval = "abs.settings.skipInterval"
-        static let autoDownload = "abs.settings.autoDownload"
-        static let downloadCellular = "abs.settings.downloadCellular"
-        static let themeKind = "abs.themeKind"
-        static let homeHidden = "home.hiddenShelves.v1"
-        static var all: [String] { [disableScrubbing, disableSkipButtons, defaultSpeed, skipInterval, autoDownload, downloadCellular, themeKind, homeHidden] }
-    }
 
     @ObservationIgnored private let defaults: UserDefaults
     /// Called after any change, so the player and lock screen apply it
@@ -146,7 +133,6 @@ final class SettingsStore {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        Self.migrate(defaults)
         func int(_ key: String, _ fallback: Int) -> Int { defaults.object(forKey: key) as? Int ?? fallback }
         func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
         func double(_ key: String, _ fallback: Double) -> Double { defaults.object(forKey: key) as? Double ?? fallback }
@@ -256,38 +242,6 @@ final class SettingsStore {
         Key.homeLayout, Key.homeShowsFinished,
     ]
 
-    /// Carries settings from before the redesign over once:
-    /// - the old single skip interval becomes the forward interval, and
-    ///   back defaults to 15;
-    /// - "disable scrubbing" means lock-screen scrubbing stays off, and a
-    ///   user who had explicitly allowed scrubbing keeps it;
-    /// - "disable skip buttons" becomes lock-screen buttons None;
-    /// - auto-download becomes on unless the user had set it either way;
-    /// - default speed and cellular downloads carry over;
-    /// - the theme and Home customisation keys are dropped.
-    static func migrate(_ defaults: UserDefaults) {
-        guard defaults.integer(forKey: Key.version) < 2 else { return }
-        if defaults.object(forKey: Key.skipForward) == nil, let old = defaults.object(forKey: LegacyKey.skipInterval) as? Int, old > 0 {
-            defaults.set(old, forKey: Key.skipForward)
-        }
-        if let disabled = defaults.object(forKey: LegacyKey.disableScrubbing) as? Bool {
-            defaults.set(!disabled, forKey: Key.lockScreenScrubbing)
-        }
-        if defaults.object(forKey: LegacyKey.disableSkipButtons) as? Bool == true {
-            defaults.set(LockScreenButtons.none.rawValue, forKey: Key.lockScreenButtons)
-        }
-        if let auto = defaults.object(forKey: LegacyKey.autoDownload) as? Bool {
-            defaults.set(auto, forKey: Key.autoDownload)
-        }
-        if let speed = defaults.object(forKey: LegacyKey.defaultSpeed) as? Double, speed > 0 {
-            defaults.set(clampSpeed(speed), forKey: Key.defaultSpeed)
-        }
-        if let cellular = defaults.object(forKey: LegacyKey.downloadCellular) as? Bool {
-            defaults.set(cellular, forKey: Key.downloadCellular)
-        }
-        for key in LegacyKey.all { defaults.removeObject(forKey: key) }
-        defaults.set(2, forKey: Key.version)
-    }
 
     /// A text dump for the diagnostics export: setting names and values
     /// only, nothing identifying.
