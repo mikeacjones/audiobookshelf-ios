@@ -145,6 +145,13 @@ struct BookListView: View {
                 Menu {
                     Button("Add to Up Next", systemImage: "text.badge.plus") { model.addToUpNext(list: list) }
                     Button("Download All", systemImage: "arrow.down.circle") { model.download(list: list) }
+                    if model.watchStorage.hasWatchApp {
+                        // Kept in step from then on: the next unfinished
+                        // book, and as many more as Settings says.
+                        Toggle("Keep on Apple Watch", systemImage: "applewatch", isOn: Binding(
+                            get: { model.isKeptOnWatch(list) }, set: { model.keepOnWatch(list, $0) }
+                        ))
+                    }
                     if editable {
                         Section {
                             Button("Rename", systemImage: "pencil") { name = list.name; renaming = true }

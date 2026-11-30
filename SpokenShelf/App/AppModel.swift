@@ -83,6 +83,14 @@ final class AppModel {
     #endif
     /// What is on the Apple Watch, for Settings.
     @ObservationIgnored private(set) lazy var watchStorage = WatchStorageOnPhone(defaults: environment.defaults)
+    /// The lists kept on the watch, and how much of each.
+    var watchLists = WatchListSync() {
+        didSet {
+            guard watchLists != oldValue else { return }
+            watchLists.save(to: environment.defaults)
+            refreshWatchLists()
+        }
+    }
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private static let lastItemKey = "player.lastItemID"
@@ -305,6 +313,8 @@ final class AppModel {
         preloadCovers()
         MetricKitReporter.shared.start()
         startWatchBridge()
+        watchLists = WatchListSync.load(from: environment.defaults)
+        followListsForTheWatch()
     }
 
     /// The Apple Watch app's link to this phone, when the device can pair
@@ -415,6 +425,7 @@ final class AppModel {
         bookLists.refresh()
         systemSearch.update(books: cache.books)
         removeFinishedDownloads()
+        refreshWatchLists()
     }
 
     /// "user · server" for the signed-in account, as the list of accounts
@@ -683,6 +694,7 @@ final class AppModel {
             currentTime: finished ? item.duration : 0, progress: finished ? 1 : 0, isFinished: finished
         )))
         if finished { removeFinishedDownloads() }
+        refreshWatchLists()
     }
 
     func removeFromContinue(_ item: LibraryItem) {

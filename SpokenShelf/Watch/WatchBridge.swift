@@ -43,10 +43,60 @@ final class WatchStorageOnPhone {
 
     private var nextNumber: Int { max(counter.integer(forKey: Self.counterKey), requests.revision) + 1 }
 
+    /// Books asked for only because a synced list holds them. One the
+    /// listener sends by hand is theirs from then on, and stays when the
+    /// list moves past it.
+    private(set) var fromLists: Set<String>
+    /// Books of synced lists that the listener took off the watch, here
+    /// or there. The list does not put them back while it still holds
+    /// them; sending one by hand does.
+    private(set) var skipped: Set<String>
+    private static let fromListsKey = "watch.requests.fromLists"
+    private static let skippedKey = "watch.requests.skipped"
+
     init(defaults: UserDefaults = .standard, counter: UserDefaults = .standard) {
         self.defaults = defaults
         self.counter = counter
         requests = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WatchRequests.self, from: $0) } ?? WatchRequests()
+        fromLists = Set(defaults.stringArray(forKey: Self.fromListsKey) ?? [])
+        skipped = Set(defaults.stringArray(forKey: Self.skippedKey) ?? [])
+    }
+
+    private func saveListMarks() {
+        defaults.set(fromLists.sorted(), forKey: Self.fromListsKey)
+        defaults.set(skipped.sorted(), forKey: Self.skippedKey)
+    }
+
+    /// What the synced lists now call for, in order. Books they newly
+    /// call for are asked for; books they no longer do are asked off,
+    /// unless the listener sent them by hand.
+    func setListBooks(_ items: [LibraryItem]) {
+        let called = Set(items.map(\.id))
+        var next = requests
+        var marks = (fromLists, skipped)
+        // A skip lasts while the lists still call for the book.
+        marks.1.formIntersection(called)
+        for id in marks.0.subtracting(called) {
+            marks.0.remove(id)
+            guard next.wanted.contains(where: { $0.id == id }) || report?.books.contains(where: { $0.id == id }) == true else { continue }
+            next.wanted.removeAll { $0.id == id }
+            if !next.unwanted.contains(id) { next.unwanted.append(id) }
+        }
+        var number = nextNumber
+        for item in items where !marks.1.contains(item.id) && !next.wanted.contains(where: { $0.id == item.id }) {
+            // Already there, by hand or from before: nothing to ask.
+            if report?.books.contains(where: { $0.id == item.id }) == true, !next.unwanted.contains(item.id) { continue }
+            next.unwanted.removeAll { $0 == item.id }
+            next.wanted.append(.init(id: item.id, title: item.title, author: item.authorName, asked: number))
+            number += 1
+            marks.0.insert(item.id)
+        }
+        if marks.0 != fromLists || marks.1 != skipped {
+            fromLists = marks.0
+            skipped = marks.1
+            saveListMarks()
+        }
+        set(next)
     }
 
     /// Where a book stands with the watch.
@@ -90,6 +140,8 @@ final class WatchStorageOnPhone {
     /// Asks for a book to be put on the watch. Asking again for one that
     /// was refused, or that was taken off on the watch, is a new asking.
     func send(_ item: LibraryItem) {
+        // By hand: the listener's own from now on, whatever a list says.
+        if fromLists.remove(item.id) != nil || skipped.remove(item.id) != nil { saveListMarks() }
         var next = requests
         next.unwanted.removeAll { $0 == item.id }
         next.wanted.removeAll { $0.id == item.id }
@@ -99,6 +151,11 @@ final class WatchStorageOnPhone {
 
     /// Takes a book off the watch, or withdraws the asking for it.
     func remove(_ id: String) {
+        // Of a synced list: not put back while the list still holds it.
+        if fromLists.remove(id) != nil {
+            skipped.insert(id)
+            saveListMarks()
+        }
         var next = requests
         let wasWanted = next.wanted.contains { $0.id == id }
         next.wanted.removeAll { $0.id == id }
@@ -134,6 +191,9 @@ final class WatchStorageOnPhone {
 
     /// Signing out: this account asks nothing more of the watch.
     func clear() {
+        fromLists = []
+        skipped = []
+        saveListMarks()
         report = nil
         set(WatchRequests())
     }
@@ -156,7 +216,15 @@ final class WatchStorageOnPhone {
         var next = requests
         // A book the listener took off on the watch itself is no longer
         // asked for, unless it has been asked for again since.
+        let droppedThere = next.wanted.filter { report.dropped[$0.id] == $0.asked }.map(\.id)
         next.wanted.removeAll { report.dropped[$0.id] == $0.asked }
+        // Taken off on the watch: a synced list does not put it back.
+        let ofLists = droppedThere.filter { fromLists.contains($0) }
+        if !ofLists.isEmpty {
+            fromLists.subtract(ofLists)
+            skipped.formUnion(ofLists)
+            saveListMarks()
+        }
         // Once the watch has acted on everything now asked, a book it no
         // longer holds needs no more asking off, and a policy that
         // differs from the phone's was changed on the watch: the watch's

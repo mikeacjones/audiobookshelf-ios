@@ -592,6 +592,25 @@ private struct WatchStorageSettingsView: View {
                      ? "Your watch downloads books itself, over its own connection."
                      : "Your watch has not acted on your latest changes yet. It does when SpokenShelf is next open on it.")
             }
+            let kept = model.watchLists.listIDs.compactMap { model.bookLists.list(id: $0) }
+            Section {
+                if kept.isEmpty {
+                    Text("None").foregroundStyle(.secondary)
+                }
+                ForEach(kept) { list in
+                    LabeledContent(list.name, value: list.kind == .playlist ? "Playlist" : "Collection")
+                        .accessibilityIdentifier("watch.settings.list")
+                }
+                .onDelete { offsets in offsets.map { kept[$0] }.forEach { model.keepOnWatch($0, false) } }
+                Picker("Keep from Each", selection: Binding(get: { model.watchLists.extra }, set: { model.watchLists.extra = $0 })) {
+                    ForEach(WatchListSync.extraChoices, id: \.self) { Text(WatchListSync.name(extra: $0)).tag($0) }
+                }
+                .accessibilityIdentifier("watch.settings.listDepth")
+            } header: {
+                Text("Synced Lists")
+            } footer: {
+                Text("Your watch keeps the next unfinished book of each list, and moves on as you finish them. To sync a playlist or collection, open it and choose Keep on Apple Watch from its menu.")
+            }
             Section("On the Watch") {
                 let held = (report?.books ?? []).filter { !storage.requests.unwanted.contains($0.id) }
                 if held.isEmpty {

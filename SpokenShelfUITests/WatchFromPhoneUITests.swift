@@ -33,4 +33,42 @@ final class WatchFromPhoneUITests: XCTestCase {
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertFalse(held.firstMatch.waitForExistence(timeout: 3), "gone from the list")
     }
+
+    /// A playlist kept on the watch: its next unfinished book goes there,
+    /// the list shows under Synced Lists, and turning it off takes the
+    /// book back off.
+    func testAListKeptOnTheWatchSendsItsNextBookAndStopsWhenTurnedOff() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 15))
+        app.tab("Library").tap()
+        app.buttons["Lists"].firstMatch.tap()
+        let list = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'list.playlist' OR identifier BEGINSWITH 'list.collection'")).firstMatch
+        XCTAssertTrue(list.waitForExistence(timeout: 10), "the demo has a list")
+        list.tap()
+        XCTAssertTrue(app.element("list.page").waitForExistence(timeout: 5))
+        app.element("list.more").tap()
+        let keep = app.buttons["Keep on Apple Watch"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 5), "a list's menu offers to keep it on the watch")
+        keep.tap()
+
+        app.tab("Home").tap()
+        app.element("home.settings").tap()
+        let row = app.element("settings.watch")
+        for _ in 0..<6 where !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.element("watch.settings.list").waitForExistence(timeout: 5), "the list is under Synced Lists")
+        XCTAssertTrue(app.element("watch.settings.listDepth").exists)
+        let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
+        XCTAssertTrue(held.firstMatch.waitForExistence(timeout: 10), "its next book is on its way to the watch")
+        XCTAssertEqual(held.count, 1, "the next book only, by default")
+
+        // Stop keeping it: the book is taken off again.
+        app.element("watch.settings.list").swipeLeft()
+        app.buttons["Delete"].firstMatch.tap()
+        XCTAssertFalse(app.element("watch.settings.list").waitForExistence(timeout: 2))
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 0 }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed, "and its book leaves the watch")
+    }
 }
