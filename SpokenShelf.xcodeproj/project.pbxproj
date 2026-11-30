@@ -23,6 +23,7 @@
 		17F526CF72598C63B0AC52EF /* LibraryCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FC88A5555D014E5C9AFB6F3 /* LibraryCacheTests.swift */; };
 		18AAB012F207AE80A0C50BD0 /* demo-cover-li-jos-boys.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 74D69B04E02C66F41B221FE7 /* demo-cover-li-jos-boys.jpg */; };
 		194778C76309337BF460126B /* SettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA8F887A2BE208AB05003650 /* SettingsTests.swift */; };
+		19C926EFB5C7B298B9E027AC /* SignInAgain.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE6CF880B05D4DC5C6F57224 /* SignInAgain.swift */; };
 		1B0E40FA41413F768B85D2AB /* demo-cover-li-the-adventures-of-tom-sawyer.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 6EC549A105C9249EAC7EA588 /* demo-cover-li-the-adventures-of-tom-sawyer.jpg */; };
 		1B9D1C1A6F98489582F06C15 /* demo-cover-li-persuasion.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 00779D0D6407FB786959756E /* demo-cover-li-persuasion.jpg */; };
 		1E69881BD2B7CB17B4C9B909 /* BookmarkList.swift in Sources */ = {isa = PBXBuildFile; fileRef = C9BA79D13D1C84531BB4917B /* BookmarkList.swift */; };
@@ -140,6 +141,7 @@
 		AF72FCC08B2FAA2EF279711E /* demo-cover-li-the-mysterious-affair-at-styles.jpg in Resources */ = {isa = PBXBuildFile; fileRef = D226183925ACB244149DBE60 /* demo-cover-li-the-mysterious-affair-at-styles.jpg */; };
 		AFFAA672BBC6BF3E5B1485BD /* CoverPreloader.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94F2F2AAEC43BC4EF48E785D /* CoverPreloader.swift */; };
 		B017E3BB344BA04C75D0C73A /* WatchAccountTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C2E029905904AE3F2D82E11 /* WatchAccountTests.swift */; };
+		B1963D86B7410B88397D288E /* LiveSessionEndedUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA20D216E01AEE36DFD55EB0 /* LiveSessionEndedUITests.swift */; };
 		B3275F02B8F3324C8CF34837 /* DownloadManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D5894407AB1A2F1AC92EB5A /* DownloadManagerTests.swift */; };
 		B38477C3D0D326A197699576 /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg in Resources */ = {isa = PBXBuildFile; fileRef = 7FDFC04EA20A3E4D120EDAAB /* demo-cover-li-twenty-thousand-leagues-under-the-sea.jpg */; };
 		B44415984782B9C853742A35 /* JetBrainsMono-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 7951697B4ED4355E002F49D9 /* JetBrainsMono-Regular.ttf */; };
@@ -438,7 +440,9 @@
 		D4E3C9DCD5F24B9108DBCAE7 /* OFL-JetBrainsMono.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "OFL-JetBrainsMono.txt"; sourceTree = "<group>"; };
 		D5F95FCCED441E638D2EA371 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		D759E583461346B76962A3A1 /* DemoJSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoJSON.swift; sourceTree = "<group>"; };
+		DA20D216E01AEE36DFD55EB0 /* LiveSessionEndedUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveSessionEndedUITests.swift; sourceTree = "<group>"; };
 		DAF0E349DEB0D215A524AACD /* ListeningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ListeningTests.swift; sourceTree = "<group>"; };
+		DE6CF880B05D4DC5C6F57224 /* SignInAgain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SignInAgain.swift; sourceTree = "<group>"; };
 		DEF0D1C94D70D91E415836DE /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		DFBE495C8AC4E7327EA056CC /* CoverImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoverImageCache.swift; sourceTree = "<group>"; };
 		DFD839F769A6A182F258047C /* WatchLinkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLinkTests.swift; sourceTree = "<group>"; };
@@ -679,6 +683,7 @@
 			isa = PBXGroup;
 			children = (
 				B29E98F93AC43A269A1E8C75 /* LoginView.swift */,
+				DE6CF880B05D4DC5C6F57224 /* SignInAgain.swift */,
 			);
 			path = Login;
 			sourceTree = "<group>";
@@ -708,6 +713,7 @@
 				BB7559ACD97EF227995F4295 /* AppearanceUITests.swift */,
 				3D9CB6D44316EE3A2FC2DDA5 /* DemoUITests.swift */,
 				E4415230EBD22C5AD714738F /* LiveAccountsUITests.swift */,
+				DA20D216E01AEE36DFD55EB0 /* LiveSessionEndedUITests.swift */,
 				64D72CE4D850E01B9D5AB193 /* LiveSignInUITests.swift */,
 				4DFE46FF47F5FD8C07F72305 /* LoginUITests.swift */,
 				6B2A5C4CDB6BC97983282A4E /* PerformanceTests.swift */,
@@ -1249,6 +1255,7 @@
 				5A39E1116E4B1AC0D1B16DBE /* AppearanceUITests.swift in Sources */,
 				FD43506E46F20B973FAC3FCC /* DemoUITests.swift in Sources */,
 				930917743741E4BD59F6C449 /* LiveAccountsUITests.swift in Sources */,
+				B1963D86B7410B88397D288E /* LiveSessionEndedUITests.swift in Sources */,
 				98F5CBC6FEFA32A8C9699A3F /* LiveSignInUITests.swift in Sources */,
 				9439486577D473DC27E1615E /* LoginUITests.swift in Sources */,
 				3E700DF22EBBFBC67155B4A7 /* PerformanceTests.swift in Sources */,
@@ -1314,6 +1321,7 @@
 				D9B5DBC35B023A22D94D23FD /* SettingsSync.swift in Sources */,
 				D958AF1AE1FD57B03F0C7CD5 /* SettingsView.swift in Sources */,
 				8B0CC3C4977054D9A51C3DDD /* ShelfCoreNames.swift in Sources */,
+				19C926EFB5C7B298B9E027AC /* SignInAgain.swift in Sources */,
 				8AD01468C7BCF864033F0522 /* SpokenShelfApp.swift in Sources */,
 				D6BCC7EF0AF6B5C534A730BE /* Style.swift in Sources */,
 				1FE79E5EBC30DEF9F74DF9FE /* SystemSearch.swift in Sources */,

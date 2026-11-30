@@ -144,10 +144,16 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertEqual(auth.state, .signedOut)
     }
 
-    private func makeAuth(password: String? = nil) throws -> (AuthStore, Keychain) {
-        let keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
-        try keychain.set("https://offline.example.com", for: Keychain.Key.serverURL)
-        try keychain.set("mjones", for: Keychain.Key.username)
+    /// - Parameters:
+    ///   - keychain: an existing one, for a "relaunch" over the same secrets.
+    ///   - seed: whether to write the server and user (not on a relaunch
+    ///     that must see only what was left).
+    private func makeAuth(password: String? = nil, keychain existing: Keychain? = nil, seed: Bool = true) throws -> (AuthStore, Keychain) {
+        let keychain = existing ?? Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)")
+        if seed, existing == nil {
+            try keychain.set("https://offline.example.com", for: Keychain.Key.serverURL)
+            try keychain.set("mjones", for: Keychain.Key.username)
+        }
         if let password { try keychain.set(password, for: Keychain.Key.password) }
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: offlineClient)
         return (auth, keychain)
@@ -246,6 +252,76 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertEqual(auth.state, .signedOut)
         XCTAssertNil(auth.token)
         XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+    }
+
+    // MARK: A session the server ended, with the account kept
+
+    /// The phone app: the server ends the session, and the listener is
+    /// not thrown out to the sign-in screen. The account stays, marked,
+    /// until they sign in again.
+    func test_whenTheAccountIsKeptAnEndedSessionLeavesItInPlace() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+
+        await auth.restore()
+        guard case .signedIn(let user) = auth.state else { return XCTFail("the account is kept, as when offline") }
+        XCTAssertEqual(user.id, "offline")
+        XCTAssertTrue(auth.sessionEnded)
+        XCTAssertNil(auth.token, "the dead tokens are gone")
+        XCTAssertNotNil(auth.serverStore.config.baseURL, "the server and user are still known")
+
+        // The next launch: still no session, still the account.
+        let (relaunched, _) = try makeAuth(keychain: keychain)
+        relaunched.keepsAccountWhenSessionEnds = true
+        await relaunched.restore()
+        XCTAssertTrue(relaunched.sessionEnded)
+        XCTAssertNotEqual(relaunched.state, .signedOut)
+
+        // Signing in again as the same user ends it.
+        OfflineURLProtocol.statusCode = nil
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/login": return (200, Self.loginJSON(access: "access-new", refresh: "refresh-new"))
+            default: return (200, Self.meJSON)
+            }
+        }
+        await relaunched.signIn(url: relaunched.serverStore.config.url, username: relaunched.serverStore.config.username, password: "hunter2")
+        XCTAssertFalse(relaunched.sessionEnded)
+        XCTAssertEqual(relaunched.token, "access-new")
+        XCTAssertNil(keychain.get(Keychain.Key.sessionEnded))
+    }
+
+    func test_aWrongPasswordWhenSigningInAgainKeepsTheAccountAndSaysWhy() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        XCTAssertTrue(auth.sessionEnded)
+        await auth.signIn(url: auth.serverStore.config.url, username: auth.serverStore.config.username, password: "wrong")
+        XCTAssertTrue(auth.sessionEnded, "still ended")
+        XCTAssertNotEqual(auth.state, .signedOut, "and still not thrown out")
+        XCTAssertNotNil(auth.lastError)
+    }
+
+    func test_signingOutOfAnEndedSessionIsAnOrdinarySignOut() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        auth.signOut()
+        XCTAssertEqual(auth.state, .signedOut)
+        XCTAssertFalse(auth.sessionEnded)
+        let (relaunched, _) = try makeAuth(keychain: keychain, seed: false)
+        relaunched.keepsAccountWhenSessionEnds = true
+        await relaunched.restore()
+        XCTAssertEqual(relaunched.state, .signedOut, "nothing is left to come back to")
     }
 
     func test_legacyTokenIsUpgradedOnRestoreWhenPasswordIsSaved() async throws {

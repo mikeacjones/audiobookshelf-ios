@@ -8,6 +8,7 @@ import SwiftUI
 struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
+    @Environment(AuthStore.self) private var auth
     @Environment(DownloadStore.self) private var downloads
     @Environment(UpNextQueue.self) private var queue
     @Environment(PlayerEngine.self) private var player
@@ -46,7 +47,9 @@ struct HomeView: View {
                                     hidesFinished: !settings.homeShowsFinished)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
-                if cache.isOffline {
+                if auth.sessionEnded {
+                    SignInAgainNotice()
+                } else if cache.isOffline {
                     Label("Offline: showing downloads and cached library", systemImage: "wifi.slash")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

@@ -73,5 +73,7 @@ extension Keychain {
         public static let password = "server.password"
         public static let localURL = "server.localURL"
         public static let customHeaders = "server.customHeaders"
+        /// Set when the server ended the session (see `AuthStore.sessionEnded`).
+        public static let sessionEnded = "auth.sessionEnded"
     }
 }

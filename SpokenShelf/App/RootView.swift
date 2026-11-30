@@ -48,6 +48,9 @@ struct RootView: View {
             guard !didLaunch else { return }
             didLaunch = true
             model.launch()
+            #if DEBUG
+            model.auth.debugEndSessionIfRequested()
+            #endif
             await model.auth.restore()
             if model.isDemo, case .signedOut = model.auth.state {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)

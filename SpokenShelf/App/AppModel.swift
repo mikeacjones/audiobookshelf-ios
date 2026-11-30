@@ -233,7 +233,7 @@ final class AppModel {
             guard let self, self.isSignedIn else { return nil }
             return LibraryServiceTransport(service: self.service, database: self.cache.database)
         }
-        outbox.believesOffline = { [weak self] in self?.cache.isOffline ?? true }
+        outbox.believesOffline = { [weak self] in (self?.cache.isOffline ?? true) || self?.auth.sessionEnded == true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
         player.onStreamingLoad = { [weak self] item in self?.autoDownloadOnPlay(item) }
         player.onPositionSaved = { [weak self] id in
@@ -373,7 +373,9 @@ final class AppModel {
     }
 
     func syncNow() async {
-        guard isSignedIn else { return }
+        // With the session ended there is nothing to sync with until the
+        // listener signs in again; the account works as it does offline.
+        guard isSignedIn, !auth.sessionEnded else { return }
         let svc = service
         await outbox.flush()
         await cache.refresh(service: svc)

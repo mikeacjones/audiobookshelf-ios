@@ -75,7 +75,15 @@ public final class AuthStore {
 
     public func restore() async {
         guard let token, !token.isEmpty, serverStore.config.baseURL != nil else {
-            state = .signedOut
+            // No session, but the account is still here: the server ended
+            // it on an earlier run, and the listener has not signed in
+            // again yet.
+            if keepsAccountWhenSessionEnds, keychain.get(Keychain.Key.sessionEnded) != nil, serverStore.config.baseURL != nil {
+                sessionEnded = true
+                state = .signedIn(user: offlineUser)
+            } else {
+                state = .signedOut
+            }
             return
         }
         if refreshToken == nil, tokenLender == nil {
@@ -93,7 +101,9 @@ public final class AuthStore {
             // is not over: it resumes when the lender can be asked.
             state = .signedIn(user: offlineUser)
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
-            state = .signedOut
+            // The attempt to renew has already run; if it found the
+            // session over and the account is to be kept, it said so.
+            if !sessionEnded { state = .signedOut }
         } catch APIError.transport {
             state = .signedIn(user: offlineUser)
         } catch {
@@ -116,6 +126,7 @@ public final class AuthStore {
             let user = try await login(username: username, password: password)
             guard epoch == sessionEpoch else { return }
             try store(user)
+            sessionBegan()
             state = .signedIn(user: AuthUser(from: user))
         } catch let APIError.http(status, message) {
             lastError = message ?? "Sign-in failed (\(status))"
@@ -131,7 +142,39 @@ public final class AuthStore {
         sessionEpoch += 1
         try serverStore.save(url: url, username: user.username)
         try store(user)
+        sessionBegan()
         state = .signedIn(user: AuthUser(from: user))
+    }
+
+    // MARK: - A session the server ended
+
+    /// When true, a session the server has ended for good (it refuses the
+    /// refresh token and the saved password) does not take the listener
+    /// to the sign-in screen. The account stays as it is on this device:
+    /// its library and downloads can be used, as when offline, and
+    /// `sessionEnded` says that signing in again is needed to sync. The
+    /// app sets it; the watch, which gets its sign-in from the phone,
+    /// does not.
+    @ObservationIgnored public var keepsAccountWhenSessionEnds = false
+
+    /// True from the moment the server ends the session until the
+    /// listener signs in again or signs out. Kept across launches.
+    public private(set) var sessionEnded = false
+
+    private func endSession() {
+        clearTokens()
+        guard keepsAccountWhenSessionEnds, serverStore.config.baseURL != nil else {
+            state = .signedOut
+            return
+        }
+        try? keychain.set("1", for: Keychain.Key.sessionEnded)
+        sessionEnded = true
+        state = .signedIn(user: offlineUser)
+    }
+
+    private func sessionBegan() {
+        keychain.delete(Keychain.Key.sessionEnded)
+        sessionEnded = false
     }
 
     // MARK: - A borrowed session
@@ -196,6 +239,7 @@ public final class AuthStore {
         let refresh = refreshToken
         let client = bareClient
         clearTokens()
+        sessionBegan()
         serverStore.clear()
         state = .signedOut
         if let refresh {
@@ -284,8 +328,7 @@ public final class AuthStore {
         if definitive, epoch == sessionEpoch {
             // The server has refused both the refresh token and the saved
             // password: the session is over.
-            clearTokens()
-            state = .signedOut
+            endSession()
         }
         return nil
     }
@@ -327,6 +370,14 @@ public final class AuthStore {
     }
 
     #if DEBUG
+    /// Ends the session as the server would, for UI tests: a server's
+    /// access tokens outlive anything a test can do to them. Launch with
+    /// `-debugEndSession`.
+    public func debugEndSessionIfRequested() {
+        guard ProcessInfo.processInfo.arguments.contains("-debugEndSession"), token != nil else { return }
+        endSession()
+    }
+
     /// Auto-signs-in using env vars if present. For simulator smoke tests only.
     /// Launch via: SIMCTL_CHILD_SPOKENSHELF_DEBUG_URL=... SIMCTL_CHILD_SPOKENSHELF_DEBUG_USER=...
     /// SIMCTL_CHILD_SPOKENSHELF_DEBUG_PASS=... xcrun simctl launch booted <bundle>
