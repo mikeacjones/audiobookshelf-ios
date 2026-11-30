@@ -82,26 +82,26 @@ public struct ListeningUpload {
         // are still here because no answer came back, and from here a
         // request that never arrived looks the same as one that did and
         // lost its answer. Sent blindly as a session of their own they
-        // are counted twice in the second case. So, per session:
+        // are counted twice in the second case.
         //
-        // 1. The server's saved record of it is read. At the position
-        //    these entries end, and holding at least their time: they
-        //    arrived, and are not sent.
-        // 2. Otherwise, if the server's position for the book is newer
-        //    than these entries (listened to further elsewhere since),
-        //    they go up as a session of their own, which adds their time
-        //    and leaves that position and its timestamp alone. A close
-        //    would set both.
-        // 3. Otherwise the session is closed again, with their time and
-        //    position, as the first close would have done. If the server
-        //    still has it open, that is the whole of it, and nothing is
-        //    written beside the copy in the server's memory for that
-        //    copy to write over later.
-        // 4. If there is nothing open to close (404, or 403: not ours),
-        //    the saved record, if any, is updated: its time the server's
-        //    plus theirs, which the server sets, so a repeat counts
-        //    once. With no saved record they go up as a session of
-        //    their own.
+        // What tells the two apart is the session's time. The journal
+        // knows how much of it the server has acknowledged; the server's
+        // saved record says how much it holds. Holding the acknowledged
+        // time and these entries' too, it has them: they are not sent.
+        //
+        // Otherwise the session is closed again with their time, as the
+        // first close would have done. If the server still has it open,
+        // that is the whole of it: nothing is written beside the copy in
+        // the server's memory for that copy to write over later, and a
+        // first close still on its way finds no session when it lands.
+        // If there is nothing open to close (404, or 403: not ours), the
+        // saved record is updated, its time the server's plus theirs,
+        // which the server sets, so a repeat counts once; with no saved
+        // record they go up as a session of their own.
+        //
+        // A close also sets the book's position. Where the server's is
+        // the newer (listened to further elsewhere since), the close
+        // gives it its own position back.
         //
         // No verdict at any step leaves the entries waiting.
         var remaining = entries
@@ -125,15 +125,20 @@ public struct ListeningUpload {
             let listened = group.reduce(0) { $0 + $1.listened }
             let seqs = group.map(\.seq)
             let record = saved.first { $0.id == sessionID }
-            if let record, let position = record.currentTime, abs(position - last.position) <= 1, (record.timeListening ?? 0) >= listened - 1 {
+            let acknowledged = journal.acknowledgedListening(sessionID: sessionID)
+            // The journal keeps acknowledged entries for two days. Of a
+            // session older than that it no longer knows what the server
+            // was told, and the comparison would take time the server
+            // already had for theirs: such entries are sent.
+            let known = (group.map(\.wallTime).min() ?? 0) > PlaybackProgressStore.nowMillis() - ProgressJournal.keepsAcknowledged + 3_600_000
+            if known, let held = record?.timeListening, held >= acknowledged + listened - 1 {
                 remaining.removeAll { $0.sessionID == sessionID }
                 seqsByID["arrived-\(sessionID)"] = seqs
                 continue
             }
-            // Left in `remaining`, they go up as a session of their own.
-            if let before = serverBefore?[last.itemID], (before.lastUpdate ?? 0) > last.wallTime { continue }
+            let newer = serverBefore?[last.itemID].flatMap { ($0.lastUpdate ?? 0) > last.wallTime ? $0.currentTime : nil }
             do {
-                try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: last.position, timeListened: listened, duration: last.duration))
+                try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: newer ?? last.position, timeListened: listened, duration: last.duration))
                 remaining.removeAll { $0.sessionID == sessionID }
                 seqsByID["closed-\(sessionID)"] = seqs
             } catch APIError.http(let status, _) where status == 404 || status == 403 {

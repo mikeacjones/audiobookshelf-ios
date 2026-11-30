@@ -737,7 +737,9 @@ final class ListeningUploadTests: XCTestCase {
     /// would have done. Nothing is written beside it for the server's
     /// own copy to write over.
     func test_listeningOfASessionStillOpenOnTheServerClosesIt() async {
-        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        let synced = journal.append(itemID: "b", position: 100, duration: 600, listened: 40, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 180_000)
+        journal.markSynced([synced])
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
         nonisolated(unsafe) var closes: [(String, [String: Any])] = []
         nonisolated(unsafe) var sent: [[String: Any]] = []
         serve(open: ["s1"], saved: [("s1", 100, 40)], closes: { closes.append(($0, $1)) }, sent: { sent.append($0) })
@@ -752,7 +754,7 @@ final class ListeningUploadTests: XCTestCase {
     /// The close arrived and only its answer was lost: the server has
     /// no open session and its saved one is where these entries end.
     func test_listeningTheServerAlreadyHasForItsSessionIsNotSentAgain() async {
-        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
         serve(saved: [("s1", 60, 60)], sent: { sent.append($0) })
         await upload().sendListening()
@@ -763,7 +765,9 @@ final class ListeningUploadTests: XCTestCase {
     /// The server let the session go without these entries: they update
     /// its saved copy, its time the server's plus theirs.
     func test_listeningTheServerLacksForASessionItClosedUpdatesThatSession() async {
-        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        let synced = journal.append(itemID: "b", position: 100, duration: 600, listened: 40, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 180_000)
+        journal.markSynced([synced])
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
         serve(saved: [("s1", 100, 40)], sent: { sent.append($0) })
         await upload().sendListening()
@@ -777,7 +781,7 @@ final class ListeningUploadTests: XCTestCase {
     /// A session the server neither has open nor ever saved: sent as a
     /// local session of its own.
     func test_listeningOfASessionTheServerNeverSavedGoesUpAsALocalSession() async {
-        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "gone", sessionOpen: true, wallTime: 1_000)
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "gone", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
         serve(saved: [("s1", 100, 40)], sent: { sent.append($0) })
         await upload().sendListening()
@@ -788,7 +792,7 @@ final class ListeningUploadTests: XCTestCase {
 
     /// The server gives no verdict on the close: the entries wait.
     func test_listeningWaitsWhenTheServerGivesNoVerdictOnItsSession() async {
-        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
         serve(open: ["s1"], closeStatus: 503, sent: { sent.append($0) })
         await upload().sendListening()
@@ -796,31 +800,74 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(journal.unsynced().count, 1, "still to send")
     }
 
-    /// The book was listened to further on another device since: a
-    /// close would set the server's position and its time, and that
-    /// device's own newer position would then lose to it. The time goes
-    /// up as a session of its own, which leaves the position alone.
-    func test_listeningOlderThanTheServersPositionDoesNotCloseItsSession() async {
-        journal.append(itemID: "b", position: 90, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
-        nonisolated(unsafe) var closes = 0
+    /// The book was listened to further on another device since: the
+    /// close that delivers the time gives the server its own position
+    /// back, not the older one these entries end at.
+    func test_listeningOlderThanTheServersPositionClosesWithoutPuttingItBack() async {
+        journal.append(itemID: "b", position: 90, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
+        nonisolated(unsafe) var closes: [[String: Any]] = []
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(open: ["s1"], progress: (400, 5_000), closes: { _, _ in closes += 1 }, sent: { sent.append($0) })
+        serve(open: ["s1"], progress: (400, PlaybackProgressStore.nowMillis()), closes: { closes.append($1) }, sent: { sent.append($0) })
         await upload().sendListening()
-        XCTAssertEqual(closes, 0)
-        XCTAssertEqual(sent.count, 1)
-        XCTAssertTrue((sent.first?["id"] as? String)?.hasPrefix("local-") == true)
-        XCTAssertEqual(sent.first?["timeListening"] as? Double, 60)
+        XCTAssertEqual(closes.count, 1)
+        XCTAssertEqual(closes.first?["timeListened"] as? Double, 60)
+        XCTAssertEqual(closes.first?["currentTime"] as? Double, 400)
+        XCTAssertTrue(sent.isEmpty)
     }
 
-    /// The server let the session go where an earlier sync left it, and
-    /// the listener, having gone back, ended at that same place: the
-    /// saved record is at their position but cannot hold their time.
-    func test_aSavedRecordAtTheSamePlaceWithLessTimeIsNotTakenForArrival() async {
-        journal.append(itemID: "b", position: 100.5, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+    /// What says whether a close arrived is the session's time, not
+    /// where it stands. After a sync of thirty seconds the server
+    /// acknowledged, the listener went back and listened thirty more,
+    /// ending where the sync left off: the saved record is at their
+    /// position, and holds only the thirty it was told of.
+    func test_aSavedRecordAtTheSamePlaceWithoutTheirTimeIsNotTakenForArrival() async {
+        let synced = journal.append(itemID: "b", position: 100, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
+        journal.markSynced([synced])
+        journal.append(itemID: "b", position: 100.5, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 60_000)
+        nonisolated(unsafe) var closes: [[String: Any]] = []
+        serve(open: ["s1"], saved: [("s1", 100, 30)], closes: { closes.append($1) })
+        await upload().sendListening()
+        XCTAssertEqual(closes.first?["timeListened"] as? Double, 30, "their thirty goes up")
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    /// And the other way: the record stands somewhere else (the close
+    /// that arrived carried another position), but holds the
+    /// acknowledged time and theirs: they arrived.
+    func test_aSavedRecordHoldingTheirTimeMeansTheyArrivedWhereverItStands() async {
+        let synced = journal.append(itemID: "b", position: 30, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
+        journal.markSynced([synced])
+        journal.append(itemID: "b", position: 90, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 60_000)
+        nonisolated(unsafe) var closes = 0
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(saved: [("s1", 100, 30)], sent: { sent.append($0) })
+        serve(saved: [("s1", 400, 90)], closes: { _, _ in closes += 1 }, sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(closes, 0)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    /// The server let the session go holding only what it had been told
+    /// (a hundred and twenty seconds): their sixty is added to it.
+    func test_aSessionTheServerLetGoIsUpdatedWithTheirTime() async {
+        let synced = journal.append(itemID: "b", position: 100, duration: 600, listened: 120, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 120_000)
+        journal.markSynced([synced])
+        journal.append(itemID: "b", position: 100.5, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis() - 60_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(saved: [("s1", 100, 120)], sent: { sent.append($0) })
         await upload().sendListening()
         XCTAssertEqual(sent.first?["id"] as? String, "s1")
-        XCTAssertEqual(sent.first?["timeListening"] as? Double, 90, "its thirty and their sixty")
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 180)
+    }
+
+    func test_acknowledgedEntriesOfTheLastTwoDaysAreKeptAndOlderOnesGo() {
+        let now: Int64 = 1_000_000_000_000
+        let old = journal.append(itemID: "b", position: 10, duration: 600, listened: 10, sessionID: "s0", sessionOpen: true, wallTime: now - 49 * 3_600_000)
+        let recent = journal.append(itemID: "b", position: 40, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now - 3_600_000)
+        journal.append(itemID: "b", position: 70, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now)
+        journal.markSynced([old, recent])
+        journal.compact(now: now)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s1"), 30)
+        XCTAssertEqual(journal.acknowledgedListening(sessionID: "s0"), 0, "older than two days: gone")
     }
 }

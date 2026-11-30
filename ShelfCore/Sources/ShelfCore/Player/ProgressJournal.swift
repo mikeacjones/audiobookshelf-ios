@@ -80,11 +80,26 @@ public final class ProgressJournal: Sendable {
     }
 
     /// Drops synced entries except the newest per book, which is kept as
-    /// the record of where the book was left.
-    public func compact() {
+    /// the record of where the book was left, and those recorded in a
+    /// server session in the last two days, which say how much of that
+    /// session's listening the server has acknowledged
+    /// (`acknowledgedListening`). The server lets go of an idle session
+    /// well within that time.
+    public func compact(now: Int64 = PlaybackProgressStore.nowMillis()) {
         try? database.writer.run(
-            "DELETE FROM journal WHERE synced = 1 AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)"
+            "DELETE FROM journal WHERE synced = 1 AND (sessionId IS NULL OR wallTime < ?) AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)",
+            [.int(now - Self.keepsAcknowledged)]
         )
+    }
+
+    static let keepsAcknowledged: Int64 = 48 * 3_600_000
+
+    /// The listening time recorded in a server session that the server
+    /// has acknowledged, from a sync or a close.
+    public func acknowledgedListening(sessionID: String) -> Double {
+        ((try? database.writer.query(
+            "SELECT COALESCE(SUM(listened), 0) FROM journal WHERE synced = 1 AND sessionId = ?", [.text(sessionID)], { $0.double(0) }
+        ))?.first) ?? 0
     }
 
     private static func entry(from row: SQLRow) -> JournalEntry {

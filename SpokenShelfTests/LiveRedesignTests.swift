@@ -124,6 +124,7 @@ final class LiveRedesignTests: XCTestCase {
         // than the position that sync left on the server.
         let after = PlaybackProgressStore.nowMillis() + 2_000
         let second = ProgressJournal(database: try LibraryDatabase.temporary())
+        second.markSynced([second.append(itemID: book.id, position: 100, duration: book.duration, listened: 40, sessionID: lost.id, sessionOpen: true, wallTime: after - 1_000)])
         second.append(itemID: book.id, position: 130, duration: book.duration, listened: 30, sessionID: lost.id, sessionOpen: true, wallTime: after)
         await upload(second).sendListening()
         total = try await listened()
@@ -137,6 +138,7 @@ final class LiveRedesignTests: XCTestCase {
         XCTAssertEqual(total, 60 + 70, accuracy: 1, "still there after playing again")
         // And the same again, as when that answer is lost too.
         let again = ProgressJournal(database: try LibraryDatabase.temporary())
+        again.markSynced([again.append(itemID: book.id, position: 100, duration: book.duration, listened: 40, sessionID: lost.id, sessionOpen: true, wallTime: after - 1_000)])
         again.append(itemID: book.id, position: 130, duration: book.duration, listened: 30, sessionID: lost.id, sessionOpen: true, wallTime: after)
         await upload(again).sendListening()
         total = try await listened()
