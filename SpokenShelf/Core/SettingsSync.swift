@@ -145,7 +145,10 @@ final class SettingsSync {
         let localKeys = defaults.dictionaryRepresentation().keys.filter(isSynced)
         var pulled: [String] = []
         var pushedAny = false
-        for key in Set(cloudKeys).union(localKeys).sorted() {
+        // The per-entry keys always, present or not: a device that has
+        // never had one still notes that it has synced it, so that its
+        // first entry is given a time like any later one.
+        for key in Set(cloudKeys).union(localKeys).union(perEntry).sorted() {
             if perEntry.contains(key) {
                 let did = reconcileEntries(of: key)
                 if did.pulled { pulled.append(key) }
@@ -205,16 +208,34 @@ final class SettingsSync {
         // What this device has not synced before is older than anything
         // with a time: on a first sync the two sides are combined, and
         // where they differ the cloud's entry stands.
-        let stamp = known == nil ? 0 : now().timeIntervalSince1970
-        var mine = known ?? [:]
-        for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp, "v": value] }
-        for (entry, record) in mine where record["v"] != nil && current[entry] == nil { mine[entry] = ["t": stamp] }
-
+        let clock = now().timeIntervalSince1970
         let theirs = cloudEntries(key)
+        // A change made here is later than what it changes, whatever
+        // this device's clock says: a clock that runs behind must not
+        // have its own change undone by the entry it just replaced.
+        func stamp(_ entry: String, _ mine: Entries) -> Double {
+            guard known != nil else { return 0 }
+            let before = max(mine[entry]?["t"] as? Double ?? 0, theirs[entry]?["t"] as? Double ?? 0)
+            return max(clock, before + 0.001)
+        }
+        var mine = known ?? [:]
+        for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp(entry, mine), "v": value] }
+        for (entry, record) in mine where record["v"] != nil && current[entry] == nil { mine[entry] = ["t": stamp(entry, mine)] }
+
         var merged = mine
         for (entry, record) in theirs where merged[entry].map({ Self.isLater(record, than: $0) }) ?? true { merged[entry] = record }
-        let cutoff = now().timeIntervalSince1970 - Self.removedEntryLife
+        let cutoff = clock - Self.removedEntryLife
         merged = merged.filter { $0.value["v"] != nil || ($0.value["t"] as? Double ?? 0) > cutoff }
+        // No more than fits: the entries changed longest ago are let go,
+        // removal markers before values. A book whose speed was set years
+        // ago goes back to the default speed, on every device alike.
+        if merged.count > Self.mostEntries {
+            let newestFirst = merged.sorted {
+                let (a, b) = ($0.value["t"] as? Double ?? 0, $1.value["t"] as? Double ?? 0)
+                return a != b ? a > b : $0.key < $1.key
+            }
+            merged = Dictionary(uniqueKeysWithValues: newestFirst.prefix(Self.mostEntries).map { ($0.key, $0.value) })
+        }
 
         let kept = merged.compactMapValues { $0["v"] }
         var result = (pulled: false, pushed: false)
@@ -232,8 +253,17 @@ final class SettingsSync {
         return result
     }
 
+    /// The most entries one per-entry value keeps. At about 75 bytes an
+    /// entry this is well inside `largestValue`.
+    static let mostEntries = 1_500
+
+    /// The cloud's entries, each checked: a time, and a value that is a
+    /// number or a flag (a speed, or "on") or none at all. Anything else
+    /// is not one of ours and is left out, so that one bad entry cannot
+    /// spoil the value the app reads.
     private func cloudEntries(_ key: String) -> Entries {
-        cloud.object(forKey: key) as? Entries ?? [:]
+        guard let raw = cloud.object(forKey: key) as? Entries else { return [:] }
+        return raw.filter { $0.value["t"] is Double && ($0.value["v"] == nil || $0.value["v"] is NSNumber) }
     }
 
     /// Later by time; at the same time, by a fixed order of the values,

@@ -195,6 +195,77 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(onPad, onPhone)
     }
 
+    /// A device that has never had a speed must still time its first one.
+    func test_theFirstSpeedSetOnAFreshDeviceIsTimedSoTheLaterChangeWins() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phoneSync.start()
+        padSync.start()
+        account.isReachable = false
+        pad.set(["x": 2.0], forKey: SpeedStore.speedKey)
+        await settle()
+        phone.set(["x": 1.5], forKey: SpeedStore.speedKey)      // later
+        await settle()
+        account.deliver()
+        await settle()
+        XCTAssertEqual(phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["x": 1.5])
+        XCTAssertEqual(pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["x": 1.5])
+    }
+
+    /// A device whose clock runs behind can still change a speed: its
+    /// change is later than what it changes, whatever its clock says.
+    func test_aChangeOnADeviceWhoseClockIsBehindIsNotUndone() async {
+        let (phone, phoneSync) = device()
+        let suite = "settings-sync-test-\(UUID().uuidString)"
+        suites.append(suite)
+        let pad = UserDefaults(suiteName: suite)!
+        let padSync = SettingsSync(defaults: pad, cloud: account.device(), keys: [], perEntry: [SpeedStore.speedKey],
+                                   now: { [unowned self] in self.clock.addingTimeInterval(-3600) })
+        phoneSync.start()
+        padSync.start()
+        phone.set(["x": 2.0], forKey: SpeedStore.speedKey)
+        await settle()
+        XCTAssertEqual(pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["x": 2.0])
+        pad.set(["x": 1.25], forKey: SpeedStore.speedKey)
+        await settle()
+        XCTAssertEqual(pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["x": 1.25], "its own change stands")
+        XCTAssertEqual(phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["x": 1.25], "and reaches the other device")
+    }
+
+    func test_anEntryInTheCloudThatIsNotASpeedIsLeftOutAndTheRestKept() async {
+        let (phone, phoneSync) = device()
+        phone.set(["keep": 1.5], forKey: SpeedStore.speedKey)
+        phoneSync.start()
+        await settle()
+        let intruder = account.device()
+        var entries = intruder.object(forKey: SpeedStore.speedKey) as? [String: [String: Any]] ?? [:]
+        entries["bad"] = ["t": clock.timeIntervalSince1970 + 1000, "v": "fast"]
+        entries["worse"] = ["v": 2.0]
+        intruder.set(entries, forKey: SpeedStore.speedKey)
+        intruder.synchronize()
+        await settle()
+        XCTAssertEqual(phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double], ["keep": 1.5], "still a dictionary of speeds")
+    }
+
+    func test_manyBooksWithSpeedsStillSyncTheNewestOfThem() async {
+        let (phone, phoneSync) = device()
+        let (pad, padSync) = device()
+        phoneSync.start()
+        padSync.start()
+        var speeds: [String: Double] = [:]
+        for index in 0..<3000 { speeds["book-\(index)"] = 1.5 }
+        phone.set(speeds, forKey: SpeedStore.speedKey)
+        await settle()
+        // The app writes back what it holds, which is now the newest of them.
+        let held = phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        XCTAssertEqual(held.count, SettingsSync.mostEntries)
+        phone.set(held.merging(["newest": 2.0]) { _, new in new }, forKey: SpeedStore.speedKey)
+        await settle()
+        let onPad = pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        XCTAssertEqual(onPad["newest"], 2.0, "the latest change arrives, however many books have speeds")
+        XCTAssertEqual(onPad.count, SettingsSync.mostEntries)
+    }
+
     func test_aSpeedRemovedOnOneDeviceStaysRemovedWhenTheOtherAddsAnother() async {
         let (phone, phoneSync) = device()
         let (pad, padSync) = device()
@@ -233,10 +304,13 @@ final class SettingsSyncTests: XCTestCase {
         let (pad, padSync) = device()
         phoneSync.start()
         padSync.start()
+        // A setting synced as one value (speeds are synced entry by entry
+        // and keep to a size of their own).
+        let key = "library.options.huge"
         let huge = Dictionary(uniqueKeysWithValues: (0..<20_000).map { ("book-\($0)-with-a-long-identifier", 1.25) })
-        phone.set(huge, forKey: SpeedStore.speedKey)
+        phone.set(huge, forKey: key)
         await settle()
-        XCTAssertNil(pad.object(forKey: SpeedStore.speedKey))
+        XCTAssertNil(pad.object(forKey: key))
     }
 
     /// Settings arriving from another device are applied to the running
