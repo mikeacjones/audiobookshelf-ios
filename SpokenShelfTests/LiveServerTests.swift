@@ -359,7 +359,7 @@ final class LiveServerTests: XCTestCase {
 
         let environment = AccountEnvironment.live(id: "test-\(UUID().uuidString)")
         defer { environment.eraseEverything() }
-        let auth = environment.makeAuth()
+        let auth = environment.auth()
         await auth.signIn(url: creds.url, username: creds.user, password: creds.pass)
         guard case .signedIn = auth.state else { throw XCTSkip("could not sign the second account in: \(auth.lastError ?? "")") }
         let askedWithNothing = await InactiveAccountUpload.send(environment)

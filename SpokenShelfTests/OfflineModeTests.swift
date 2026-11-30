@@ -513,6 +513,23 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNil(keychain.get(Keychain.Key.sessionEnded))
     }
 
+    /// A store in use, knowing its user, is asked to restore while the
+    /// server does not answer: it goes on knowing its user.
+    func test_restoringAStoreThatKnowsItsUserDoesNotForgetThemWhenTheServerDoesNotAnswer() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access", for: Keychain.Key.accessToken)
+        try keychain.set("refresh", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.handler = { _ in (200, Self.meJSON) }
+        await auth.restore()
+        guard case .signedIn(let known) = auth.state, known.id != "offline" else { return XCTFail("signed in as a known user") }
+        OfflineURLProtocol.handler = nil
+        OfflineURLProtocol.statusCode = 500
+        await auth.restore()
+        guard case .signedIn(let after) = auth.state else { return XCTFail("still signed in") }
+        XCTAssertEqual(after.id, known.id)
+    }
+
     /// With the session ended nothing is sent: there is no token to
     /// send it with.
     func test_nothingIsSentWhileTheSessionIsEnded() async throws {

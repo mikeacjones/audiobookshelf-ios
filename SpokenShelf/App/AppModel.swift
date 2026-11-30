@@ -104,7 +104,7 @@ final class AppModel {
         PerfSignpost.beginLaunch()
         let keychain = environment.keychain
         if environment.isDemo, !DemoMode.keepsState { DemoMode.resetLocalState(keychain: keychain) }
-        let auth = environment.makeAuth()
+        let auth = environment.auth()
         let settings = SettingsStore(defaults: environment.settingsDefaults)
         let database: LibraryDatabase
         do {

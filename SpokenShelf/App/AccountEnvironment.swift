@@ -76,17 +76,29 @@ struct AccountEnvironment: Sendable {
     // MARK: The account's own pieces
 
     /// The account's sign-in: its secrets and the way to its server. The
-    /// one place that pairs a Keychain with its address store and client,
-    /// for the app model and for anything that reaches an account that
-    /// is not on screen.
+    /// one place that pairs a Keychain with its address store and client.
+    ///
+    /// One store per account, however many parts of the app sign in as
+    /// it: the model for the account on screen, the library across all
+    /// accounts, the sender of an inactive account's listening. A store
+    /// renews tokens through one task, and knows when it has signed out;
+    /// two stores over one Keychain know neither of each other, and one
+    /// could undo the other's sign-out or end its fresh sign-in.
+    ///
+    /// The demo gets a new store each time: nothing else signs in as it,
+    /// and it starts afresh at every launch.
     @MainActor
-    func makeAuth() -> AuthStore {
+    func auth() -> AuthStore {
+        if !isDemo, let shared = Self.auths[id] { return shared }
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: clientFactory)
         // A session the server ends does not lock the listener out of
         // what is already on the phone.
         auth.keepsAccountWhenSessionEnds = !isDemo
+        if !isDemo { Self.auths[id] = auth }
         return auth
     }
+
+    @MainActor private static var auths: [String: AuthStore] = [:]
 
     /// The account's library as last synced, over an open store.
     @MainActor
@@ -118,7 +130,10 @@ struct AccountEnvironment: Sendable {
     /// Removes everything the account has on this device: its secrets,
     /// its library, its downloads and its saved choices. For an account
     /// being removed for good.
+    @MainActor
     func eraseEverything() {
+        // Its store goes with it: an account added later is another one.
+        Self.auths[id] = nil
         let fm = FileManager.default
         for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
                     Keychain.Key.username, Keychain.Key.password, Keychain.Key.localURL, Keychain.Key.customHeaders] {

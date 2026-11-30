@@ -106,9 +106,9 @@ public final class AuthStore {
         } catch APIError.http(let status, _) where (status == 401 || status == 403) && tokenLender != nil && isWaitingForLender {
             // A borrowed token ran out and the lender is away. The session
             // is not over: it resumes when the lender can be asked.
-            state = .signedIn(user: offlineUser)
+            openWithoutServer()
         } catch APIError.transport {
-            state = .signedIn(user: offlineUser)
+            openWithoutServer()
         } catch {
             // Refused, or an answer that says nothing (a server error, a
             // proxy's page). The attempt to renew has already run: if it
@@ -120,11 +120,20 @@ public final class AuthStore {
             if sessionEnded {
                 // Ended and kept: endSession has set the state.
             } else if keepsAccountWhenSessionEnds, self.token != nil {
-                state = .signedIn(user: offlineUser)
+                openWithoutServer()
             } else {
                 state = .signedOut
             }
         }
+    }
+
+    /// Opens the account without the server's word on who the user is.
+    /// A store that already knows its user keeps knowing: it may be in
+    /// use on screen while something else asks it to restore, and a
+    /// server that does not answer that once has not unsaid who they are.
+    private func openWithoutServer() {
+        if case .signedIn(let user) = state, user.id != "offline" { return }
+        state = .signedIn(user: offlineUser)
     }
 
     private var offlineUser: AuthUser {
