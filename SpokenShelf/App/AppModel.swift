@@ -256,6 +256,13 @@ final class AppModel {
         outbox.believesOffline = { [weak self] in (self?.cache.isOffline ?? true) || self?.auth.sessionEnded == true }
         player.cachedChapters = { [weak self] id in self?.cache.details(for: id)?.chapters.nonEmpty }
         player.onStreamingLoad = { [weak self] item in self?.autoDownloadOnPlay(item) }
+        // Played after a mark that has not reached the server yet: the
+        // mark is taken back, and the place saved at once in its stead
+        // so that nothing is owed to the server but what is true now.
+        player.onPlay = { [weak self] id in
+            guard let self, self.outbox.withdrawPlace(itemID: id) else { return }
+            self.player.saveNow()
+        }
         player.onPositionSaved = { [weak self] id in
             self?.cache.refreshLocalProgress()
             self?.downloads.markPlayed(id: id)

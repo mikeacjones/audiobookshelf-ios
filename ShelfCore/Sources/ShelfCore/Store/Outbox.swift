@@ -105,6 +105,26 @@ public final class Outbox {
         return send()
     }
 
+    /// Takes back the changes still waiting that say where a book
+    /// stands: its place, or that it is played or unplayed. For when
+    /// the listener has played the book since: what the player saves
+    /// from then on is the later word, but the server stamps a change
+    /// when it arrives, so a mark made offline and sent first would
+    /// look newer than the listening that followed it, and that
+    /// listening would give way to it.
+    ///
+    /// - Returns: whether anything was taken back.
+    @discardableResult
+    public func withdrawPlace(itemID: String) -> Bool {
+        var withdrew = false
+        for (id, op) in queue.all() {
+            guard case .progress(let item, let patch) = op, item == itemID, patch.currentTime != nil || patch.isFinished != nil else { continue }
+            queue.remove(id)
+            withdrew = true
+        }
+        return withdrew
+    }
+
     /// Sends what is waiting, in order. Does nothing while signed out; it
     /// does try while the app believes it is offline.
     public func flush() async {

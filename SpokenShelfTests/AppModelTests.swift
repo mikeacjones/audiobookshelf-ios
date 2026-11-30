@@ -258,6 +258,33 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, false)
     }
 
+    /// Marked played with the server out of reach, then listened to on:
+    /// back in reach, the mark went up first, was stamped later than
+    /// the listening, and the listening gave way to it.
+    func test_aMarkMadeOfflineIsTakenBackWhenTheBookIsPlayedOn() async throws {
+        let book = try await playTheFirstBookInContinue()
+        await model.player.waitForPendingServerCalls()
+        model.cache.noteConnectivity(online: false)
+        model.markFinished(book, true)
+        XCTAssertEqual(model.outbox.waiting.map(\.itemID), [book.id], "the mark waits for the server")
+
+        model.player.seek(to: 45)
+        model.player.play()
+        XCTAssertTrue(model.outbox.waiting.isEmpty, "played on: the mark is taken back")
+        let saved = try XCTUnwrap(model.player.progressStore.record(for: book.id))
+        XCTAssertFalse(saved.isFinished)
+        XCTAssertTrue(saved.pendingSync, "and the place is what is owed to the server")
+        model.player.pause()
+
+        model.cache.noteConnectivity(online: true)
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        let onServer = try await model.service.me().progressByItem[book.id]
+        XCTAssertEqual(onServer?.isFinished, false)
+        XCTAssertEqual(onServer?.currentTime ?? 0, 45, accuracy: 3)
+        XCTAssertEqual(model.player.currentTime, 45, accuracy: 3)
+    }
+
     func test_aPlaceInAnUnfinishedBookIsSentWithoutSayingNotFinished() {
         func update(at time: Double, finished: Bool) -> MediaProgressUpdate {
             PlaybackProgressRecord(itemId: "b", duration: 600, currentTime: time, progress: time / 600, isFinished: finished, updatedAt: 1, pendingSync: true).update

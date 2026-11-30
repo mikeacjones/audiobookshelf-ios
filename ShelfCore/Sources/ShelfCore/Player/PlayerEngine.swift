@@ -102,6 +102,8 @@ public final class PlayerEngine {
     @ObservationIgnored public var onBookFinished: ((LibraryItem) -> Void)?
     /// Called whenever a position is saved locally.
     @ObservationIgnored public var onPositionSaved: ((String) -> Void)?
+    /// The loaded book was asked to play, by its id.
+    @ObservationIgnored public var onPlay: ((String) -> Void)?
     /// Called on each time tick while playing (about twice a second).
     @ObservationIgnored public var onTick: (() -> Void)?
     @ObservationIgnored public private(set) var nowPlaying: NowPlayingPublishing?
@@ -695,6 +697,7 @@ public final class PlayerEngine {
             saveLocal()
             requestSync()
         }
+        if let id = loadedItem?.id { onPlay?(id) }
         pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
