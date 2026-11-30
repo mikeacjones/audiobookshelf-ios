@@ -87,10 +87,15 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
     private var session: URLSession!
     private var tasks: [Int: URLSessionDownloadTask] = [:]
 
+    public static let connectionsAtOnce = 3
+
     public init(identifier: String) {
         super.init()
         let config = URLSessionConfiguration.background(withIdentifier: identifier)
         config.isDiscretionary = false
+        // Every file of every book is with the session at once; this is
+        // what keeps them to a few at a time.
+        config.httpMaximumConnectionsPerHost = Self.connectionsAtOnce
         config.sessionSendsLaunchEvents = true
         config.allowsCellularAccess = true // narrowed per request
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)

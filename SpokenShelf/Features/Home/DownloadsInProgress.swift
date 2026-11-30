@@ -69,6 +69,9 @@ struct DownloadsInProgress: Equatable {
             if let reason = record.lastError, !reason.isEmpty { return "Trying again · \(reason)" }
             return record.downloadedBytes > 0 ? "Waiting · \(amount)" : "Waiting"
         case .downloading:
+            // Every file is with the system from the start, which runs a
+            // few at a time: a book with nothing in yet is waiting its turn.
+            if record.downloadedBytes == 0 { return "Waiting" }
             return quietFor >= quietTime ? "Nothing coming in · \(amount)" : amount
         case .paused: return "Paused · \(amount)"
         case .failed: return record.lastError.map { "Failed: \($0)" } ?? "Failed"
