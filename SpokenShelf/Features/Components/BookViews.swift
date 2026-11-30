@@ -345,3 +345,22 @@ struct BookLink<Label: View>: View {
         .accessibilityIdentifier("book.\(item.id)")
     }
 }
+
+/// Switches a screen of books between covers and a list. The one control
+/// for it, wherever books are shown as covers: Home, the Library's books,
+/// an author's or narrator's books, the downloads.
+struct BookLayoutToggle: View {
+    /// True when the screen shows a list.
+    @Binding var showsList: Bool
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { showsList.toggle() }
+        } label: {
+            // The icon is what a tap gives, as on the system's own screens.
+            Image(systemName: showsList ? "square.grid.2x2" : "list.bullet")
+        }
+        .accessibilityLabel(showsList ? "Show as covers" : "Show as list")
+        .accessibilityIdentifier("books.layout")
+    }
+}

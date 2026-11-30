@@ -77,6 +77,57 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(removed.continueListening.contains { $0.id == later.id }, "Remove from Continue wins over being loaded")
     }
 
+    /// Reported from use: a book marked as played stayed under Continue,
+    /// because it was the one in the mini player, and the loaded book
+    /// was listed there whatever its state.
+    func test_aBookMarkedAsPlayedLeavesContinueEvenWhileItIsTheLoadedBook() throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let playing = try XCTUnwrap(idle.continueListening.first)
+        model.markFinished(playing, true)
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: playing.id)
+        XCTAssertFalse(after.continueListening.contains { $0.id == playing.id }, "played is not to be continued")
+        // Marked unplayed again, it is the loaded book with no progress: back, and first.
+        model.markFinished(playing, false)
+        let again = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: playing.id)
+        XCTAssertEqual(again.continueListening.first?.id, playing.id)
+    }
+
+    /// The same with the book really in the player and playing, which
+    /// is how it is marked from the mini player's book: the player
+    /// stops, and its next saves do not write the old place back as
+    /// unfinished. That is what undid the mark, a moment after it.
+    func test_markingThePlayingBookAsPlayedStopsItAndItStaysPlayed() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        let loaded = NSPredicate { [model] _, _ in model!.player.loadedItem?.id == book.id && model!.player.duration > 0 }
+        await fulfillment(of: [XCTNSPredicateExpectation(predicate: loaded, object: nil)], timeout: 10)
+
+        model.markFinished(book, true)
+        XCTAssertFalse(model.player.isPlaying, "played means it stops")
+        // What the player does on a pause and every few seconds.
+        model.player.saveNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, true, "still played after the player saves its place")
+        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: model.player.loadedItem?.id)
+        XCTAssertFalse(after.continueListening.contains { $0.id == book.id })
+
+        // Marked unplayed straight after: back at the start, and the
+        // player's saves say unfinished, not finished at nought.
+        model.markFinished(book, false)
+        model.player.saveNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, false)
+        model.markFinished(book, true)
+        model.player.saveNow()
+
+        // Played again by the listener, it is a book in progress again.
+        model.player.play()
+        model.player.saveNow()
+        XCTAssertEqual(model.player.progressStore.pendingRecords.first { $0.itemId == book.id }?.isFinished, false,
+                       "the player's own record says unfinished once more")
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)
@@ -94,6 +145,7 @@ final class AppModelTests: XCTestCase {
         model.queue.removeAll()
         model.markFinished(target, false)
         XCTAssertFalse(model.settings.homeShowsFinished, "off by default")
+        XCTAssertFalse(model.settings.homeShowsList, "covers by default")
     }
 
     func test_removeFromContinueHidesTheBookAtOnce() throws {
