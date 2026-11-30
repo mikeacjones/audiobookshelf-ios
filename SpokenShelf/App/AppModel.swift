@@ -645,7 +645,11 @@ final class AppModel {
     /// same listener signing in again gets them going without asking.
     private func pauseDownloadsForSignOut() {
         let ids = downloads.active.map(\.id)
-        for id in ids { downloadManager.pause(id: id) }
+        // Nothing of this sign-in is left with them: see `pause`.
+        for id in ids { downloadManager.pause(id: id, keepingResumeData: false) }
+        // Nor with those paused before: they are taken up, if ever,
+        // under another sign-in.
+        for record in downloads.records.values where record.status == .paused { downloadManager.forgetSignIn(id: record.id) }
         if let identity = accountIdentity, !ids.isEmpty {
             defaults.set(["identity": identity, "ids": ids], forKey: Self.pausedBySignOutKey)
         } else {
@@ -819,7 +823,7 @@ final class AppModel {
         reportedDownloadFailures.remove(item.id)
         if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
             // Paused or failed: carry on from what is already on disk.
-            downloadManager.resume(id: item.id, allowsCellular: settings.downloadOverCellular)
+            downloadManager.resume(id: item.id, allowsCellular: settings.downloadOverCellular, token: auth.token)
             return
         }
         let manager = downloadManager
@@ -859,7 +863,7 @@ final class AppModel {
         guard !auth.sessionEnded else { return showToast("Sign in again to download.") }
         reportedDownloadFailures.remove(id)
         automaticDownloads.listenerRequested(id)
-        downloadManager.resume(id: id, allowsCellular: settings.downloadOverCellular)
+        downloadManager.resume(id: id, allowsCellular: settings.downloadOverCellular, token: auth.token)
     }
 
     /// Gives a download up: the transfer stops and what came in is deleted.
