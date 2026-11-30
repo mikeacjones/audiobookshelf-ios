@@ -138,13 +138,15 @@ public final class LibraryCache {
 
     /// Syncs with the server unless a sync is already running. Errors that
     /// mean "can't reach the server" set `isOffline`; nothing is thrown.
-    public func refresh(service: LibraryService) async {
+    ///
+    /// - Parameter full: read every book again, not only new ones.
+    public func refresh(service: LibraryService, full: Bool = false) async {
         if let syncTask { return await syncTask.value }
         let task = Task { [weak self] in
             guard let self else { return }
             self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
             do {
-                let report = try await self.sync.sync(service: service) { fraction in
+                let report = try await self.sync.sync(service: service, full: full) { fraction in
                     Task { @MainActor in
                         guard case .initialLoad = self.syncStatus else { return }
                         self.syncStatus = .initialLoad(fraction)

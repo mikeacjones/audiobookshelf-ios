@@ -221,6 +221,15 @@ struct HomeLayoutView: View {
                 Text("Drag to reorder. A section with nothing in it is left out, and Downloaded always shows when you're offline.")
             }
             Section {
+                Picker("Books", selection: $settings.homeShowsList) {
+                    Text("Covers").tag(false)
+                    Text("List").tag(true)
+                }
+                .accessibilityIdentifier("homeLayout.books")
+            } footer: {
+                Text("Also the button at the top of Home.")
+            }
+            Section {
                 Toggle("Show Finished Books", isOn: $settings.homeShowsFinished)
                     .accessibilityIdentifier("homeLayout.showsFinished")
             } footer: {

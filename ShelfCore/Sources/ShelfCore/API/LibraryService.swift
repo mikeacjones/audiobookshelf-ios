@@ -33,7 +33,11 @@ public struct LibraryService: Sendable {
     }
 
     /// One page of a library's items, minified (no chapters or files).
-    public func itemsPage(libraryId: String, limit: Int, page: Int, sort: String = "updatedAt", desc: Bool = true) async throws -> PagedLibraryItemsResponse {
+    /// Newest added first unless asked otherwise. `sort` must be a key
+    /// the server orders by ("addedAt", "media.metadata.title",
+    /// "media.duration" and a few more); for one it does not know, such
+    /// as "updatedAt", it answers in an order of its own.
+    public func itemsPage(libraryId: String, limit: Int, page: Int, sort: String = "addedAt", desc: Bool = true) async throws -> PagedLibraryItemsResponse {
         try await client.get(
             "/api/libraries/\(libraryId)/items",
             query: [
