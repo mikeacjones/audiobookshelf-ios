@@ -368,8 +368,14 @@ final class LiveServerTests: XCTestCase {
         // Listened to with the server out of reach: a minute, to 1:17.
         let journal = ProgressJournal(database: try LibraryDatabase(url: environment.databaseURL))
         let now = PlaybackProgressStore.nowMillis()
-        journal.append(itemID: book.id, position: 47, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now - 30_000)
-        journal.append(itemID: book.id, position: 77, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now)
+        journal.append(itemID: book.id, position: 47, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now - 150_000)
+        journal.append(itemID: book.id, position: 77, duration: book.duration, listened: 30, sessionID: nil, sessionOpen: false, wallTime: now - 120_000)
+        // Saved a moment ago, it would be left for next time: the
+        // account's player may still be closing its session.
+        let fresh = journal.append(itemID: book.id, position: 78, duration: book.duration, listened: 1, sessionID: nil, sessionOpen: false, wallTime: now)
+        let askedTooSoon = await InactiveAccountUpload.send(environment)
+        XCTAssertFalse(askedTooSoon, "listening saved this minute waits")
+        journal.markSynced([fresh])
 
         let asked = await InactiveAccountUpload.send(environment)
         XCTAssertTrue(asked)

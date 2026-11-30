@@ -656,4 +656,30 @@ final class ListeningUploadTests: XCTestCase {
         await upload().send()
         XCTAssertTrue(upload().hasAnything)
     }
+
+    /// The account comes on screen while a request is on its way: what
+    /// this upload read at the start is no longer the truth, and it
+    /// sends and saves nothing more.
+    func test_anUploadToldToStopSendsNoPositionItReadBefore() async {
+        journal.append(itemID: "b", position: 77, duration: 600, listened: 60, sessionID: nil, sessionOpen: false, wallTime: 1_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        nonisolated(unsafe) var paths: [String] = []
+        nonisolated(unsafe) var stop = false
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            paths.append("\(request.httpMethod ?? "") \(path)")
+            if path == "/api/session/local-all" {
+                // While this is on its way the listener switches to the account.
+                stop = true
+                return (200, Data(#"{"results":[]}"#.utf8))
+            }
+            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+        }
+        var upload = upload()
+        upload.mayContinue = { !stop }
+        await upload.send()
+        XCTAssertFalse(paths.contains { $0.hasPrefix("PATCH") }, "\(paths)")
+        XCTAssertFalse(paths.contains("PATCH /api/me/progress/batch/update") || paths.contains("POST /api/me/progress/batch/update"), "\(paths)")
+        XCTAssertEqual(progress.pendingRecords.map(\.itemId), ["b"], "and marks nothing as sent")
+    }
 }

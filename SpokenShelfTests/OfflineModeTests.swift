@@ -467,6 +467,28 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNotEqual(after.id, "offline")
     }
 
+    /// The app can hold two stores over one account's Keychain. One
+    /// signs out while the other's token renewal is on its way: the
+    /// tokens that arrive late are not kept.
+    func test_aSignOutIsNotUndoneByAnotherStoresRenewalArrivingLate() async throws {
+        let (first, keychain) = try makeAuth()
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+        let (second, _) = try makeAuth(keychain: keychain)
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/auth/refresh" {
+                // While the first store's refresh is on its way, the second signs out.
+                DispatchQueue.main.sync { second.signOut() }
+                return (200, Self.loginJSON(access: "access-new", refresh: "refresh-new"))
+            }
+            return (200, Data())
+        }
+        let token = await first.recoverToken(rejected: "access-old")
+        XCTAssertNil(token)
+        XCTAssertNil(keychain.get(Keychain.Key.accessToken), "signed out stays signed out")
+        XCTAssertNil(keychain.get(Keychain.Key.refreshToken))
+    }
+
     /// With the session ended nothing is sent: there is no token to
     /// send it with.
     func test_nothingIsSentWhileTheSessionIsEnded() async throws {

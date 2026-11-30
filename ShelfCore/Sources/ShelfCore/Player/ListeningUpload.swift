@@ -27,9 +27,19 @@ public struct ListeningUpload {
 
     /// A playback session still open on the server: its listening is
     /// sent by the session itself, not here.
-    public var liveSessionID: String?
+    /// Asked each time it matters, not once: a session may open or
+    /// close while a request here is on its way.
+    public var liveSessionID: () -> String? = { nil }
     /// The book in the player, if there is a player.
-    public var loadedItem: LibraryItem?
+    public var loadedItem: () -> LibraryItem? = { nil }
+    /// Asked after every wait on the server, before anything more is
+    /// sent or saved. When false the upload stops where it is: the
+    /// stores it was given are no longer its to write (the account has
+    /// come on screen, where its own player and stores take over, or
+    /// has been signed out or removed). What it read at the start may
+    /// be out of date by then, and sending it would put the server's
+    /// position back.
+    public var mayContinue: () -> Bool = { true }
     /// The server had a newer position for a book than the one saved
     /// here, and the server's has been saved in its place.
     public var serverWasNewer: (MediaProgress) -> Void = { _ in }
@@ -46,7 +56,7 @@ public struct ListeningUpload {
 
     /// True when something is waiting to be sent.
     public var hasAnything: Bool {
-        !progress.pendingRecords.isEmpty || journal?.unsynced().contains { $0.sessionID == nil || $0.sessionID != liveSessionID } == true
+        !progress.pendingRecords.isEmpty || journal?.unsynced().contains { $0.sessionID == nil || $0.sessionID != liveSessionID() } == true
     }
 
     /// Sends every unacknowledged journal stretch that no live session
@@ -54,13 +64,15 @@ public struct ListeningUpload {
     /// listened offline reaches the server. Then compacts the journal.
     public func sendListening() async {
         guard let journal else { return }
-        let entries = journal.unsynced().filter { $0.sessionID == nil || $0.sessionID != liveSessionID }
+        let live = liveSessionID()
+        let loaded = loadedItem()
+        let entries = journal.unsynced().filter { $0.sessionID == nil || $0.sessionID != live }
         guard !entries.isEmpty else { return }
         let stretches = ProgressJournal.stretches(from: entries)
         var payloads: [LocalSessionPayload] = []
         var seqsByID: [String: [Int64]] = [:]
         for stretch in stretches {
-            let item = loadedItem?.id == stretch.first?.itemID ? loadedItem : nil
+            let item = loaded?.id == stretch.first?.itemID ? loaded : nil
             guard let payload = ProgressJournal.payload(for: stretch, item: item, deviceID: deviceID) else { continue }
             // Position-only entries (a seek while paused) are carried by
             // the progress update.
@@ -69,10 +81,18 @@ public struct ListeningUpload {
         }
         do {
             let serverBefore = (try? await service.allProgress()).map { Dictionary($0.map { ($0.libraryItemId, $0) }, uniquingKeysWith: { a, _ in a }) }
+            guard mayContinue() else { return }
             var acknowledged: Set<String> = Set(seqsByID.keys).subtracting(payloads.map(\.id))
             if !payloads.isEmpty {
                 let response = try await service.uploadLocalSessions(payloads)
                 for result in response.results where result.success { acknowledged.insert(result.id) }
+            }
+            // The sessions are with the server either way, so they are
+            // marked sent; the position is only set if this upload is
+            // still the one that knows it.
+            guard mayContinue() else {
+                journal.markSynced(acknowledged.flatMap { seqsByID[$0] ?? [] })
+                return
             }
             let sent = entries.filter { entry in acknowledged.contains { seqsByID[$0]?.contains(entry.seq) == true } }
             var finals: [String: JournalEntry] = [:]
@@ -106,12 +126,15 @@ public struct ListeningUpload {
         } catch {
             return
         }
+        guard mayContinue() else { return }
         await sendListening()
 
+        let loaded = loadedItem()
         for record in pending {
+            guard mayContinue() else { return }
             if let server = serverProgress[record.itemId], let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > record.updatedAt {
                 history?.record(itemID: record.itemId, from: record.currentTime, to: server.currentTime, cause: .sync,
-                                offerUndo: record.itemId == loadedItem?.id)
+                                offerUndo: record.itemId == loaded?.id)
                 progress.save(serverProgress: server)
                 serverWasNewer(server)
                 positionSaved(record.itemId)
@@ -119,6 +142,7 @@ public struct ListeningUpload {
             }
             do {
                 try await service.updateProgress(itemId: record.itemId, update: record.update)
+                guard mayContinue() else { return }
                 progress.markSynced(itemId: record.itemId)
                 positionSaved(record.itemId)
             } catch {

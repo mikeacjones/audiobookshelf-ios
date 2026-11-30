@@ -989,8 +989,8 @@ public final class PlayerEngine {
     /// turns out to be the newer.
     private var upload: ListeningUpload {
         var upload = ListeningUpload(service: service(), progress: progressStore, journal: journal, history: history, deviceID: deviceID)
-        upload.liveSessionID = sessionIsOpen ? session?.id : nil
-        upload.loadedItem = loadedItem
+        upload.liveSessionID = { [weak self] in self?.sessionIsOpen == true ? self?.session?.id : nil }
+        upload.loadedItem = { [weak self] in self?.loadedItem }
         upload.serverWasNewer = { [weak self] server in
             guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying, abs(server.currentTime - self.currentTime) > 1 else { return }
             self.seek(to: server.currentTime, cause: .reload)

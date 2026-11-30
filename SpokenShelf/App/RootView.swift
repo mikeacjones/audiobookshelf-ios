@@ -88,7 +88,7 @@ struct RootView: View {
                 Task {
                     await model.willEnterForeground()
                     // Then the listening of the accounts not on screen.
-                    await InactiveAccountUpload.run(accounts.saved, activeID: accounts.activeID)
+                    await InactiveAccountUpload.run(accounts.saved)
                 }
             }
             if phase == .background { model.didEnterBackground() }

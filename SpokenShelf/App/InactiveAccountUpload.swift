@@ -18,34 +18,60 @@ import ShelfCore
 @MainActor
 enum InactiveAccountUpload {
     private static var isRunning = false
+    private static var sending: Set<String> = []
+    /// Listening saved more recently than this is left for next time.
+    /// Just after the listener leaves an account, its player may still
+    /// be closing its session with the server, which carries the same
+    /// listening; sent from here as well it would be counted twice.
+    static var settleTime: TimeInterval = 60
+
+    /// The account on screen, whatever the saved list calls active (the
+    /// demo is on screen without being it).
+    private static var onScreen: String? { AppModel.current?.environment.id }
 
     /// Every saved account but the one on screen. Costs nothing for an
     /// account with nothing waiting: its stores are read, and its server
     /// is not asked.
-    static func run(_ accounts: [Accounts.Saved], activeID: String) async {
+    static func run(_ accounts: [Accounts.Saved]) async {
         guard !isRunning else { return }
         isRunning = true
         defer { isRunning = false }
-        for account in accounts where account.id != activeID {
+        for account in accounts where account.id != onScreen {
             await send(AccountEnvironment.live(id: account.id))
         }
     }
 
-    /// One account. Returns true when its server was asked.
+    /// One account. Returns true when its listening was sent for.
+    /// - Parameter restored: the account's sign-in, if the caller has
+    ///   already restored it, so the server is not asked twice.
     @discardableResult
-    static func send(_ environment: AccountEnvironment) async -> Bool {
-        guard environment.hasSignIn, let database = environment.openExistingDatabase() else { return false }
-        let auth = environment.makeAuth()
-        let upload = ListeningUpload(
-            service: LibraryService(client: auth.client),
-            progress: PlaybackProgressStore(directory: environment.progressDirectory),
-            journal: ProgressJournal(database: database),
-            history: PositionHistory(database: database),
-            deviceID: DeviceID.current
+    static func send(_ environment: AccountEnvironment, restored: AuthStore? = nil) async -> Bool {
+        let id = environment.id
+        // One sender for an account at a time.
+        guard id != onScreen, !sending.contains(id), environment.hasSignIn, let database = environment.openExistingDatabase() else { return false }
+        sending.insert(id)
+        defer { sending.remove(id) }
+        let auth = restored ?? environment.makeAuth()
+        let progress = PlaybackProgressStore(directory: environment.progressDirectory)
+        let journal = ProgressJournal(database: database)
+        var upload = ListeningUpload(
+            service: LibraryService(client: auth.client), progress: progress, journal: journal,
+            history: PositionHistory(database: database), deviceID: DeviceID.current
         )
+        // Stops the moment the account comes on screen, is signed out
+        // or is removed: from then its stores are not this upload's.
+        upload.mayContinue = {
+            onScreen != id && environment.hasSignIn && FileManager.default.fileExists(atPath: environment.databaseURL.path)
+        }
         guard upload.hasAnything else { return false }
-        await auth.restore()
-        guard case .signedIn = auth.state, !auth.sessionEnded else { return false }
+        let settled = PlaybackProgressStore.nowMillis() - Int64(settleTime * 1000)
+        let newest = max(journal.unsynced().map(\.wallTime).max() ?? 0, progress.pendingRecords.map(\.updatedAt).max() ?? 0)
+        guard newest <= settled else { return false }
+        if restored == nil { await auth.restore() }
+        // Signed in, and by the server's word: an account opened
+        // without its server (the stand-in user) cannot be sent to now,
+        // and trying would only wait out another timeout.
+        guard case .signedIn(let user) = auth.state, user.id != "offline", !auth.sessionEnded, upload.mayContinue() else { return false }
         await upload.send()
         return true
     }

@@ -451,6 +451,14 @@ public final class AuthStore {
                 headers: ["x-refresh-token": refreshToken]
             )
             guard epoch == sessionEpoch else { return .unavailable }
+            // Another holder of this account's Keychain (the app has one
+            // store for the account on screen and may have another
+            // sending an account's listening) signed out or renewed
+            // while this was on its way. Its word stands: a sign-out is
+            // not undone by tokens arriving late.
+            guard keychain.get(Keychain.Key.refreshToken) == refreshToken else {
+                return Self.bearerToken(in: keychain).map(RefreshOutcome.token) ?? .unavailable
+            }
             try store(resp.user)
             return resp.user.bearerToken.map(RefreshOutcome.token) ?? .unavailable
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
@@ -468,7 +476,9 @@ public final class AuthStore {
         let epoch = sessionEpoch
         do {
             let user = try await login(username: username, password: password)
-            guard epoch == sessionEpoch else { return .unavailable }
+            // Signed out meanwhile, here or by another holder of the
+            // Keychain: the password is gone, and the sign-in is not kept.
+            guard epoch == sessionEpoch, serverStore.storedPassword() == password else { return .unavailable }
             try store(user)
             // A session that had been ended has one again.
             if sessionEnded {
