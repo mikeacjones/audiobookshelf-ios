@@ -696,14 +696,25 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
     }
 
-    private func serve(session: String, at position: Double, timeListening: Double, sent: @escaping @Sendable ([String: Any]) -> Void) {
+    /// A server that has `open` sessions in memory and `saved` ones in
+    /// its database, and records what it is sent.
+    private func serve(open: Set<String> = [], saved: [(id: String, position: Double, timeListening: Double)] = [],
+                       closes: @escaping @Sendable (String, [String: Any]) -> Void = { _, _ in },
+                       sent: @escaping @Sendable ([String: Any]) -> Void = { _ in }) {
         OfflineURLProtocol.handler = { request in
             let path = request.url?.path ?? ""
+            let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            if path.hasPrefix("/api/session/"), path.hasSuffix("/close") {
+                let id = String(path.dropFirst("/api/session/".count).dropLast("/close".count))
+                guard open.contains(id) else { return (404, Data()) }
+                closes(id, body ?? [:])
+                return (200, Data())
+            }
             if path == "/api/me/listening-sessions" {
-                return (200, Data(#"{"sessions":[{"id":"\#(session)","timeListening":\#(timeListening),"currentTime":\#(position)}]}"#.utf8))
+                let rows = saved.map { ["id": $0.id, "currentTime": $0.position, "timeListening": $0.timeListening] as [String: Any] }
+                return (200, (try? JSONSerialization.data(withJSONObject: ["sessions": rows])) ?? Data())
             }
             if path == "/api/session/local-all" {
-                let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
                 let sessions = body?["sessions"] as? [[String: Any]] ?? []
                 sessions.forEach(sent)
                 let results = sessions.map { ["id": $0["id"] ?? "", "success": true] as [String: Any] }
@@ -713,23 +724,40 @@ final class ListeningUploadTests: XCTestCase {
         }
     }
 
-    /// The session's close arrived and only its answer was lost: the
-    /// server is already where these entries end, and they are not sent.
+    /// The close never arrived and the server still has the session
+    /// open: it is closed again, with the time, as the first close
+    /// would have done. Nothing is written beside it for the server's
+    /// own copy to write over.
+    func test_listeningOfASessionStillOpenOnTheServerClosesIt() async {
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var closes: [(String, [String: Any])] = []
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(open: ["s1"], saved: [("s1", 100, 40)], closes: { closes.append(($0, $1)) }, sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(closes.map(\.0), ["s1"])
+        XCTAssertEqual(closes.first?.1["timeListened"] as? Double, 30)
+        XCTAssertEqual(closes.first?.1["currentTime"] as? Double, 130)
+        XCTAssertTrue(sent.isEmpty, "no session of its own, and no update beside the open one")
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    /// The close arrived and only its answer was lost: the server has
+    /// no open session and its saved one is where these entries end.
     func test_listeningTheServerAlreadyHasForItsSessionIsNotSentAgain() async {
         journal.append(itemID: "b", position: 60, duration: 600, listened: 60, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(session: "s1", at: 60, timeListening: 60) { sent.append($0) }
+        serve(saved: [("s1", 60, 60)], sent: { sent.append($0) })
         await upload().sendListening()
         XCTAssertTrue(sent.isEmpty)
         XCTAssertTrue(journal.unsynced().isEmpty, "known to have arrived")
     }
 
-    /// The close never arrived: the entries update that same session,
-    /// its time the server's plus theirs.
-    func test_listeningTheServerLacksForItsSessionUpdatesThatSession() async {
+    /// The server let the session go without these entries: they update
+    /// its saved copy, its time the server's plus theirs.
+    func test_listeningTheServerLacksForASessionItClosedUpdatesThatSession() async {
         journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(session: "s1", at: 100, timeListening: 40) { sent.append($0) }
+        serve(saved: [("s1", 100, 40)], sent: { sent.append($0) })
         await upload().sendListening()
         XCTAssertEqual(sent.count, 1)
         XCTAssertEqual(sent.first?["id"] as? String, "s1")
@@ -738,15 +766,30 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertTrue(journal.unsynced().isEmpty)
     }
 
-    /// A session the server does not list: sent as before, as a local
-    /// session of its own.
-    func test_listeningOfASessionTheServerDoesNotListGoesUpAsALocalSession() async {
+    /// A session the server neither has open nor ever saved: sent as a
+    /// local session of its own.
+    func test_listeningOfASessionTheServerNeverSavedGoesUpAsALocalSession() async {
         journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "gone", sessionOpen: true, wallTime: 1_000)
         nonisolated(unsafe) var sent: [[String: Any]] = []
-        serve(session: "s1", at: 100, timeListening: 40) { sent.append($0) }
+        serve(saved: [("s1", 100, 40)], sent: { sent.append($0) })
         await upload().sendListening()
         XCTAssertEqual(sent.count, 1)
         XCTAssertTrue((sent.first?["id"] as? String)?.hasPrefix("local-") == true)
         XCTAssertEqual(sent.first?["timeListening"] as? Double, 30)
+    }
+
+    /// The server gives no verdict on the close: the entries wait.
+    func test_listeningWaitsWhenTheServerGivesNoVerdictOnItsSession() async {
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: 1_000)
+        nonisolated(unsafe) var sent = 0
+        OfflineURLProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/close") { return (503, Data()) }
+            if path == "/api/session/local-all" { sent += 1 }
+            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[],"results":[]}"#.utf8))
+        }
+        await upload().sendListening()
+        XCTAssertEqual(sent, 0)
+        XCTAssertEqual(journal.unsynced().count, 1, "still to send")
     }
 }

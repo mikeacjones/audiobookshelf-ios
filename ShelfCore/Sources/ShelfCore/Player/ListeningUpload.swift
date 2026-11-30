@@ -71,34 +71,73 @@ public struct ListeningUpload {
         var payloads: [LocalSessionPayload] = []
         var seqsByID: [String: [Int64]] = [:]
 
+        // What the server had before any of this: it stamps progress
+        // with its own clock when it takes a session, so whether its
+        // position was the newer has to be known first.
+        let serverBefore = (try? await service.allProgress()).map { Dictionary($0.map { ($0.libraryItemId, $0) }, uniquingKeysWith: { a, _ in a }) }
+        guard mayContinue() else { return }
+
         // Entries recorded in a server session that is no longer open
-        // were to go up with that session's sync or its close. They are
-        // still here because no answer came back, which leaves two
-        // cases this cannot tell apart from here: the request never
-        // arrived, or it did and only the answer was lost. So the server
-        // is asked what it has for the session. If it is already where
-        // these entries end, they arrived, and are not sent again. If
-        // not, they go up as an update to that same session, its time
-        // the server's plus theirs, which the server takes any number
-        // of times with one result. Either way nothing is counted twice.
+        // here were to go up with that session's sync or its close. They
+        // are still here because no answer came back, and from here a
+        // request that never arrived looks the same as one that did and
+        // lost its answer. Sent as a session of their own they would be
+        // counted twice in the second case. So the session is closed
+        // again, with their time:
+        // - the server still has it open: it adds the time and closes
+        //   it, exactly as the first close would have;
+        // - it has no such open session (404): the first close arrived,
+        //   or the server let the session go. Its saved copy says
+        //   which: at the position these entries end, they arrived and
+        //   are not sent; elsewhere, they update that saved session,
+        //   its time the server's plus theirs (set, not added, so a
+        //   repeat counts once; and safe now that nothing in the
+        //   server's memory can write over it);
+        // - it has never saved such a session: they go up as a session
+        //   of their own, as listening recorded offline does.
         var remaining = entries
         let inSessions = Dictionary(grouping: entries.filter { $0.sessionID != nil }, by: { $0.sessionID ?? "" })
-        if !inSessions.isEmpty, let held = try? await service.recentSessions() {
-            guard mayContinue() else { return }
-            for (sessionID, group) in inSessions {
-                guard let server = held.first(where: { $0.id == sessionID }), let last = group.max(by: { $0.seq < $1.seq }) else { continue }
+        var saved: [ServerSession]?
+        for (sessionID, group) in inSessions {
+            guard let last = group.max(by: { $0.seq < $1.seq }) else { continue }
+            let listened = group.reduce(0) { $0 + $1.listened }
+            // Position-only entries are carried by the progress update.
+            guard listened > 0 else { continue }
+            let seqs = group.map(\.seq)
+            // A close sets the book's position. Where the server's is
+            // the newer (listened to further elsewhere since), it is
+            // given its own back.
+            let newer = serverBefore?[last.itemID].flatMap { ($0.lastUpdate ?? 0) > last.wallTime ? $0.currentTime : nil }
+            do {
+                try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: newer ?? last.position, timeListened: listened, duration: last.duration))
                 remaining.removeAll { $0.sessionID == sessionID }
-                let seqs = group.map(\.seq)
+                seqsByID["closed-\(sessionID)"] = seqs
+            } catch APIError.http(let status, _) where status == 404 {
+                if saved == nil { saved = try? await service.recentSessions() }
+                guard let saved else {
+                    // No word on what the server saved: wait for one.
+                    remaining.removeAll { $0.sessionID == sessionID }
+                    continue
+                }
+                guard let server = saved.first(where: { $0.id == sessionID }) else { continue }
+                remaining.removeAll { $0.sessionID == sessionID }
                 if let position = server.currentTime, abs(position - last.position) <= 1 {
                     seqsByID["arrived-\(sessionID)"] = seqs
                     continue
                 }
                 let item = loaded?.id == last.itemID ? loaded : nil
-                let ordered = group.sorted { $0.seq < $1.seq }
-                guard let payload = ProgressJournal.payload(for: ordered, item: item, deviceID: deviceID,
-                                                            continuing: (sessionID, server.timeListening ?? 0)) else { continue }
-                if group.contains(where: { $0.listened > 0 }) { payloads.append(payload) }
-                seqsByID[payload.id] = seqs
+                if let payload = ProgressJournal.payload(for: group.sorted { $0.seq < $1.seq }, item: item, deviceID: deviceID,
+                                                         continuing: (sessionID, server.timeListening ?? 0)) {
+                    payloads.append(payload)
+                    seqsByID[payload.id] = seqs
+                }
+            } catch {
+                // No verdict (no connection, a busy server): these wait.
+                remaining.removeAll { $0.sessionID == sessionID }
+            }
+            guard mayContinue() else {
+                journal.markSynced(seqsByID.filter { $0.key.hasPrefix("closed-") || $0.key.hasPrefix("arrived-") }.flatMap(\.value))
+                return
             }
         }
 
@@ -112,8 +151,6 @@ public struct ListeningUpload {
             seqsByID[payload.id] = stretch.map(\.seq)
         }
         do {
-            let serverBefore = (try? await service.allProgress()).map { Dictionary($0.map { ($0.libraryItemId, $0) }, uniquingKeysWith: { a, _ in a }) }
-            guard mayContinue() else { return }
             var acknowledged: Set<String> = Set(seqsByID.keys).subtracting(payloads.map(\.id))
             if !payloads.isEmpty {
                 let response = try await service.uploadLocalSessions(payloads)
