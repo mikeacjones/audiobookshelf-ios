@@ -237,6 +237,12 @@ public struct LibraryService: Sendable {
         return response.sessions
     }
 
+    /// A playback session the server still has open, with the listening
+    /// time it has counted for it. 404 once it is closed.
+    public func openSession(id: String) async throws -> ServerSession {
+        try await client.get("/api/session/\(id)")
+    }
+
     public func closeSession(sessionId: String, body: SessionCloseBody) async throws {
         _ = try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
     }
