@@ -125,7 +125,7 @@ final class WatchModel {
         var signedIn = false
         if case .signedIn = listening.auth.state { signedIn = true }
         let matter = CarryOutInputs(requests: requests, books: Set(listening.downloads.records.keys), signedIn: signedIn,
-                                    policy: listening.storagePolicy, refused: listening.refused.count)
+                                    policy: listening.storagePolicy, refused: listening.refused)
         if matter != lastCarriedOut {
             lastCarriedOut = matter
             Task { [weak self] in
@@ -148,7 +148,7 @@ final class WatchModel {
         var books: Set<String>
         var signedIn: Bool
         var policy: WatchStoragePolicy
-        var refused: Int
+        var refused: [String: WatchStorageReport.Refusal]
     }
     @ObservationIgnored private var lastCarriedOut: CarryOutInputs?
 

@@ -32,9 +32,20 @@ final class WatchStorageOnPhone {
     @ObservationIgnored var publish: (WatchRequests) -> Void = { _ in }
     @ObservationIgnored private let defaults: UserDefaults
     private static let key = "watch.requests"
+    /// The numbers given to revisions and askings come from one count
+    /// for the whole phone, not one per account. The watch keeps a
+    /// single note of what it has carried out and answered; two accounts
+    /// each counting from one would hand it the same numbers for
+    /// different things, and it would take one account's new asking for
+    /// the other's old one.
+    @ObservationIgnored private let counter: UserDefaults
+    private static let counterKey = "watch.requests.number"
 
-    init(defaults: UserDefaults = .standard) {
+    private var nextNumber: Int { max(counter.integer(forKey: Self.counterKey), requests.revision) + 1 }
+
+    init(defaults: UserDefaults = .standard, counter: UserDefaults = .standard) {
         self.defaults = defaults
+        self.counter = counter
         requests = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WatchRequests.self, from: $0) } ?? WatchRequests()
     }
 
@@ -82,7 +93,7 @@ final class WatchStorageOnPhone {
         var next = requests
         next.unwanted.removeAll { $0 == item.id }
         next.wanted.removeAll { $0.id == item.id }
-        next.wanted.append(.init(id: item.id, title: item.title, author: item.authorName, asked: requests.revision + 1))
+        next.wanted.append(.init(id: item.id, title: item.title, author: item.authorName, asked: nextNumber))
         set(next)
     }
 
@@ -95,8 +106,18 @@ final class WatchStorageOnPhone {
         // last report can be older than its starting on the book.
         if wasWanted || report?.books.contains(where: { $0.id == id }) == true, !next.unwanted.contains(id) {
             next.unwanted.append(id)
-            // Not without end, for a watch that never reports.
-            if next.unwanted.count > 200 { next.unwanted.removeFirst(next.unwanted.count - 200) }
+            // Not without end, for a watch that never reports. The
+            // oldest go first, and before any the watch is known to hold.
+            if next.unwanted.count > 200 {
+                let held = Set(report?.books.map(\.id) ?? [])
+                var over = next.unwanted.count - 200
+                next.unwanted.removeAll { candidate in
+                    guard over > 0, !held.contains(candidate) else { return false }
+                    over -= 1
+                    return true
+                }
+                if over > 0 { next.unwanted.removeFirst(over) }
+            }
         }
         set(next)
         // At once when the watch is listening; the request stands either way.
@@ -107,7 +128,7 @@ final class WatchStorageOnPhone {
         guard policy != self.policy || requests.policy == nil else { return }
         var next = requests
         next.policy = policy
-        next.policySetAt = requests.revision + 1
+        next.policySetAt = nextNumber
         set(next)
     }
 
@@ -121,7 +142,8 @@ final class WatchStorageOnPhone {
         var next = next
         next.revision = requests.revision
         guard next != requests else { return }
-        next.revision = requests.revision + 1
+        next.revision = nextNumber
+        counter.set(next.revision, forKey: Self.counterKey)
         requests = next
         defaults.set(try? JSONEncoder().encode(next), forKey: Self.key)
         publish(next)

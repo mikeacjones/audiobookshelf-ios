@@ -22,7 +22,7 @@ final class WatchStorageOnPhoneTests: XCTestCase {
     override func tearDown() async throws { UserDefaults().removePersistentDomain(forName: suite) }
 
     private func make() -> WatchStorageOnPhone {
-        let storage = WatchStorageOnPhone(defaults: defaults)
+        let storage = WatchStorageOnPhone(defaults: defaults, counter: defaults)
         storage.publish = { [unowned self] in self.published.append($0) }
         return storage
     }
@@ -154,5 +154,49 @@ final class WatchStorageOnPhoneTests: XCTestCase {
             storage.remove("b\(index)")
         }
         XCTAssertLessThanOrEqual(storage.requests.unwanted.count, 200)
+    }
+
+    /// Two accounts on one phone, one watch. Each keeps its own
+    /// requests; the watch keeps one note of what it has answered. Their
+    /// numbers must never be the same for different things.
+    func test_twoAccountsNeverGiveTheWatchTheSameNumberForDifferentThings() {
+        let otherSuite = "watch-on-phone-other-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: otherSuite) }
+        let first = storage!
+        let second = WatchStorageOnPhone(defaults: UserDefaults(suiteName: otherSuite)!, counter: defaults)
+
+        first.setPolicy(WatchStoragePolicy(limitBytes: WatchStoragePolicy.gigabyte, removesFinished: true))
+        first.send(item("x"))
+        let firstAsked = first.requests.wanted[0].asked
+        // The first account's book is taken off on the watch, and the
+        // watch has acted on all the first account asked.
+        let stale = WatchStorageReport(books: [], policy: first.policy, dropped: ["x": firstAsked], carriedOut: first.requests.revision)
+
+        // The second account's first choices of its own.
+        let chosen = WatchStoragePolicy(limitBytes: 8 * WatchStoragePolicy.gigabyte, removesFinished: true)
+        second.setPolicy(chosen)
+        second.send(item("x"))
+        XCTAssertNotEqual(second.requests.policySetAt, first.requests.policySetAt, "a choice the watch has not seen before")
+        XCTAssertGreaterThan(second.requests.wanted[0].asked, firstAsked, "a new asking, not the one the watch dropped")
+        XCTAssertGreaterThan(second.requests.revision, first.requests.revision)
+
+        // A report made before the watch had seen the second account's
+        // requests settles nothing for it.
+        second.heard(stale)
+        XCTAssertEqual(second.requests.policy, chosen, "its limit is still to be taken by the watch")
+        XCTAssertEqual(second.requests.wanted.map(\.id), ["x"], "and its book is still asked for")
+    }
+
+    func test_aBookTheWatchStillHoldsIsNotLetOffTheRemovalList() {
+        let held = (0..<3).map { "held\($0)" }
+        for id in held { storage.send(item(id)) }
+        storage.heard(report(held.map { ($0, true) }))
+        for id in held { storage.remove(id) }
+        for index in 0..<260 {
+            storage.send(item("b\(index)"))
+            storage.remove("b\(index)")
+        }
+        XCTAssertLessThanOrEqual(storage.requests.unwanted.count, 200)
+        XCTAssertTrue(held.allSatisfy(storage.requests.unwanted.contains), "the watch still has these: they are still asked off")
     }
 }
