@@ -167,6 +167,10 @@ public final class BookLists {
     public func reorder(_ list: BookList, shown ordered: [String]) {
         guard let current = try? database.visibleList(key: list.id) else { return }
         let moved = Set(ordered)
+        // The page may be a moment behind the list (a sync in between):
+        // an order that names a book twice, or one the list does not
+        // hold, is not an order of this list, and is ignored.
+        guard moved.count == ordered.count, moved.isSubset(of: current.bookIDs) else { return }
         var next = ordered.makeIterator()
         setBooks(current, to: current.bookIDs.map { moved.contains($0) ? (next.next() ?? $0) : $0 })
     }
@@ -285,10 +289,14 @@ extension LibraryServiceTransport {
                 // ones: it may have been edited since), made since this
                 // one and not tied to any other list here. That is it:
                 // take it, do not make a twin.
+                // Of several that fit, the newest: a look-alike made on
+                // another device is older than the one this device's own
+                // request just made. "Since this one" allows ten minutes
+                // for the two clocks to disagree.
                 let taken = Set(try database.linkedServerListIDs())
-                serverID = try await service.lists(list.kind, libraryID: list.libraryID).first {
-                    $0.name == sent.name && $0.bookIDs == sent.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 60_000 && !taken.contains($0.id)
-                }?.id
+                serverID = try await service.lists(list.kind, libraryID: list.libraryID).filter {
+                    $0.name == sent.name && $0.bookIDs == sent.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 600_000 && !taken.contains($0.id)
+                }.max { ($0.createdAt ?? 0) < ($1.createdAt ?? 0) }?.id
             }
             if list.state == .deleting {
                 // Deleted here after an attempt went out: its copy goes.
@@ -406,7 +414,7 @@ extension LibraryDatabase {
     }
 
     func save(_ list: BookList) throws {
-        noteListEdit()
+        noteListEdit(key: list.id, serverID: list.serverID)
         try writer.transaction {
             // An update in place, not a replacement: what the create
             // carried (sentName, sentBooks) stays beside the list.
@@ -428,7 +436,7 @@ extension LibraryDatabase {
     }
 
     func deleteList(key: String) throws {
-        noteListEdit()
+        noteListEdit(key: key, serverID: try? list(key: key)?.serverID)
         try writer.transaction {
             try writer.run("DELETE FROM list_books WHERE listKey = ?", [.text(key)])
             try writer.run("DELETE FROM lists WHERE key = ?", [.text(key)])
@@ -459,9 +467,11 @@ extension LibraryDatabase {
     /// the server does not have yet is kept, and so is any list with a
     /// change still waiting to be sent: the server's copy of that one is
     /// about to be overwritten by this device's.
-    func replaceServerLists(libraryID: String, kind: BookList.Kind, _ server: [ServerList]) throws {
+    func replaceServerLists(libraryID: String, kind: BookList.Kind, _ server: [ServerList], keeping stale: Set<String> = []) throws {
         try writer.transaction {
-            let waiting = Set(try writer.query("SELECT DISTINCT itemId FROM pending_ops WHERE kind LIKE 'list%'") { $0.text(0) })
+            // `stale`: lists this device changed after the server was
+            // asked, by key or server id. The answer is older than they are.
+            let waiting = Set(try writer.query("SELECT DISTINCT itemId FROM pending_ops WHERE kind LIKE 'list%'") { $0.text(0) }).union(stale)
             let known = try writer.query(
                 "SELECT key, serverId FROM lists WHERE libraryId = ? AND kind = ? AND serverId IS NOT NULL",
                 [.text(libraryID), .text(kind.rawValue)]
@@ -474,7 +484,7 @@ extension LibraryDatabase {
             }
             for list in server {
                 let key = keyByServerID[list.id] ?? list.id
-                guard !waiting.contains(key) else { continue }
+                guard !waiting.contains(key), !waiting.contains(list.id) else { continue }
                 try writer.run(
                     "INSERT OR REPLACE INTO lists (\(Self.listColumns)) VALUES (?, ?, ?, ?, ?, ?, 'saved', ?)",
                     [.text(key), .text(list.id), .text(kind.rawValue), .text(libraryID), .text(list.name),

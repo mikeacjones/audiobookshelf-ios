@@ -455,26 +455,81 @@ final class BookListsTests: XCTestCase {
 
     /// The server's lists are asked for, a list is edited and sent while
     /// the answer is on its way, and the answer (now older than the
-    /// device's copy) must not be applied.
-    func test_aSyncsAnswerOlderThanAnEditIsNotApplied() async throws {
+    /// device's copy of that list) must not be applied to it. Every other
+    /// list in the answer is.
+    func test_aSyncsAnswerIsNotAppliedToAListEditedSinceButIsToTheOthers() async throws {
         let id = server.add(kind: "playlists", name: "Order", books: ["a", "b"])
         try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: id, name: "Order", bookIDs: ["a", "b"])])
         let mark = try database.listEditMark()
-        XCTAssertTrue(database.listsAreUnedited(since: mark))
+        XCTAssertTrue(database.listsChanged(since: mark).isEmpty)
+        let answer = [ServerList(id: id, name: "Order", bookIDs: ["a", "b"]),
+                      ServerList(id: "elsewhere", name: "Made on another device", bookIDs: ["z"])]
         online = true
         lists.move(in: try XCTUnwrap(lists.list(id: id)), from: IndexSet(integer: 1), to: 0)
         await outbox.flush()
         XCTAssertEqual(outbox.waitingCount, 0, "delivered: nothing is waiting any more")
-        XCTAssertFalse(database.listsAreUnedited(since: mark), "but the answer asked for before the edit is stale")
-        let later = try database.listEditMark()
-        XCTAssertTrue(database.listsAreUnedited(since: later), "one asked for now is not")
+
+        let stale = database.listsChanged(since: mark)
+        XCTAssertTrue(stale.contains(id))
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, answer, keeping: stale)
+        lists.refresh()
+        XCTAssertEqual(lists.list(id: id)?.bookIDs, ["b", "a"], "the edited list keeps the device's order")
+        XCTAssertEqual(lists.list(id: "elsewhere")?.name, "Made on another device", "and the other device's list arrives all the same")
+        XCTAssertTrue(database.listsChanged(since: try database.listEditMark()).isEmpty, "an answer asked for now is not stale")
     }
 
-    func test_anAnswerAskedForWhileAChangeWaitedIsNotApplied() throws {
-        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Waiting", libraryID: "lib", bookIDs: ["a"]))
-        XCTAssertNotNil(made)
+    /// One change that cannot be delivered must hold back its own list
+    /// only: lists made on other devices still arrive.
+    func test_aChangeThatCannotBeDeliveredDoesNotStopOtherListsArriving() async throws {
+        let stuck = server.add(kind: "playlists", name: "Stuck", books: ["a"])
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: stuck, name: "Stuck", bookIDs: ["a"])])
+        lists.rename(try XCTUnwrap(lists.list(id: stuck)), to: "Stuck renamed")     // offline: it waits
+        XCTAssertEqual(outbox.waitingCount, 1)
         let mark = try database.listEditMark()
-        XCTAssertFalse(database.listsAreUnedited(since: mark))
+        let answer = [ServerList(id: stuck, name: "Stuck", bookIDs: ["a"]), ServerList(id: "other", name: "Other device", bookIDs: ["b"])]
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, answer, keeping: database.listsChanged(since: mark))
+        lists.refresh()
+        XCTAssertEqual(lists.list(id: "other")?.name, "Other device")
+        XCTAssertEqual(lists.list(id: stuck)?.name, "Stuck renamed", "the waiting rename is not undone")
+    }
+
+    /// After a lost answer the retry must pick its own copy, not a list
+    /// with the same name and books that another device made earlier.
+    func test_aLostCreateTakesItsOwnCopyNotAnEarlierLookAlike() async throws {
+        let theirs = server.add(kind: "playlists", name: "Same", books: ["a"])
+        try await Task.sleep(for: .milliseconds(5))
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Same", libraryID: "lib", bookIDs: ["a"]))
+        server.loseTheNextCreateAnswer()
+        await goOnline()
+        lists.add(bookIDs: ["b"], to: try XCTUnwrap(lists.list(id: made.id)))
+        await outbox.flush()
+        lists.refresh()
+        let mine = try XCTUnwrap(lists.list(id: made.id)?.serverID)
+        XCTAssertNotEqual(mine, theirs)
+        XCTAssertEqual(server.lists.first { $0.id == theirs }?.books, ["a"], "the other device's list is untouched")
+        XCTAssertEqual(server.lists.first { $0.id == mine }?.books, ["a", "b"])
+        XCTAssertEqual(server.lists.count, 2)
+    }
+
+    func test_aDeviceClockTwoMinutesAheadStillFindsItsLostCreate() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Ahead", libraryID: "lib", bookIDs: ["a"]))
+        try database.writer.run("UPDATE lists SET createdAt = createdAt + 120000 WHERE key = ?", [.text(made.id)])
+        server.loseTheNextCreateAnswer()
+        await goOnline()
+        await outbox.flush()
+        XCTAssertEqual(server.lists.count, 1, "found, not made again")
+    }
+
+    func test_anOrderThatIsNotOfThisListIsIgnored() async throws {
+        let id = server.add(kind: "playlists", name: "Three", books: ["a", "b", "c"])
+        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: id, name: "Three", bookIDs: ["a", "b", "c"])])
+        let list = try XCTUnwrap(lists.list(id: id))
+        lists.reorder(list, shown: ["c", "c", "a"])
+        XCTAssertEqual(lists.list(id: id)?.bookIDs, ["a", "b", "c"], "a book named twice")
+        lists.reorder(list, shown: ["z", "c", "a"])
+        XCTAssertEqual(lists.list(id: id)?.bookIDs, ["a", "b", "c"], "a book the list does not hold")
+        lists.reorder(list, shown: [])
+        XCTAssertEqual(lists.list(id: id)?.bookIDs, ["a", "b", "c"])
     }
 
     func test_listOperationsSurviveTheQueue() throws {

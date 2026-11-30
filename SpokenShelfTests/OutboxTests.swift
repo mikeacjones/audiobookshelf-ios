@@ -128,6 +128,20 @@ final class OutboxTests: XCTestCase {
         XCTAssertNotNil(outbox.submit(bookmark(4)), "and once something has gone through, changes are sent as they are made")
     }
 
+    /// A lone change made during the pause is sent when the pause ends,
+    /// by the outbox itself: it must not wait for a sync to come along.
+    func test_aChangeMadeDuringThePauseGoesByItselfWhenThePauseEnds() async {
+        let outbox = makeOutbox()
+        outbox.pauseAfterFailure = 0.3
+        transport.fail(with: APIError.http(status: 503, message: nil))
+        await outbox.submit(bookmark(1))?.value
+        XCTAssertNil(outbox.submit(bookmark(2)))
+        XCTAssertTrue(transport.sent.isEmpty)
+        try? await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(transport.sent, [bookmark(1), bookmark(2)])
+        XCTAssertEqual(outbox.waitingCount, 0)
+    }
+
     func test_refusalsThatCanSucceedLaterAreKept() async {
         let outbox = makeOutbox()
         outbox.pauseAfterFailure = 0

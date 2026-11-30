@@ -96,7 +96,12 @@ public final class Outbox {
     public func submit(_ op: PendingOperation) -> Task<Void, Never>? {
         queue.enqueue(op)
         guard !believesOffline(), transport() != nil else { return nil }
-        if let stoppedAt, Date().timeIntervalSince(stoppedAt) < pauseAfterFailure { return nil }
+        if let stoppedAt, Date().timeIntervalSince(stoppedAt) < pauseAfterFailure {
+            // It goes by itself when the pause is over: a lone change
+            // must not wait for whatever happens to sync next.
+            sendAfterPause()
+            return nil
+        }
         return send()
     }
 
@@ -104,6 +109,21 @@ public final class Outbox {
     /// does try while the app believes it is offline.
     public func flush() async {
         await send().value
+    }
+
+    /// One attempt when the pause ends, however many changes ask for it.
+    private var afterPause: Task<Void, Never>?
+
+    private func sendAfterPause() {
+        guard afterPause == nil, let stoppedAt else { return }
+        let wait = max(pauseAfterFailure - Date().timeIntervalSince(stoppedAt), 0) + 0.05
+        afterPause = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait))
+            guard let self else { return }
+            self.afterPause = nil
+            guard self.queue.count > 0, !self.believesOffline() else { return }
+            await self.send().value
+        }
     }
 
     private func send() -> Task<Void, Never> {

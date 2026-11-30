@@ -16,23 +16,40 @@ public final class LibraryDatabase: Sendable {
 
     static let schemaVersion: Int64 = 3
 
-    /// Counts changes made to lists on this device. A sync reads it
-    /// before asking the server for the lists and again before applying
-    /// the answer: if a list was edited in between, the answer is older
-    /// than the device's copy and is not applied.
-    private let listEdits = OSAllocatedUnfairLock(initialState: 0)
-    func noteListEdit() { listEdits.withLock { $0 += 1 } }
+    /// Which lists were changed on this device, and when in the order of
+    /// such changes. A sync notes where that order stands before asking
+    /// the server for the lists; when the answer comes, a list changed
+    /// since, or one that had a change waiting when the server was asked,
+    /// is newer here than in the answer and is left as it is. Every other
+    /// list is taken from the answer.
+    private let listEdits = OSAllocatedUnfairLock(initialState: (count: 0, when: [String: Int]()))
 
-    /// The state of list editing now, to compare later.
-    func listEditMark() throws -> (edits: Int, pending: Bool) {
-        (listEdits.withLock { $0 }, (try writer.scalarInt("SELECT COUNT(*) FROM pending_ops WHERE kind LIKE 'list%'") ?? 0) > 0)
+    func noteListEdit(key: String, serverID: String?) {
+        listEdits.withLock { state in
+            state.count += 1
+            state.when[key] = state.count
+            if let serverID { state.when[serverID] = state.count }
+        }
     }
 
-    /// True when the server's lists fetched since `mark` are safe to
-    /// apply: nothing was waiting to be sent when they were asked for,
-    /// and nothing has been edited since.
-    func listsAreUnedited(since mark: (edits: Int, pending: Bool)) -> Bool {
-        !mark.pending && listEdits.withLock { $0 } == mark.edits
+    /// Where list editing stands now, to compare when a sync's answer
+    /// arrives.
+    func listEditMark() throws -> (edits: Int, pending: Set<String>) {
+        let pending = Set(try writer.query("SELECT DISTINCT itemId FROM pending_ops WHERE kind LIKE 'list%'") { $0.text(0) })
+        return (listEdits.withLock { $0.count }, pending)
+    }
+
+    /// The lists (by key or server id) for which an answer asked for at
+    /// `mark` is out of date.
+    func listsChanged(since mark: (edits: Int, pending: Set<String>)) -> Set<String> {
+        let edited = listEdits.withLock { state in state.when.filter { $0.value > mark.edits }.map(\.key) }
+        var stale = mark.pending.union(edited)
+        // A waiting change names its list by key; the answer names it by
+        // server id.
+        for key in mark.pending {
+            if let serverID = try? list(key: key)?.serverID { stale.insert(serverID) }
+        }
+        return stale
     }
 
     public init(url: URL) throws {

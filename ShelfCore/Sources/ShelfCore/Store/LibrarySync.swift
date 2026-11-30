@@ -126,12 +126,11 @@ public actor LibrarySync {
         let books = try database.books(libraryID: libraryID)
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
-        // Lists edited here since they were asked for are newer than the
-        // answer; the next sync, with the edits delivered, takes them.
-        if database.listsAreUnedited(since: listMark) {
-            if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections) }
-            if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists) }
-        }
+        // A list edited here since the server was asked is newer than the
+        // answer and is kept; every other list is taken from it.
+        let stale = database.listsChanged(since: listMark)
+        if let collections { try database.replaceServerLists(libraryID: libraryID, kind: .collection, collections, keeping: stale) }
+        if let playlists { try database.replaceServerLists(libraryID: libraryID, kind: .playlist, playlists, keeping: stale) }
     }
 
     /// Builds series from their names and the books that name them, in
