@@ -33,9 +33,22 @@ public actor LibrarySync {
     }
 
     private let database: LibraryDatabase
-    /// Libraries whose series and books did not fit even after a full
-    /// pass, in this run of the app.
-    private var neverFit: Set<String> = []
+    /// What still did not fit, per library store, after the last time
+    /// every book was read. Some of it never can (a series with a comma
+    /// in its name splits in a book's own field; a restricted user is
+    /// told of series whose books they cannot see), and that much is no
+    /// reason to read everything again. Anything else is. Kept for the
+    /// run of the app, across the instances made for each account.
+    private static let settledMisfits = Misfits()
+
+    private final class Misfits: @unchecked Sendable {
+        private let lock = NSLock()
+        private var byStore: [String: Set<String>] = [:]
+        /// Nil until the store has been read in full once in this run:
+        /// the first quick pass then settles it only if all fits.
+        func value(for key: String) -> Set<String> { lock.withLock { byStore[key] ?? [] } }
+        func set(_ value: Set<String>, for key: String) { lock.withLock { byStore[key] = value } }
+    }
     private let pageSize: Int
     private let now: @Sendable () -> Date
     private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "sync")
@@ -63,18 +76,20 @@ public actor LibrarySync {
         for library in libraries where !library.isPodcast {
             try Task.checkCancellation()
             let readAll = try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
-            let booksAreStale = try await syncGroups(libraryID: library.id, service: service)
-            if booksAreStale, !readAll, !neverFit.contains(library.id) {
-                // The server's series do not fit the books stored here: a
-                // book was changed (matched, moved to another series,
-                // renamed). The quick pass cannot see that, so every
-                // book is read again now, and the series built anew.
+            var misfit = try await syncGroups(libraryID: library.id, service: service)
+            let key = database.url.path + "|" + library.id
+            if !readAll, misfit != Self.settledMisfits.value(for: key) {
+                // The server's series do not fit the books stored here,
+                // and not in the way they failed to after the last full
+                // read: a book was changed since (matched, moved to
+                // another series, a series renamed). The quick pass
+                // cannot see that, so every book is read again now, and
+                // the series built anew.
                 _ = try await syncBooks(libraryID: library.id, service: service, full: true, report: &report, onProgress: onProgress)
-                // Still not fitting with every book fresh: the names
-                // cannot be matched up (a series with a comma in its
-                // name, say). Not a reason to read everything at every
-                // sync from here on.
-                if try await syncGroups(libraryID: library.id, service: service) { neverFit.insert(library.id) }
+                misfit = try await syncGroups(libraryID: library.id, service: service)
+                Self.settledMisfits.set(misfit, for: key)
+            } else if readAll {
+                Self.settledMisfits.set(misfit, for: key)
             }
             report.librariesSynced += 1
         }
@@ -159,9 +174,9 @@ public actor LibrarySync {
 
     // MARK: - Series, authors, collections
 
-    /// Returns true when the server's series do not fit the books stored
-    /// here, which means a stored book is out of date.
-    private func syncGroups(libraryID: String, service: LibraryService) async throws -> Bool {
+    /// Returns the series names on which the server and the books stored
+    /// here disagree; empty when they fit.
+    private func syncGroups(libraryID: String, service: LibraryService) async throws -> Set<String> {
         let listMark = try database.listEditMark()
         async let filterCall = service.filterData(libraryId: libraryID)
         async let collectionsCall = service.lists(.collection, libraryID: libraryID)
@@ -172,7 +187,7 @@ public actor LibrarySync {
         let playlists = try? await playlistsCall
 
         let books = try database.books(libraryID: libraryID)
-        let stale = Self.booksLookStale(books, against: filter.series ?? [])
+        let stale = Self.misfit(of: books, against: filter.series ?? [])
         try database.replaceSeries(libraryID: libraryID, Self.series(from: filter.series ?? [], books: books, libraryID: libraryID))
         try database.replaceAuthors(libraryID: libraryID, Self.authors(from: filter.authors ?? [], books: books, libraryID: libraryID))
         // A list edited here since the server was asked is newer than the
@@ -184,14 +199,14 @@ public actor LibrarySync {
     }
 
     /// The server lists a series for every book that names one, so its
-    /// list and the stored books must name the same series. Where they
-    /// do not (a series here that the server no longer has, or one on
-    /// the server that no stored book is in), a stored book has changed
-    /// on the server since it was read.
-    public static func booksLookStale(_ books: [LibraryItem], against named: [LibraryFilterData.Named]) -> Bool {
+    /// list and the stored books should name the same series. The names
+    /// on which they differ (a series here that the server no longer
+    /// has, or one on the server that no stored book is in) point to a
+    /// stored book that has changed on the server since it was read.
+    public static func misfit(of books: [LibraryItem], against named: [LibraryFilterData.Named]) -> Set<String> {
         let stored = Set(books.flatMap { $0.seriesMemberships.map { $0.name.lowercased() } })
         let listed = Set(named.map { $0.name.lowercased() })
-        return stored != listed
+        return stored.symmetricDifference(listed)
     }
 
     /// Builds series from their names and the books that name them, in

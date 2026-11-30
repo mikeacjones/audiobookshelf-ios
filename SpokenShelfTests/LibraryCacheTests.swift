@@ -223,23 +223,33 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(server.pageRequests - before, 1)
     }
 
-    /// A library whose series cannot be matched to its books at all is
-    /// read in full once, not at every sync.
-    func test_aLibraryWhoseSeriesNeverFitIsNotReadInFullAtEverySync() async throws {
+    /// A library whose series cannot be matched to its books at all (a
+    /// comma in a name) is not read in full at every sync; but a real
+    /// change in it is still noticed.
+    func test_aLibraryWhoseSeriesNeverFitIsReadInFullOnlyWhenSomethingChanges() async throws {
         server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
         // The server names it whole; a book's own field splits at the comma.
         server.books[0].series = "Me, Myself and I #1"
-        let sync = LibrarySync(database: database, pageSize: 3)
-        _ = try await sync.sync(service: service)
+        server.books[1].series = "Saga #1"
+        _ = try await sync()                      // every book read: what does not fit is settled
         var before = server.pageRequests
-        _ = try await sync.sync(service: service)
-        XCTAssertEqual(server.pageRequests - before, 1 + 3, "one more full pass, to be sure")
+        _ = try await sync()
+        XCTAssertEqual(server.pageRequests - before, 1, "the same misfit as before is no news")
+
+        // A real change: a book moves to a series under a new name.
+        server.books[1].series = "Epic #1"
         before = server.pageRequests
-        _ = try await sync.sync(service: service)
-        XCTAssertEqual(server.pageRequests - before, 1, "and then the quick pass alone")
+        _ = try await sync()
+        XCTAssertEqual(server.pageRequests - before, 1 + 3, "noticed, and every book read again")
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        XCTAssertTrue(cache.series.contains { $0.name == "Epic" })
+        XCTAssertFalse(cache.series.contains { $0.name == "Saga" })
+        before = server.pageRequests
+        _ = try await sync()
+        XCTAssertEqual(server.pageRequests - before, 1)
     }
 
-    func test_storedBooksAreStaleExactlyWhenTheirSeriesAndTheServersDiffer() {
+    func test_theMisfitIsTheSeriesNamedOnOneSideOnly() {
         func book(_ id: String, _ series: String?) -> ShelfCore.LibraryItem {
             let json = FakeLibraryServer.itemJSON(.init(id: id, title: id, series: series, updatedAt: 1))
             return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
@@ -248,11 +258,11 @@ final class LibrarySyncTests: XCTestCase {
             try! JSONDecoder().decode([LibraryFilterData.Named].self, from: JSONSerialization.data(withJSONObject: names.map { ["id": "s-\($0)", "name": $0] }))
         }
         let books = [book("a", "Saga #1"), book("b", "Saga #2, Other #1"), book("c", nil)]
-        XCTAssertFalse(LibrarySync.booksLookStale(books, against: named("Saga", "Other")))
-        XCTAssertFalse(LibrarySync.booksLookStale(books, against: named("saga", "OTHER")), "names are compared without case, as series are built")
-        XCTAssertTrue(LibrarySync.booksLookStale(books, against: named("Saga")), "a series here that the server no longer has")
-        XCTAssertTrue(LibrarySync.booksLookStale(books, against: named("Saga", "Other", "New")), "a series on the server that no stored book is in")
-        XCTAssertFalse(LibrarySync.booksLookStale([book("c", nil)], against: []))
+        XCTAssertEqual(LibrarySync.misfit(of: books, against: named("Saga", "Other")), [])
+        XCTAssertEqual(LibrarySync.misfit(of: books, against: named("saga", "OTHER")), [], "names are compared without case, as series are built")
+        XCTAssertEqual(LibrarySync.misfit(of: books, against: named("Saga")), ["other"], "a series here that the server no longer has")
+        XCTAssertEqual(LibrarySync.misfit(of: books, against: named("Saga", "Other", "New")), ["new"], "a series on the server that no stored book is in")
+        XCTAssertEqual(LibrarySync.misfit(of: [book("c", nil)], against: []), [])
     }
 
     /// With nothing added or removed, the quick pass reads one page and
