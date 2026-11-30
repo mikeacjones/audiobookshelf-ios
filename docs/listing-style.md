@@ -112,7 +112,8 @@ Choices for this app, and why:
   [Adapty][adapty]).
 - **Type.** Atkinson Hyperlegible Next Bold, which the app already bundles
   under the SIL Open Font License, at 7% of the canvas width (92 px on the
-  large iPhone), which stays readable at search size. Two lines at most.
+  large iPhone; a little less on the short iPhone Duo canvas), which stays
+  readable at search size. Two lines at most.
 - **Contrast.** Caption on background at 7:1 or better. WCAG asks 4.5:1 for
   text in images and 3:1 for large text ([WCAG 1.4.3][wcag]); captions are
   shrunk in search, so the stricter figure is used with room to spare.
@@ -120,11 +121,14 @@ Choices for this app, and why:
   unmodified ([marketing guidelines][marketing]), a frame takes pixels from
   the interface, and sources are split on whether frames help
   ([AppsFlyer][appsflyer] for, [AppFollow][af-shots] against). The capture
-  is shown as a card with rounded corners and a soft shadow: nothing is
-  drawn that looks like hardware.
-- **Background.** One flat colour per screenshot, taken from the app: the
-  light system background behind light captures, a near-black behind dark
-  ones. No gradients, photographs or decoration.
+  is shown at 83% as a card with rounded corners and a soft shadow: nothing
+  is drawn that looks like hardware. `scripts/compose_screenshots.swift`
+  does this, and refuses a capture whose size App Store Connect would not
+  accept.
+- **Background.** One flat colour per screenshot: a warm off-white behind
+  light captures and a dark grey behind dark ones, so the capture's own
+  white or black edge shows against it. No gradients, photographs or
+  decoration.
 - **Order.** The first three appear in search ([product page][product-page])
   and few people look further, so they carry the pitch: Home with covers
   (what it is), the player (what you do with it), downloads (why it is
@@ -143,7 +147,7 @@ Choices for this app, and why:
 - **Accessibility.** Screenshots have no alternative text, so nothing is
   said only in a caption: the description carries every fact.
 - **Localisation.** English (U.S.) only today. Captions live in
-  `fastlane/screenshots/captions.json`, keyed by locale; a new locale gets
+  `fastlane/screenshots-raw/captions.json`, keyed by locale; a new locale gets
   its own captions and captures, never English captions on its own set.
 
 ## Third-party content in screenshots
