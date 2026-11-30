@@ -213,10 +213,13 @@ final class SettingsSync {
         // A change made here is later than what it changes, whatever
         // this device's clock says: a clock that runs behind must not
         // have its own change undone by the entry it just replaced.
+        // Later, too, than every entry this device has seen: with more
+        // entries than are kept, a new one stamped by a slow clock would
+        // otherwise be the first to be dropped.
+        let newestSeen = (Array((known ?? [:]).values) + Array(theirs.values)).reduce(0.0) { max($0, $1["t"] as? Double ?? 0) }
         func stamp(_ entry: String, _ mine: Entries) -> Double {
             guard known != nil else { return 0 }
-            let before = max(mine[entry]?["t"] as? Double ?? 0, theirs[entry]?["t"] as? Double ?? 0)
-            return max(clock, before + 0.001)
+            return max(clock, newestSeen + 0.001)
         }
         var mine = known ?? [:]
         for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp(entry, mine), "v": value] }

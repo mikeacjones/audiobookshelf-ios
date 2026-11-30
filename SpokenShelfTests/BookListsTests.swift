@@ -513,11 +513,44 @@ final class BookListsTests: XCTestCase {
 
     func test_aDeviceClockTwoMinutesAheadStillFindsItsLostCreate() async throws {
         let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Ahead", libraryID: "lib", bookIDs: ["a"]))
-        try database.writer.run("UPDATE lists SET createdAt = createdAt + 120000 WHERE key = ?", [.text(made.id)])
         server.loseTheNextCreateAnswer()
         await goOnline()
+        // As if this device's clock had been two minutes ahead when it sent.
+        try database.writer.run("UPDATE lists SET sentAt = sentAt + 120000 WHERE key = ?", [.text(made.id)])
         await outbox.flush()
         XCTAssertEqual(server.lists.count, 1, "found, not made again")
+    }
+
+    /// A look-alike made on another device AFTER this device's lost
+    /// create: the retry must still take its own copy.
+    func test_aLostCreateTakesItsOwnCopyNotALaterLookAlike() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Same", libraryID: "lib", bookIDs: ["a"]))
+        server.loseTheNextCreateAnswer()
+        await goOnline()
+        let mineOnServer = try XCTUnwrap(server.lists.first?.id)
+        try await Task.sleep(for: .milliseconds(30))
+        let theirs = server.add(kind: "playlists", name: "Same", books: ["a"])
+        lists.add(bookIDs: ["b"], to: try XCTUnwrap(lists.list(id: made.id)))
+        await outbox.flush()
+        lists.refresh()
+        XCTAssertEqual(lists.list(id: made.id)?.serverID, mineOnServer)
+        XCTAssertEqual(server.lists.first { $0.id == theirs }?.books, ["a"], "the other device's list is untouched")
+        XCTAssertEqual(server.lists.first { $0.id == mineOnServer }?.books, ["a", "b"])
+    }
+
+    /// The same, and the list is then deleted here: with two lists that
+    /// fit, neither is deleted, because one is another device's.
+    func test_aDeleteAfterALostCreateNeverRemovesAnotherDevicesLookAlike() async throws {
+        let made = try XCTUnwrap(lists.create(kind: .playlist, name: "Same", libraryID: "lib", bookIDs: ["a"]))
+        server.loseTheNextCreateAnswer()
+        await goOnline()
+        try await Task.sleep(for: .milliseconds(30))
+        let theirs = server.add(kind: "playlists", name: "Same", books: ["a"])
+        lists.delete(try XCTUnwrap(lists.list(id: made.id)))
+        await outbox.flush()
+        XCTAssertTrue(server.lists.contains { $0.id == theirs }, "the other device's list survives")
+        XCTAssertNil(try database.list(key: made.id), "the row here is cleared")
+        XCTAssertEqual(outbox.waitingCount, 0)
     }
 
     func test_anOrderThatIsNotOfThisListIsIgnored() async throws {

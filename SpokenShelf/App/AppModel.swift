@@ -747,7 +747,7 @@ final class AppModel {
     /// cache, before any sync) and after each sync brings new books.
     func preloadCovers() {
         guard LibraryService.coverBase != nil, !cache.books.isEmpty else { return }
-        let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: defaults)
+        let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
                                  isDownloaded: { self.downloads.isComplete($0) })

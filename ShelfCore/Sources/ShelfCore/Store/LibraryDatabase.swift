@@ -14,7 +14,7 @@ public final class LibraryDatabase: Sendable {
     let writer: SQLiteConnection
     let url: URL
 
-    static let schemaVersion: Int64 = 3
+    static let schemaVersion: Int64 = 4
 
     /// Which lists were changed on this device, and when in the order of
     /// such changes. A sync notes where that order stands before asking
@@ -141,7 +141,7 @@ public final class LibraryDatabase: Sendable {
     CREATE TABLE IF NOT EXISTS lists (
         key TEXT PRIMARY KEY, serverId TEXT, kind TEXT NOT NULL, libraryId TEXT NOT NULL,
         name TEXT NOT NULL, description TEXT, state TEXT NOT NULL DEFAULT 'saved', createdAt INTEGER NOT NULL DEFAULT 0,
-        sentName TEXT, sentBooks TEXT
+        sentName TEXT, sentBooks TEXT, sentAt INTEGER
     );
     CREATE INDEX IF NOT EXISTS lists_library ON lists(libraryId);
     CREATE TABLE IF NOT EXISTS list_books (

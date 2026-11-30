@@ -266,6 +266,30 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertEqual(onPad.count, SettingsSync.mostEntries)
     }
 
+    /// With more entries than are kept, a speed set on a device whose
+    /// clock is behind must not be the first one dropped.
+    func test_aNewSpeedOnADeviceWithASlowClockSurvivesTheCap() async {
+        let (phone, phoneSync) = device()
+        let suite = "settings-sync-test-\(UUID().uuidString)"
+        suites.append(suite)
+        let pad = UserDefaults(suiteName: suite)!
+        let padSync = SettingsSync(defaults: pad, cloud: account.device(), keys: [], perEntry: [SpeedStore.speedKey],
+                                   now: { [unowned self] in self.clock.addingTimeInterval(-3600) })
+        phoneSync.start()
+        padSync.start()
+        var speeds: [String: Double] = [:]
+        for index in 0..<SettingsSync.mostEntries { speeds["book-\(index)"] = 1.5 }
+        phone.set(speeds, forKey: SpeedStore.speedKey)
+        await settle()
+        var onPad = pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double] ?? [:]
+        XCTAssertEqual(onPad.count, SettingsSync.mostEntries)
+        onPad["just-set"] = 2.0
+        pad.set(onPad, forKey: SpeedStore.speedKey)
+        await settle()
+        XCTAssertEqual((pad.dictionary(forKey: SpeedStore.speedKey) as? [String: Double])?["just-set"], 2.0)
+        XCTAssertEqual((phone.dictionary(forKey: SpeedStore.speedKey) as? [String: Double])?["just-set"], 2.0)
+    }
+
     func test_aSpeedRemovedOnOneDeviceStaysRemovedWhenTheOtherAddsAnother() async {
         let (phone, phoneSync) = device()
         let (pad, padSync) = device()

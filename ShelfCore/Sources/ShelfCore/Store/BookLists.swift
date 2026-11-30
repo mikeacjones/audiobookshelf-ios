@@ -286,17 +286,26 @@ extension LibraryServiceTransport {
                 // An earlier attempt went out and its answer never came.
                 // If it reached the server there is a list with the name
                 // and books that attempt carried (not the list's present
-                // ones: it may have been edited since), made since this
-                // one and not tied to any other list here. That is it:
-                // take it, do not make a twin.
-                // Of several that fit, the newest: a look-alike made on
-                // another device is older than the one this device's own
-                // request just made. "Since this one" allows ten minutes
-                // for the two clocks to disagree.
+                // ones: it may have been edited since), not tied to any
+                // other list here, made about when the attempt was sent.
                 let taken = Set(try database.linkedServerListIDs())
-                serverID = try await service.lists(list.kind, libraryID: list.libraryID).filter {
-                    $0.name == sent.name && $0.bookIDs == sent.bookIDs && ($0.createdAt ?? 0) >= list.createdAt - 600_000 && !taken.contains($0.id)
-                }.max { ($0.createdAt ?? 0) < ($1.createdAt ?? 0) }?.id
+                let fits = try await service.lists(list.kind, libraryID: list.libraryID).filter {
+                    $0.name == sent.name && $0.bookIDs == sent.bookIDs && !taken.contains($0.id)
+                        && abs(($0.createdAt ?? 0) - sent.at) <= 600_000
+                }
+                if list.state == .deleting, fits.count > 1 {
+                    // Deleted here, and more than one list fits: one may
+                    // be another device's that only looks the same. A
+                    // list that may be someone else's is never deleted on
+                    // a guess; this device's copy, if the server made
+                    // one, is left there.
+                    try database.deleteList(key: key)
+                    return
+                }
+                // Of several that fit, the one made nearest to when the
+                // attempt was sent: a look-alike made on another device
+                // before or after is further off.
+                serverID = fits.min { abs(($0.createdAt ?? 0) - sent.at) < abs(($1.createdAt ?? 0) - sent.at) }?.id
             }
             if list.state == .deleting {
                 // Deleted here after an attempt went out: its copy goes.
@@ -307,8 +316,9 @@ extension LibraryServiceTransport {
             if serverID == nil {
                 // What is about to be sent is written down first, so a
                 // retry knows what to look for.
-                try database.markListSending(key: key, name: list.name, bookIDs: list.bookIDs)
-                sent = (list.name, list.bookIDs)
+                let at = PlaybackProgressStore.nowMillis()
+                try database.markListSending(key: key, name: list.name, bookIDs: list.bookIDs, at: at)
+                sent = (list.name, list.bookIDs, at)
                 serverID = try await service.createList(list.kind, libraryID: list.libraryID, name: list.name, bookIDs: list.bookIDs).id
             }
             guard let serverID else { return }
@@ -372,15 +382,16 @@ extension LibraryDatabase {
     }
 
     /// Notes that the list's create is going out, and what it carries.
-    func markListSending(key: String, name: String, bookIDs: [String]) throws {
+    func markListSending(key: String, name: String, bookIDs: [String], at: Int64) throws {
         let books = String(data: try JSONEncoder().encode(bookIDs), encoding: .utf8) ?? "[]"
-        try writer.run("UPDATE lists SET state = 'sending', sentName = ?, sentBooks = ? WHERE key = ?", [.text(name), .text(books), .text(key)])
+        try writer.run("UPDATE lists SET state = 'sending', sentName = ?, sentBooks = ?, sentAt = ? WHERE key = ?",
+                       [.text(name), .text(books), .int(at), .text(key)])
     }
 
     /// What the list's create carried when it last went out, if it has.
-    func sentList(key: String) throws -> (name: String, bookIDs: [String])? {
-        try writer.query("SELECT sentName, sentBooks FROM lists WHERE key = ? AND sentName IS NOT NULL", [.text(key)]) { row in
-            (row.text(0), (try? JSONDecoder().decode([String].self, from: Data(row.text(1).utf8))) ?? [])
+    func sentList(key: String) throws -> (name: String, bookIDs: [String], at: Int64)? {
+        try writer.query("SELECT sentName, sentBooks, sentAt FROM lists WHERE key = ? AND sentName IS NOT NULL", [.text(key)]) { row in
+            (row.text(0), (try? JSONDecoder().decode([String].self, from: Data(row.text(1).utf8))) ?? [], row.int(2))
         }.first
     }
 
