@@ -1078,6 +1078,15 @@ public final class PlayerEngine {
         onPositionSaved?(item.id)
     }
 
+    /// The loaded book as the library now has it: renamed, matched, or
+    /// given a new cover on the server. The player shows it so, on
+    /// screen and on the lock screen; nothing about playback changes.
+    public func loadedBookChanged(_ item: LibraryItem) {
+        guard let loaded = loadedItem, loaded.id == item.id, loaded != item else { return }
+        loadedItem = item
+        nowPlaying?.refreshMetadata()
+    }
+
     // MARK: - Teardown
 
     public func teardown() {

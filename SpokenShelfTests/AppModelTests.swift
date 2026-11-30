@@ -571,11 +571,86 @@ final class LiveUpdatesTests: XCTestCase {
 
     func test_aBurstOfLibraryEventsBecomesOneRefresh() async throws {
         var refreshes = 0
-        live.refreshLibrary = { refreshes += 1 }
+        live.refreshLibrary = { _ in refreshes += 1 }
         for _ in 0..<25 { live.handle(.libraryChanged) }
         live.handle(.listsChanged)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(refreshes, 1)
+    }
+
+    func test_changedBooksAreReadAgainByThemselvesInOneRefresh() async throws {
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged(["a"]))
+        live.handle(.libraryChanged)
+        live.handle(.booksChanged(["b", "a"]))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.books(["a", "b"])])
+
+        // Nothing named: as before, a look for what is new.
+        live.handle(.listsChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.last, .quick, "the books of the last refresh are not asked for again")
+    }
+
+    /// One edit a second for half a minute held every change back
+    /// until the last: each announcement began the quiet wait again.
+    func test_aSteadyRunOfChangesIsNotHeldBackUntilItEnds() async throws {
+        live = LiveUpdates(model: model, debounce: .milliseconds(80), longestWait: .milliseconds(250))
+        live.isApplyingForTests = true
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        for step in 0..<30 {
+            live.handle(.booksChanged(["book-\(step)"]))
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertGreaterThanOrEqual(asked.count, 2, "acted on while the run went on")
+        try await Task.sleep(for: .milliseconds(300))
+        let named = asked.reduce(into: Set<String>()) { all, refresh in
+            if case .books(let ids) = refresh { all.formUnion(ids) }
+        }
+        XCTAssertEqual(named.count, 30, "and every book named was asked for, once the run ended")
+    }
+
+    /// The book in the player is a copy made when it was loaded.
+    func test_theBookInThePlayerIsShownAsTheLibraryNowHasIt() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let other = try XCTUnwrap(model.cache.books.last)
+        await model.player.load(item: book)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(book)) as? [String: Any])
+        var media = try XCTUnwrap(json["media"] as? [String: Any])
+        var metadata = try XCTUnwrap(media["metadata"] as? [String: Any])
+        metadata["title"] = "Renamed"
+        media["metadata"] = metadata
+        json["media"] = media
+        let renamed = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+
+        model.player.loadedBookChanged(renamed)
+        XCTAssertEqual(model.player.loadedItem?.title, "Renamed")
+        XCTAssertEqual(model.player.state, .ready, "nothing about playback changes")
+        model.player.loadedBookChanged(other)
+        XCTAssertEqual(model.player.loadedItem?.id, book.id, "another book's change is not this one's")
+
+        // After the library is read, the player's copy is the library's.
+        model.showLoadedBookAsTheLibraryHasIt()
+        XCTAssertEqual(model.player.loadedItem?.title, book.title)
+    }
+
+    func test_aScanReadsEveryBookOnceAndNotAgainWhileItGoesOn() async throws {
+        live = LiveUpdates(model: model, debounce: .milliseconds(40), everythingGap: .milliseconds(600))
+        live.isApplyingForTests = true
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "first-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.everything], "too many to read one by one")
+
+        // The scan goes on: the next read of everything waits its turn.
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "second-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.count, 1)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(asked, [.everything, .everything])
     }
 
     func test_reconnectingAfterAGapCatchesUpButTheFirstConnectionDoesNot() async throws {
