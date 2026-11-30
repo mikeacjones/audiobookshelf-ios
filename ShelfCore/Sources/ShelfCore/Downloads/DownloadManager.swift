@@ -213,7 +213,14 @@ public final class DownloadManager {
     /// Stops the book's transfers but keeps what was downloaded: finished
     /// files stay, and running ones leave resume data so `resume(id:)`
     /// continues where they stopped.
-    public func pause(id: String) {
+    ///
+    /// - Parameter keepingResumeData: false when the sign-in the
+    ///   transfers were made under is ending. What the system keeps to
+    ///   resume a transfer holds its whole request, token included: kept,
+    ///   a token from an ended sign-in would stay on disk and be sent
+    ///   again when the download is taken up. Without it the files that
+    ///   were part-way start again; finished files stay.
+    public func pause(id: String, keepingResumeData: Bool = true) {
         guard var record = store.record(for: id), record.isActive else { return }
         waitingToRetry = waitingToRetry.filter { $0.recordID != id }
         for (key, taskID) in running where key.recordID == id {
@@ -221,6 +228,10 @@ public final class DownloadManager {
             if localTaskIDs.contains(taskID) {
                 // A local copy finishes on its own; its result is dropped.
                 localTaskIDs.remove(taskID)
+                continue
+            }
+            guard keepingResumeData else {
+                transport.cancel(taskID: taskID, producingResumeData: false) { _ in }
                 continue
             }
             awaitingResumeData.insert(key)
@@ -234,17 +245,49 @@ public final class DownloadManager {
         record.parts = record.parts?.map { part in
             var part = part
             if part.state == .downloading { part.state = .queued }
+            // Nothing to go on from: a file that was part-way counts
+            // as not begun.
+            if !keepingResumeData, part.state != .complete { part.downloadedBytes = 0 }
             return part
+        }
+        if !keepingResumeData {
+            store.removeResumeData(recordID: id)
+            tokens.removeValue(forKey: id)
+            record.progressHighWater = nil
+            record.recomputeBytes()
         }
         record.status = .paused
         store.upsert(record)
         pump()
     }
 
+    /// Lets go of what a paused or failed download kept of the sign-in
+    /// it was made under: its token, and resume data, which holds one.
+    public func forgetSignIn(id: String) {
+        guard var record = store.record(for: id), !record.isActive else { return }
+        tokens.removeValue(forKey: id)
+        guard store.hasResumeData(recordID: id) else { return }
+        store.removeResumeData(recordID: id)
+        record.parts = record.parts?.map { part in
+            var part = part
+            if part.state != .complete { part.downloadedBytes = 0 }
+            return part
+        }
+        record.progressHighWater = nil
+        record.recomputeBytes()
+        store.upsert(record)
+    }
+
     /// Continues a paused or failed download. Parts with resume data pick
     /// up where they stopped; a failed book starts its files afresh.
-    public func resume(id: String, allowsCellular: Bool? = nil) {
+    ///
+    /// - Parameter token: the sign-in token as it is now. The one the
+    ///   download began with may be from a sign-in since ended: after a
+    ///   sign-out and back in, or a relaunch, it is refused, or worse,
+    ///   still taken for a while by a server that should not see it.
+    public func resume(id: String, allowsCellular: Bool? = nil, token: String? = nil) {
         guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
+        if let token, !token.isEmpty { tokens[id] = token }
         if record.parts == nil { record.parts = record.resolvedParts }
         let wasFailed = record.status == .failed
         record.parts = record.parts?.map { part in
