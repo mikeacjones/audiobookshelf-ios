@@ -362,7 +362,11 @@ final class AppModel {
     func willEnterForeground() async {
         guard isSignedIn else { return }
         // A password the server refused in a bad moment may be accepted now.
+        let wasEnded = auth.sessionEnded
         await auth.retryEndedSession()
+        // Signed in again just now: the app picks up as after any
+        // sign-in, which does all of what follows.
+        if wasEnded, !auth.sessionEnded { return }
         removeFinishedDownloads()
         await syncNow()
         liveUpdates.start()
@@ -441,6 +445,11 @@ final class AppModel {
     // MARK: Playback actions
 
     /// Whether a book can be played right now: downloaded, or online.
+    /// Why a book that is not downloaded cannot be played right now.
+    var notPlayableNote: String {
+        auth.sessionEnded ? "Not downloaded. Sign in again to play it." : "Not downloaded. You can play it when you're back online."
+    }
+
     func isPlayable(_ item: LibraryItem) -> Bool {
         // With the session ended the server will not serve a stream any
         // more than it would offline.

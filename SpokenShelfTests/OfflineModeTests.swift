@@ -341,6 +341,114 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNotEqual(user.id, "offline")
     }
 
+    /// A launch where the server refuses the token and gives no verdict
+    /// on renewing it: the account opens as it does offline, with its
+    /// tokens. It used to open on the sign-in screen.
+    func test_aLaunchWithNoVerdictOpensTheAccountAndKeepsItsTokens() async throws {
+        let cases: [(refresh: Int, login: Int)] = [(401, 503), (401, 429), (500, 200), (500, 401)]
+        for answers in cases {
+            let (auth, keychain) = try makeAuth(password: "hunter2")
+            auth.keepsAccountWhenSessionEnds = true
+            try keychain.set("access-old", for: Keychain.Key.accessToken)
+            try keychain.set("refresh-old", for: Keychain.Key.refreshToken)
+            OfflineURLProtocol.handler = { request in
+                switch request.url?.path {
+                case "/auth/refresh": return (answers.refresh, Data())
+                case "/login": return (answers.login, Data())
+                default: return (401, Data())
+                }
+            }
+            await auth.restore()
+            guard case .signedIn = auth.state else { return XCTFail("\(answers): the account, not the sign-in screen") }
+            XCTAssertFalse(auth.sessionEnded, "\(answers)")
+            XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-old", "\(answers)")
+        }
+    }
+
+    /// No refresh token and no password: a refused access token is all
+    /// there is, and its refusal is the end.
+    func test_aRefusedTokenWithNothingToRenewItEndsTheSession() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        XCTAssertTrue(auth.sessionEnded)
+    }
+
+    /// A saved password the server goes on refusing is tried less and
+    /// less often, then not at all: not once for every time the app is
+    /// opened.
+    func test_aRefusedSavedPasswordIsNotTriedEveryTimeTheAppIsOpened() async throws {
+        let (auth, keychain) = try makeAuth(password: "changed-on-the-server")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        nonisolated(unsafe) var logins = 0
+        OfflineURLProtocol.handler = { request in
+            if request.url?.path == "/login" { logins += 1 }
+            return (401, Data())
+        }
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        auth.now = { clock }
+        await auth.restore()
+        XCTAssertTrue(auth.sessionEnded)
+        XCTAssertEqual(logins, 1, "the refusal that ended it")
+        for _ in 0..<5 { await auth.retryEndedSession() }
+        XCTAssertEqual(logins, 2, "once more at once, in case the refusal was a passing one, and then not")
+        // Across a relaunch too.
+        let (relaunched, _) = try makeAuth(keychain: keychain)
+        relaunched.keepsAccountWhenSessionEnds = true
+        relaunched.now = { clock }
+        await relaunched.restore()
+        XCTAssertEqual(logins, 2)
+        // A week of opening the app every ten minutes.
+        for _ in 0..<1000 {
+            clock += 600
+            await relaunched.retryEndedSession()
+        }
+        XCTAssertEqual(logins, 6, "a minute, ten, an hour and a day later, and then no more")
+    }
+
+    /// The refresh token is refused and the password gets no answer:
+    /// a burst of requests does not each try both again.
+    func test_aRenewalWithNoVerdictIsNotRepeatedForEveryRequest() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        nonisolated(unsafe) var renewals = 0
+        OfflineURLProtocol.handler = { request in
+            switch request.url?.path {
+            case "/auth/refresh": renewals += 1; return (401, Data())
+            case "/login": renewals += 1; return (429, Data())
+            default: return (401, Data())
+            }
+        }
+        for _ in 0..<5 { _ = await auth.recoverToken(rejected: "access-old") }
+        XCTAssertEqual(renewals, 2, "one refresh and one sign-in, not five of each")
+    }
+
+    /// With the session ended nothing is sent: there is no token to
+    /// send it with.
+    func test_nothingIsSentWhileTheSessionIsEnded() async throws {
+        let (auth, keychain) = try makeAuth()
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        XCTAssertTrue(auth.sessionEnded)
+        nonisolated(unsafe) var sent = 0
+        OfflineURLProtocol.statusCode = nil
+        OfflineURLProtocol.handler = { _ in sent += 1; return (200, Self.meJSON) }
+        do {
+            let _: AuthUser = try await auth.client.get("/api/me")
+            XCTFail("held")
+        } catch APIError.transport {
+        } catch { XCTFail("as with no connection, not \(error)") }
+        XCTAssertEqual(sent, 0)
+    }
+
     func test_signingInAgainReplacesTheSavedPasswordOnlyWhenTheServerAcceptsIt() async throws {
         let (auth, keychain) = try makeAuth(password: "old-password")
         auth.keepsAccountWhenSessionEnds = true

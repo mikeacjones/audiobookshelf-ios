@@ -63,6 +63,9 @@ public final class AuthStore {
         client.authRecovery = { [weak self] rejected in
             await self?.recoverToken(rejected: rejected)
         }
+        // With the session ended there is no token to send: nothing goes
+        // out until there is a session again.
+        client.isHeld = { [keychain] in keychain.get(Keychain.Key.sessionEnded) != nil }
         return client
     }
 
@@ -102,15 +105,23 @@ public final class AuthStore {
             // A borrowed token ran out and the lender is away. The session
             // is not over: it resumes when the lender can be asked.
             state = .signedIn(user: offlineUser)
-        } catch APIError.http(let status, _) where status == 401 || status == 403 {
-            // The attempt to renew has already run; if it found the
-            // session over and the account is to be kept, it said so.
-            if !sessionEnded { state = .signedOut }
         } catch APIError.transport {
             state = .signedIn(user: offlineUser)
         } catch {
-            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            state = .signedOut
+            // Refused, or an answer that says nothing (a server error, a
+            // proxy's page). The attempt to renew has already run: if it
+            // found the session over, it said so, and the account is
+            // signed out or kept as it is set to be. If it got no
+            // verdict, the tokens are still here and this is no time to
+            // show a sign-in screen over an account that may be fine:
+            // carry on as when offline, and the next request asks again.
+            if sessionEnded {
+                // Ended and kept: endSession has set the state.
+            } else if keepsAccountWhenSessionEnds, self.token != nil {
+                state = .signedIn(user: offlineUser)
+            } else {
+                state = .signedOut
+            }
         }
     }
 
@@ -175,6 +186,8 @@ public final class AuthStore {
     }
 
     private func sessionBegan() {
+        keychain.delete(Keychain.Key.passwordRefused)
+        renewalPausedUntil = nil
         keychain.delete(Keychain.Key.sessionEnded)
         sessionEnded = false
     }
@@ -184,9 +197,42 @@ public final class AuthStore {
     /// proxy answering 401 for everything while it restarted), and the
     /// listener should not have to type a password that was right all
     /// along. Called at launch and on return to the foreground.
+    ///
+    /// A password the server goes on refusing is tried less and less
+    /// often and then not at all (after the ending: at once, since the
+    /// refusal may have been a passing one, then a minute, ten, an hour,
+    /// a day), so that an account with a changed password does not
+    /// send a failed sign-in every time the app is opened, which a
+    /// server may answer by locking the account out.
     public func retryEndedSession() async {
         guard sessionEnded else { return }
+        let refusals = passwordRefusals
+        guard refusals.count <= Self.retryGaps.count else { return }
+        let gap = refusals.count == 0 ? 0 : Self.retryGaps[refusals.count - 1]
+        // (A session ended with no password refused has none saved, and
+        // the try does nothing.)
+        guard now().timeIntervalSince(refusals.last) >= gap else { return }
         _ = await reauthenticateWithSavedPassword()
+    }
+
+    /// How long after each refusal of the saved password the next quiet
+    /// try may be made. After the last, none is.
+    static let retryGaps: [TimeInterval] = [0, 60, 600, 3600, 86400]
+    static let renewalPause: TimeInterval = 30
+    @ObservationIgnored private var renewalPausedUntil: Date?
+    /// The clock, for tests.
+    @ObservationIgnored public var now: () -> Date = { Date() }
+
+    /// How many times in a row the server has refused the saved
+    /// password, and when it last did. Kept across launches.
+    private var passwordRefusals: (count: Int, last: Date) {
+        let parts = (keychain.get(Keychain.Key.passwordRefused) ?? "").split(separator: "|")
+        guard parts.count == 2, let count = Int(parts[0]), let at = TimeInterval(parts[1]) else { return (0, .distantPast) }
+        return (count, Date(timeIntervalSince1970: at))
+    }
+
+    private func notePasswordRefused() {
+        try? keychain.set("\(passwordRefusals.count + 1)|\(now().timeIntervalSince1970)", for: Keychain.Key.passwordRefused)
     }
 
     /// Signs in again to the same server as the same user, with a
@@ -345,8 +391,14 @@ public final class AuthStore {
     }
 
     private func refreshOrReauthenticate() async -> String? {
+        // After a renewal that got no verdict, not again for a little
+        // while: every request in a burst would otherwise each cost a
+        // refresh and a sign-in against a server that is already busy.
+        if let until = renewalPausedUntil, now() < until { return nil }
         let epoch = sessionEpoch
-        var refreshRefused = false
+        // With no refresh token there is nothing to refuse: the access
+        // token's refusal is the server's word.
+        var refreshRefused = refreshToken == nil
         if let refresh = refreshToken {
             switch await exchange(refreshToken: refresh) {
             case .token(let token): return token
@@ -366,7 +418,11 @@ public final class AuthStore {
         // again. With none, a refused refresh token is the end.
         case .unavailable: over = refreshRefused && !hasPassword
         }
-        if over, epoch == sessionEpoch { endSession() }
+        if over, epoch == sessionEpoch {
+            endSession()
+        } else {
+            renewalPausedUntil = now().addingTimeInterval(Self.renewalPause)
+        }
         return nil
     }
 
@@ -405,6 +461,7 @@ public final class AuthStore {
             }
             return user.bearerToken.map(RefreshOutcome.token) ?? .unavailable
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
+            notePasswordRefused()
             return .rejected
         } catch {
             return .unavailable
