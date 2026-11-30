@@ -48,7 +48,8 @@ final class UnifiedLibrary {
         guard !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
-        for account in accounts where account.id != activeID {
+        // Asked each time round: the listener may switch while this runs.
+        for account in accounts where account.id != activeID && account.id != AppModel.current?.environment.id {
             let environment = AccountEnvironment.live(id: account.id)
             let auth = environment.auth()
             await auth.restore()

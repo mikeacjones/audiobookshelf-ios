@@ -51,7 +51,15 @@ struct RootView: View {
             #if DEBUG
             model.auth.debugEndSessionIfRequested()
             #endif
+            // An account's sign-in store outlives the model: coming back
+            // to an account already shown in this run, it is signed in
+            // before this starts, the state does not change, and the
+            // change below is never seen. The model still has to pick
+            // up as after a sign-in (sync, live updates, the rest).
+            var wasSignedIn = false
+            if case .signedIn = model.auth.state { wasSignedIn = true }
             await model.auth.restore()
+            if wasSignedIn, case .signedIn = model.auth.state { Task { await model.didSignIn() } }
             if model.isDemo, case .signedOut = model.auth.state {
                 await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
             }
