@@ -665,7 +665,9 @@ final class AppModel {
         }
         // Before the record is written: stopping the player saves its
         // place, and the record written below must be the last word.
-        if player.loadedItem?.id == item.id, finished { player.loadedBookWasMarkedPlayed() }
+        if player.loadedItem?.id == item.id {
+            if finished { player.loadedBookWasMarkedPlayed() } else { player.loadedBookWasMarkedUnplayed() }
+        }
         player.progressStore.save(itemId: item.id, duration: item.duration, currentTime: finished ? item.duration : 0,
                                   isFinished: finished, pendingSync: false, updatedAt: now)
         if player.loadedItem?.id == item.id, !finished {

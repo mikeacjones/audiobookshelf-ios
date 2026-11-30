@@ -112,6 +112,15 @@ final class AppModelTests: XCTestCase {
         let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: model.player.loadedItem?.id)
         XCTAssertFalse(after.continueListening.contains { $0.id == book.id })
 
+        // Marked unplayed straight after: back at the start, and the
+        // player's saves say unfinished, not finished at nought.
+        model.markFinished(book, false)
+        model.player.saveNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, false)
+        model.markFinished(book, true)
+        model.player.saveNow()
+
         // Played again by the listener, it is a book in progress again.
         model.player.play()
         model.player.saveNow()

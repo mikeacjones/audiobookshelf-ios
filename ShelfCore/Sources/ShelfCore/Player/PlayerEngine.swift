@@ -909,6 +909,11 @@ public final class PlayerEngine {
         if isPlaying { pause() }
     }
 
+    /// And marked as unplayed: its saves say unfinished again.
+    public func loadedBookWasMarkedUnplayed() {
+        loadedIsMarkedPlayed = false
+    }
+
     @ObservationIgnored private var loadedIsMarkedPlayed = false
 
     @discardableResult
