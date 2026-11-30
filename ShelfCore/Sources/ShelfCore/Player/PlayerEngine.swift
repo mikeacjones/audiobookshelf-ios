@@ -283,6 +283,7 @@ public final class PlayerEngine {
         state = .loading
         loadedItem = item
         loadedIsMarkedPlayed = false
+        mustSayUnfinished = false
         lastError = nil
         session = nil
         duration = Self.sane(item.duration) ?? 0
@@ -686,8 +687,16 @@ public final class PlayerEngine {
 
     public func play(applyingSmartRewind: Bool) {
         // Playing a book again is the listener's word that it is not
-        // done with after all.
-        loadedIsMarkedPlayed = false
+        // done with after all. Said at once, and to the server in so
+        // many words: what is saved for the book until now is "finished,
+        // at the end", and left to be sent it would be taken for where
+        // the book stands.
+        if loadedIsMarkedPlayed {
+            loadedIsMarkedPlayed = false
+            mustSayUnfinished = true
+            saveLocal()
+            requestSync()
+        }
         pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
@@ -915,6 +924,10 @@ public final class PlayerEngine {
     }
 
     @ObservationIgnored private var loadedIsMarkedPlayed = false
+    /// The next report of the position also says, outright, that the
+    /// book is not finished. A report through the open session leaves
+    /// "finished" to the server's own rule.
+    @ObservationIgnored private var mustSayUnfinished = false
 
     @discardableResult
     private func saveLocal(finished: Bool = false) -> PlaybackProgressRecord? {
@@ -995,8 +1008,10 @@ public final class PlayerEngine {
             // On a session sync the server decides "finished" from the
             // library's thresholds, so reaching the end is also sent
             // explicitly.
-            if !sessionSynced || finished {
+            let saysUnfinished = mustSayUnfinished && !record.isFinished
+            if !sessionSynced || finished || saysUnfinished {
                 try await svc.updateProgress(itemId: item.id, update: record.update)
+                if saysUnfinished { mustSayUnfinished = false }
             }
             if progressStore.record(for: item.id)?.updatedAt == record.updatedAt {
                 progressStore.markSynced(itemId: item.id)
@@ -1016,7 +1031,9 @@ public final class PlayerEngine {
         upload.liveSessionID = { [weak self] in self?.sessionIsOpen == true ? self?.session?.id : nil }
         upload.loadedItem = { [weak self] in self?.loadedItem }
         upload.serverWasNewer = { [weak self] server in
-            guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying, abs(server.currentTime - self.currentTime) > 1 else { return }
+            guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying else { return }
+            if server.isFinished { return self.loadedBookIsFinishedOnTheServer() }
+            guard abs(server.currentTime - self.currentTime) > 1 else { return }
             self.seek(to: server.currentTime, cause: .reload)
         }
         upload.positionSaved = { [weak self] id in self?.onPositionSaved?(id) }
@@ -1068,14 +1085,30 @@ public final class PlayerEngine {
     /// own. Recorded in the position history, so it can be taken back.
     public func adopt(serverProgress server: MediaProgress) {
         guard let item = loadedItem, server.libraryItemId == item.id, !isPlaying, state != .loading else { return }
-        guard abs(server.currentTime - currentTime) > 1 else { return }
         if let local = progressStore.record(for: item.id) {
             guard !local.pendingSync, let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > local.updatedAt else { return }
         }
+        if server.isFinished {
+            guard !loadedIsMarkedPlayed else { return }
+            progressStore.save(serverProgress: server)
+            loadedBookIsFinishedOnTheServer()
+            onPositionSaved?(item.id)
+            return
+        }
+        guard abs(server.currentTime - currentTime) > 1 else { return }
         history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
         progressStore.save(serverProgress: server)
         seek(to: server.currentTime, cause: .reload)
         onPositionSaved?(item.id)
+    }
+
+    /// The server has the loaded book as finished, by this device's own
+    /// mark coming back or by another device's. A finished book is
+    /// stored as standing at its end, and the player does not go there:
+    /// it stays where it stands, as a book marked played does, so that
+    /// playing it again carries on from the place the listener knows.
+    private func loadedBookIsFinishedOnTheServer() {
+        loadedIsMarkedPlayed = true
     }
 
     // MARK: - Teardown
@@ -1090,6 +1123,8 @@ public final class PlayerEngine {
         AudioSession.deactivate()
         state = .idle
         loadedItem = nil
+        loadedIsMarkedPlayed = false
+        mustSayUnfinished = false
         session = nil
         chapters = []
         currentTime = 0

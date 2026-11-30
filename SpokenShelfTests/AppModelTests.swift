@@ -128,6 +128,99 @@ final class AppModelTests: XCTestCase {
                        "the player's own record says unfinished once more")
     }
 
+    /// Marked played, moved about in, then played: it plays from where
+    /// the listener left the player, not from the end of the book.
+    func test_playAfterMarkingPlayedAndMovingAboutStartsWhereThePlayerStands() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.player.isPlaying)
+        let length = model.player.duration
+
+        model.markFinished(book, true)
+        model.player.seek(to: 30)
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.skipForward()
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.setRate(1.5)
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.seek(to: 40)
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        await model.willEnterForeground()
+        let stood = model.player.currentTime
+        XCTAssertLessThan(stood, length - 5, "still where the listener put it, while it is marked played")
+
+        model.player.play()
+        for _ in 0..<50 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 5, "plays on from there")
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, false)
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime ?? 0, stood, accuracy: 6, "and Continue shows it there")
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 6, "nor does a sync afterwards move it")
+    }
+
+    private func playTheFirstBookInContinue() async throws -> ShelfCore.LibraryItem {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.player.isPlaying)
+        return book
+    }
+
+    private func finishedOnTheServer(_ book: ShelfCore.LibraryItem, at lastUpdate: Int64) -> MediaProgress {
+        MediaProgress(id: "p", libraryItemId: book.id, episodeId: nil, duration: model.player.duration, progress: 1,
+                      currentTime: model.player.duration, isFinished: true, hideFromContinueListening: nil,
+                      lastUpdate: lastUpdate, startedAt: nil, finishedAt: lastUpdate)
+    }
+
+    /// The mark comes back from the server as "finished, at the end",
+    /// later by the server's clock than what is saved here. The player
+    /// was being dragged to the end by it.
+    func test_theMarkComingBackFromTheServerDoesNotMoveThePlayerToTheEnd() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.markFinished(book, true)
+        model.player.seek(to: 30)
+        await model.player.waitForPendingServerCalls()
+        let later = PlaybackProgressStore.nowMillis() + 60_000
+        model.player.adopt(serverProgress: finishedOnTheServer(book, at: later))
+        XCTAssertEqual(model.player.currentTime, 30, accuracy: 1)
+
+        // And found newer than a save still waiting to be sent.
+        model.player.progressStore.save(itemId: book.id, duration: model.player.duration, currentTime: model.player.duration,
+                                        isFinished: true, pendingSync: true, updatedAt: 1000)
+        await model.player.syncPendingProgress()
+        XCTAssertEqual(model.player.currentTime, 30, accuracy: 1)
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, true)
+    }
+
+    /// Finished on another device while it stands paused here: it stays
+    /// where it stands, and what the player saves no longer says
+    /// unfinished, which undid the other device's mark.
+    func test_aBookFinishedElsewhereStaysWhereItStandsAndStaysFinished() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        let stood = model.player.currentTime
+        model.player.adopt(serverProgress: finishedOnTheServer(book, at: PlaybackProgressStore.nowMillis() + 60_000))
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 0.5)
+        // What the app does on its way to the background.
+        model.player.saveNow()
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, true)
+        // Played again, it is in progress again from there.
+        model.player.play()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, false)
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 2)
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)
