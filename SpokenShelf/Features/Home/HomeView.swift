@@ -13,6 +13,7 @@ struct HomeView: View {
     @Environment(UpNextQueue.self) private var queue
     @Environment(PlayerEngine.self) private var player
     @Environment(SettingsStore.self) private var settings
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// One section's shelf; nothing when the section is empty.
     @ViewBuilder
@@ -67,6 +68,15 @@ struct HomeView: View {
         }
         .navigationTitle("Home")
         .toolbar {
+            // Only where it would change something: with shelves on show,
+            // and not at the accessibility text sizes, where Home is a
+            // list whatever is chosen.
+            if !sections.isEmpty, !settings.homeLayout.shown(offline: cache.isOffline).isEmpty, !typeSize.isAccessibilitySize {
+                ToolbarItem(placement: .topBarTrailing) {
+                    @Bindable var settings = settings
+                    BookLayoutToggle(showsList: $settings.homeShowsList)
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
                     model.isSettingsPresented = true
@@ -242,17 +252,19 @@ struct Shelf: View {
     }
 }
 
-/// A shelf's books: covers side by side to scroll through, or, at the
-/// accessibility text sizes, one book to a row. Under a cover of fixed
-/// width a title at those sizes gets a few letters a line; a row gives it
-/// the width of the screen.
+/// A shelf's books: covers side by side to scroll through, or one book
+/// to a row. Rows when the listener chose a list for Home, and always at
+/// the accessibility text sizes: under a cover of fixed width a title at
+/// those sizes gets a few letters a line; a row gives it the width of
+/// the screen.
 private struct ShelfBooks: View {
     let items: [LibraryItem]
     let removal: BookMenu.Removal?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(SettingsStore.self) private var settings
 
     var body: some View {
-        if typeSize.isAccessibilitySize {
+        if typeSize.isAccessibilitySize || settings.homeShowsList {
             LazyVStack(alignment: .leading, spacing: Spacing.m) {
                 ForEach(items) { item in
                     BookLink(item: item) { BookRow(item: item) }
@@ -266,7 +278,10 @@ private struct ShelfBooks: View {
                     ForEach(items) { item in
                         BookLink(item: item) {
                             BookGridCell(item: item)
-                                .frame(width: CoverSize.shelf)
+                                // Two covers and a good part of a third
+                                // across whatever width there is, so the
+                                // shelf always shows there is more.
+                                .containerRelativeFrame(.horizontal) { width, _ in CoverSize.shelf(in: width) }
                         }
                         .bookMenu(item, removal: removal)
                     }

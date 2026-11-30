@@ -97,6 +97,19 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(s.appearance, .system)
     }
 
+    /// Two covers and a real part of a third across every width the app
+    /// runs at, so a shelf never looks like it holds only two books.
+    func test_homeShelfCoversLeaveAThirdInSightOnEveryWidth() {
+        for width: CGFloat in [320, 375, 378, 390, 393, 402, 420, 430, 440] {
+            let cover = CoverSize.shelf(in: width)
+            let third = Spacing.l + 2 * (cover + Spacing.l)
+            XCTAssertGreaterThanOrEqual(width - third, 24, "\(width): \(width - third) points of the third cover")
+            XCTAssertLessThan(third, width, "\(width)")
+            XCTAssertGreaterThanOrEqual(cover, 120)
+        }
+        XCTAssertGreaterThan(CoverSize.shelf(in: 393), 132, "larger than they were")
+    }
+
     func test_appearanceMapsToInterfaceStyle() {
         XCTAssertEqual(AppearanceMode.system.interfaceStyle, .unspecified)
         XCTAssertEqual(AppearanceMode.light.interfaceStyle, .light)
