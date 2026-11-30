@@ -55,7 +55,10 @@ final class FakeLibraryServer: @unchecked Sendable {
             }
             if shouldFail { return (-1, Data()) }
             let limit = Int(query["limit"] ?? "50")!, page = Int(query["page"] ?? "0")!
-            let sorted = books.sorted { $0.updatedAt > $1.updatedAt }
+            // As the real server: it orders by when a book was added when
+            // asked to, and for a key it does not know ("updatedAt") it
+            // answers in an order of its own, which is not by change.
+            let sorted = query["sort"] == "addedAt" ? books.sorted { ($0.addedAt, $0.id) > ($1.addedAt, $1.id) } : books.sorted { $0.title < $1.title }
             let slice = Array(sorted.dropFirst(page * limit).prefix(limit))
             return json(["results": slice.map(Self.itemJSON), "total": sorted.count, "limit": limit, "page": page])
         case "/api/libraries/lib/filterdata":
@@ -116,35 +119,94 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(cache.books.count, 8)
     }
 
-    func test_cursorAdvancesSoLaterSyncsFetchOnlyChanges() async throws {
-        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
+    private func sync(full: Bool, pageSize: Int = 3) async throws -> LibrarySync.Report {
+        try await LibrarySync(database: database, pageSize: pageSize).sync(service: service, full: full)
+    }
+
+    func test_laterSyncsFetchOnlyTheBooksAddedSince() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
         _ = try await sync()
         XCTAssertEqual(try database.syncState(libraryID: "lib")?.cursor, 8)
 
-        server.books[2].title = "Renamed"
-        server.books[2].updatedAt = 20
-        server.books.append(.init(id: "b9", title: "New", updatedAt: 21))
+        server.books.append(.init(id: "b9", title: "New", updatedAt: 21, addedAt: 21))
         let before = server.pageRequests
         let report = try await sync()
-        XCTAssertEqual(report.booksUpserted, 2)
+        XCTAssertEqual(report.booksUpserted, 1)
         XCTAssertEqual(server.pageRequests - before, 1, "stops at the first page reaching the cursor")
-        XCTAssertEqual(try database.book(id: "b3")?.title, "Renamed")
         XCTAssertNotNil(try database.book(id: "b9"))
         XCTAssertEqual(try database.syncState(libraryID: "lib")?.cursor, 21)
     }
 
-    func test_deletionsAreReconciledOnceADay() async throws {
-        let start = Date()
-        server.books = (1...5).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0)) }
-        _ = try await sync(now: start)
+    /// The fault this replaces: the sync asked for books newest-changed
+    /// first, which the server cannot do, and stopped at the first book
+    /// on the first page that was not new. In a library of more than one
+    /// page a new book elsewhere in the server's own order was not seen
+    /// until the next day's full pass.
+    func test_aNewBookIsFoundWhereverItFallsInTheServersOwnOrder() async throws {
+        server.books = (1...20).map { .init(id: "b\($0)", title: String(format: "Book %02d", $0), updatedAt: Int64($0), addedAt: Int64($0)) }
+        _ = try await sync()
+        // Last by title, and so on the last page of an unordered answer.
+        server.books.append(.init(id: "new", title: "Zebra", updatedAt: 100, addedAt: 100))
+        _ = try await sync()
+        XCTAssertNotNil(try database.book(id: "new"))
+    }
+
+    /// A book the server stamps as added before the newest one here (a
+    /// file with an old date, or a clock set back) is not ahead of the
+    /// cursor. The count gives it away, and everything is read again.
+    func test_aBookAddedBehindTheCursorIsFoundBecauseTheCountDiffers() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0) + 10) }
+        _ = try await sync()
+        server.books.append(.init(id: "old", title: "Old Stamp", updatedAt: 5, addedAt: 5))
+        _ = try await sync()
+        XCTAssertNotNil(try database.book(id: "old"))
+        // And a removal is seen the same way, without waiting a day.
         server.books.removeAll { $0.id == "b2" }
-
-        _ = try await sync(now: start.addingTimeInterval(3600))
-        XCTAssertNotNil(try database.book(id: "b2"), "no full pass within a day")
-
-        let report = try await sync(now: start.addingTimeInterval(25 * 3600))
+        let report = try await sync()
         XCTAssertEqual(report.booksDeleted, 1)
         XCTAssertNil(try database.book(id: "b2"))
+    }
+
+    /// A change to a book already here does not move it in any order the
+    /// server can give. It comes with a full pass: the daily one, or the
+    /// refresh the listener asks for.
+    func test_aChangeToABookAlreadyHereComesWithARefreshTheListenerAsksFor() async throws {
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        _ = try await sync()
+        server.books[2].title = "Renamed"
+        server.books[2].updatedAt = 20
+        _ = try await sync()
+        XCTAssertEqual(try database.book(id: "b3")?.title, "Book 3", "not by the quick pass")
+        _ = try await sync(full: true)
+        XCTAssertEqual(try database.book(id: "b3")?.title, "Renamed")
+    }
+
+    /// A removal changes the count, with or without a new book beside
+    /// it, so it is seen at the next sync and not a day later.
+    func test_aRemovedBookIsGoneAtTheNextSyncEvenWhenAnotherWasAdded() async throws {
+        let start = Date()
+        server.books = (1...5).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        _ = try await sync(now: start)
+        server.books.removeAll { $0.id == "b2" }
+        server.books.append(.init(id: "b6", title: "Book 6", updatedAt: 6, addedAt: 6))
+        let report = try await sync(now: start.addingTimeInterval(3600))
+        XCTAssertEqual(report.booksDeleted, 1)
+        XCTAssertNil(try database.book(id: "b2"))
+        XCTAssertNotNil(try database.book(id: "b6"))
+    }
+
+    /// With nothing added or removed, the quick pass reads one page and
+    /// the daily full pass reads them all.
+    func test_aFullPassRunsOnceADay() async throws {
+        let start = Date()
+        server.books = (1...8).map { .init(id: "b\($0)", title: "Book \($0)", updatedAt: Int64($0), addedAt: Int64($0)) }
+        _ = try await sync(now: start)
+        var before = server.pageRequests
+        _ = try await sync(now: start.addingTimeInterval(3600))
+        XCTAssertEqual(server.pageRequests - before, 1)
+        before = server.pageRequests
+        _ = try await sync(now: start.addingTimeInterval(25 * 3600))
+        XCTAssertEqual(server.pageRequests - before, 3, "8 books in pages of 3")
     }
 
     func test_interruptedFirstSyncLeavesAConsistentCacheAndFinishesNextTime() async throws {

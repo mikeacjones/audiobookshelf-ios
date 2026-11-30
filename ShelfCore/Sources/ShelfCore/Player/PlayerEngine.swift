@@ -282,6 +282,7 @@ public final class PlayerEngine {
         sessionTask?.cancel()
         state = .loading
         loadedItem = item
+        loadedIsMarkedPlayed = false
         lastError = nil
         session = nil
         duration = Self.sane(item.duration) ?? 0
@@ -340,6 +341,7 @@ public final class PlayerEngine {
     public func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
         guard loadedItem == nil else { return }
         loadedItem = item
+        loadedIsMarkedPlayed = false
         duration = Self.sane(item.duration) ?? 0
         currentTime = Self.sane(localPosition(for: item.id) ?? 0) ?? 0
         coverURL = service().coverURL(itemId: item.id)
@@ -683,6 +685,9 @@ public final class PlayerEngine {
     }
 
     public func play(applyingSmartRewind: Bool) {
+        // Playing a book again is the listener's word that it is not
+        // done with after all.
+        loadedIsMarkedPlayed = false
         pausedByListenerAt = nil
         if needsLoadOnPlay, let item = loadedItem {
             state = .loading
@@ -893,9 +898,28 @@ public final class PlayerEngine {
         saveLocal()
     }
 
+    /// The listener marked the loaded book as played. It stops, and
+    /// until it is played again every save of its place says finished:
+    /// the player otherwise saves where it stands, as unfinished, on the
+    /// pause and every few seconds while playing, and that newer record
+    /// undid the mark a moment after it was made.
+    public func loadedBookWasMarkedPlayed() {
+        guard loadedItem != nil else { return }
+        loadedIsMarkedPlayed = true
+        if isPlaying { pause() }
+    }
+
+    /// And marked as unplayed: its saves say unfinished again.
+    public func loadedBookWasMarkedUnplayed() {
+        loadedIsMarkedPlayed = false
+    }
+
+    @ObservationIgnored private var loadedIsMarkedPlayed = false
+
     @discardableResult
     private func saveLocal(finished: Bool = false) -> PlaybackProgressRecord? {
         guard let item = loadedItem, duration > 0 else { return nil }
+        let finished = finished || loadedIsMarkedPlayed
         let record = progressStore.save(
             itemId: item.id,
             duration: duration,

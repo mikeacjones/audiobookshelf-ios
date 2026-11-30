@@ -150,8 +150,10 @@ final class DemoServerTests: XCTestCase {
         let byDuration = try await service.items(libraryId: libraryID, limit: 0, sort: "media.duration").results.map(\.duration)
         XCTAssertEqual(byDuration, byDuration.sorted())
 
-        let byUpdate = try await service.items(libraryId: libraryID, limit: 0, sort: "updatedAt").results.compactMap(\.updatedAt)
-        XCTAssertEqual(byUpdate, byUpdate.sorted())
+        // As the real server: "updatedAt" is not an order it knows, and
+        // it answers in its default one, by title.
+        let byUpdate = try await service.items(libraryId: libraryID, limit: 0, sort: "updatedAt").results.map(\.title)
+        XCTAssertEqual(byUpdate, byTitle)
     }
 
     func test_minifiedItemsCarryTheListingFields() async throws {
