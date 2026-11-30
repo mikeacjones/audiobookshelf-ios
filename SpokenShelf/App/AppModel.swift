@@ -361,6 +361,8 @@ final class AppModel {
 
     func willEnterForeground() async {
         guard isSignedIn else { return }
+        // A password the server refused in a bad moment may be accepted now.
+        await auth.retryEndedSession()
         removeFinishedDownloads()
         await syncNow()
         liveUpdates.start()
@@ -440,14 +442,16 @@ final class AppModel {
 
     /// Whether a book can be played right now: downloaded, or online.
     func isPlayable(_ item: LibraryItem) -> Bool {
-        downloads.isComplete(item.id) || !cache.isOffline
+        // With the session ended the server will not serve a stream any
+        // more than it would offline.
+        downloads.isComplete(item.id) || (!cache.isOffline && !auth.sessionEnded)
     }
 
     /// Starts a book (or resumes the loaded one) without opening the
     /// player.
     func play(_ item: LibraryItem, at position: Double? = nil, cause: SeekCause = .chapter) {
         guard isPlayable(item) else {
-            showToast("Not downloaded — available when you're back online")
+            showToast(auth.sessionEnded ? "Not downloaded. Sign in again to play it." : "Not downloaded — available when you're back online")
             return
         }
         PerfSignpost.beginResume()
@@ -661,6 +665,10 @@ final class AppModel {
 
     /// Starts or resumes the transfer; the rules have already had their say.
     private func beginDownload(_ item: LibraryItem, automatic: Bool) {
+        guard !auth.sessionEnded else {
+            if !automatic { showToast("Sign in again to download.") }
+            return
+        }
         reportedDownloadFailures.remove(item.id)
         if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
             // Paused or failed: carry on from what is already on disk.

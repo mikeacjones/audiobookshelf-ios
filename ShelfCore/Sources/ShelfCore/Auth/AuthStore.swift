@@ -81,7 +81,9 @@ public final class AuthStore {
             if keepsAccountWhenSessionEnds, keychain.get(Keychain.Key.sessionEnded) != nil, serverStore.config.baseURL != nil {
                 sessionEnded = true
                 state = .signedIn(user: offlineUser)
+                await retryEndedSession()
             } else {
+                keychain.delete(Keychain.Key.sessionEnded)
                 state = .signedOut
             }
             return
@@ -175,6 +177,38 @@ public final class AuthStore {
     private func sessionBegan() {
         keychain.delete(Keychain.Key.sessionEnded)
         sessionEnded = false
+    }
+
+    /// With the session ended and a password still saved: tries it once
+    /// more, quietly. The server may have refused it in a bad moment (a
+    /// proxy answering 401 for everything while it restarted), and the
+    /// listener should not have to type a password that was right all
+    /// along. Called at launch and on return to the foreground.
+    public func retryEndedSession() async {
+        guard sessionEnded else { return }
+        _ = await reauthenticateWithSavedPassword()
+    }
+
+    /// Signs in again to the same server as the same user, with a
+    /// password typed now. The saved password is replaced only once the
+    /// server has accepted the new one.
+    public func signInAgain(password: String) async {
+        lastError = nil
+        let config = serverStore.config
+        sessionEpoch += 1
+        let epoch = sessionEpoch
+        do {
+            let user = try await login(username: config.username, password: password)
+            guard epoch == sessionEpoch else { return }
+            try serverStore.save(url: config.url, username: config.username, password: password)
+            try store(user)
+            sessionBegan()
+            state = .signedIn(user: AuthUser(from: user))
+        } catch APIError.http(let status, _) where status == 401 || status == 403 {
+            lastError = "That password wasn't accepted."
+        } catch {
+            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+        }
     }
 
     // MARK: - A borrowed session
@@ -312,24 +346,27 @@ public final class AuthStore {
 
     private func refreshOrReauthenticate() async -> String? {
         let epoch = sessionEpoch
-        var definitive = false
+        var refreshRefused = false
         if let refresh = refreshToken {
             switch await exchange(refreshToken: refresh) {
             case .token(let token): return token
             case .unavailable: return nil
-            case .rejected: definitive = true
+            case .rejected: refreshRefused = true
             }
         }
+        let hasPassword = serverStore.storedPassword()?.isEmpty == false && !serverStore.config.username.isEmpty
+        let over: Bool
         switch await reauthenticateWithSavedPassword() {
         case .token(let token): return token
-        case .rejected: definitive = true
-        case .unavailable: break
+        // The server said no to the password itself.
+        case .rejected: over = true
+        // Not tried, or tried and not answered (the server busy, or out
+        // of reach). With a saved password that is no verdict: the
+        // session is not ended on a guess, and the next request asks
+        // again. With none, a refused refresh token is the end.
+        case .unavailable: over = refreshRefused && !hasPassword
         }
-        if definitive, epoch == sessionEpoch {
-            // The server has refused both the refresh token and the saved
-            // password: the session is over.
-            endSession()
-        }
+        if over, epoch == sessionEpoch { endSession() }
         return nil
     }
 
@@ -361,6 +398,11 @@ public final class AuthStore {
             let user = try await login(username: username, password: password)
             guard epoch == sessionEpoch else { return .unavailable }
             try store(user)
+            // A session that had been ended has one again.
+            if sessionEnded {
+                sessionBegan()
+                state = .signedIn(user: AuthUser(from: user))
+            }
             return user.bearerToken.map(RefreshOutcome.token) ?? .unavailable
         } catch APIError.http(let status, _) where status == 401 || status == 403 {
             return .rejected
@@ -374,9 +416,16 @@ public final class AuthStore {
     /// access tokens outlive anything a test can do to them. Launch with
     /// `-debugEndSession`.
     public func debugEndSessionIfRequested() {
-        guard ProcessInfo.processInfo.arguments.contains("-debugEndSession"), token != nil else { return }
+        // Once per launch, and with the saved password gone too, as when
+        // the server has refused it: the account first on screen, not
+        // every account the app goes on to open.
+        guard ProcessInfo.processInfo.arguments.contains("-debugEndSession"), token != nil, !Self.debugDidEndSession else { return }
+        Self.debugDidEndSession = true
+        keychain.delete(Keychain.Key.password)
         endSession()
     }
+
+    private static var debugDidEndSession = false
 
     /// Auto-signs-in using env vars if present. For simulator smoke tests only.
     /// Launch via: SIMCTL_CHILD_SPOKENSHELF_DEBUG_URL=... SIMCTL_CHILD_SPOKENSHELF_DEBUG_USER=...

@@ -42,13 +42,18 @@ struct SignInAgainSheet: View {
     @State private var password = ""
     @State private var isSubmitting = false
     @State private var confirmSignOut = false
+    /// Whether the server offers single sign-on; asked when the sheet opens.
+    @State private var offersSingleSignOn = false
 
     var body: some View {
         let config = auth.serverStore.config
         NavigationStack {
             ThemedForm {
                 Section {
-                    LabeledContent("Server", value: config.primaryURL?.host() ?? config.url)
+                    // With the port: two servers on one host are different servers.
+                    LabeledContent("Server", value: config.primaryURL.map { url in
+                        url.host().map { host in url.port.map { "\(host):\($0)" } ?? host } ?? config.url
+                    } ?? config.url)
                     LabeledContent("User", value: config.username)
                     SecureField("Password", text: $password)
                         .textContentType(.password)
@@ -60,9 +65,11 @@ struct SignInAgainSheet: View {
                         Text(error).foregroundStyle(.red)
                     }
                 }
-                Section {
-                    Button("Use Single Sign-On") { Task { await signInWithSingleSignOn() } }
-                        .disabled(isSubmitting)
+                if offersSingleSignOn {
+                    Section {
+                        Button("Use Single Sign-On") { Task { await signInWithSingleSignOn() } }
+                            .disabled(isSubmitting)
+                    }
                 }
                 Section {
                     Button("Sign Out", role: .destructive) { confirmSignOut = true }
@@ -76,6 +83,9 @@ struct SignInAgainSheet: View {
                         }
                 }
             }
+            .task { offersSingleSignOn = await auth.serverOffersOpenID(url: config.url) }
+            // Signed in again, here or quietly with the saved password.
+            .onChange(of: auth.sessionEnded) { _, ended in if !ended { dismiss() } }
             .navigationTitle("Sign In Again")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -93,31 +103,15 @@ struct SignInAgainSheet: View {
         guard !password.isEmpty, !isSubmitting else { return }
         isSubmitting = true
         defer { isSubmitting = false }
-        let config = auth.serverStore.config
-        await auth.signIn(url: config.url, username: config.username, password: password)
-        await finish()
+        await auth.signInAgain(password: password)
     }
 
     private func signInWithSingleSignOn() async {
         isSubmitting = true
         defer { isSubmitting = false }
-        let expected = auth.serverStore.config.username
-        await auth.signInWithOpenID(url: auth.serverStore.config.url)
-        // The provider decides who signs in. Someone else's session must
-        // not be laid over this account's library and unsent changes.
-        if !auth.sessionEnded, auth.serverStore.config.username.caseInsensitiveCompare(expected) != .orderedSame {
-            model.showToast("That is a different user. Signed out.")
-            dismiss()
-            model.signOut()
-            return
-        }
-        await finish()
-    }
-
-    private func finish() async {
-        guard !auth.sessionEnded else { return }
-        dismiss()
-        // The same account, with a session again: pick up where it was.
-        await model.didSignIn()
+        // Only as the user this account is: the provider decides who
+        // signs in, and someone else's session is refused, not laid over
+        // this account's library and unsent changes.
+        await auth.signInWithOpenID(url: auth.serverStore.config.url, expecting: auth.serverStore.config.username)
     }
 }

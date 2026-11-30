@@ -294,6 +294,74 @@ final class OfflineAuthTests: XCTestCase {
         XCTAssertNil(keychain.get(Keychain.Key.sessionEnded))
     }
 
+    /// The refresh token is refused and the saved password gets no
+    /// verdict (the server is busy, or cannot be reached): the session
+    /// is not ended on that. It used to be, with a good password saved.
+    func test_aRefusedRefreshWithAPasswordThatGotNoAnswerDoesNotEndTheSession() async throws {
+        for status in [429, 503] {
+            let (auth, keychain) = try makeAuth(password: "hunter2")
+            auth.keepsAccountWhenSessionEnds = true
+            try keychain.set("access-old", for: Keychain.Key.accessToken)
+            try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+            OfflineURLProtocol.handler = { request in
+                switch request.url?.path {
+                case "/auth/refresh": return (401, Data())
+                case "/login": return (status, Data())
+                default: return (401, Data())
+                }
+            }
+            _ = await auth.recoverToken(rejected: "access-old")
+            XCTAssertFalse(auth.sessionEnded, "\(status): no verdict on the password")
+            XCTAssertEqual(keychain.get(Keychain.Key.refreshToken), "refresh-expired", "\(status): nothing thrown away")
+        }
+    }
+
+    /// Ended in a bad moment (everything answered 401 while a proxy
+    /// restarted), with the right password still saved: the next launch
+    /// signs in again by itself.
+    func test_anEndedSessionWithAGoodSavedPasswordRecoversAtTheNextLaunch() async throws {
+        let (auth, keychain) = try makeAuth(password: "hunter2")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        XCTAssertTrue(auth.sessionEnded, "the server refused the password too")
+
+        OfflineURLProtocol.statusCode = nil
+        OfflineURLProtocol.handler = { request in
+            request.url?.path == "/login" ? (200, Self.loginJSON(access: "access-new", refresh: "refresh-new")) : (200, Self.meJSON)
+        }
+        let (relaunched, _) = try makeAuth(keychain: keychain)
+        relaunched.keepsAccountWhenSessionEnds = true
+        await relaunched.restore()
+        XCTAssertFalse(relaunched.sessionEnded, "the saved password was good all along")
+        XCTAssertEqual(relaunched.token, "access-new")
+        guard case .signedIn(let user) = relaunched.state else { return XCTFail("signed in") }
+        XCTAssertNotEqual(user.id, "offline")
+    }
+
+    func test_signingInAgainReplacesTheSavedPasswordOnlyWhenTheServerAcceptsIt() async throws {
+        let (auth, keychain) = try makeAuth(password: "old-password")
+        auth.keepsAccountWhenSessionEnds = true
+        try keychain.set("access-old", for: Keychain.Key.accessToken)
+        try keychain.set("refresh-expired", for: Keychain.Key.refreshToken)
+        OfflineURLProtocol.statusCode = 401
+        await auth.restore()
+        await auth.signInAgain(password: "typo")
+        XCTAssertEqual(keychain.get(Keychain.Key.password), "old-password", "a password the server refused is not saved")
+        XCTAssertEqual(auth.lastError, "That password wasn't accepted.")
+        XCTAssertTrue(auth.sessionEnded)
+
+        OfflineURLProtocol.statusCode = nil
+        OfflineURLProtocol.handler = { request in
+            request.url?.path == "/login" ? (200, Self.loginJSON(access: "access-new", refresh: "refresh-new")) : (200, Self.meJSON)
+        }
+        await auth.signInAgain(password: "new-password")
+        XCTAssertFalse(auth.sessionEnded)
+        XCTAssertEqual(keychain.get(Keychain.Key.password), "new-password")
+    }
+
     func test_aWrongPasswordWhenSigningInAgainKeepsTheAccountAndSaysWhy() async throws {
         let (auth, keychain) = try makeAuth()
         auth.keepsAccountWhenSessionEnds = true

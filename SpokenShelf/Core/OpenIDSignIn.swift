@@ -158,16 +158,26 @@ extension AuthStore {
         return status?.authMethods?.contains("openid") == true
     }
 
-    func signInWithOpenID(url: String) async {
+    /// - Parameter expecting: when signing in again to an account that
+    ///   is already on this phone, the user it must be. The provider
+    ///   decides who signs in; anyone else's session is not taken, and
+    ///   nothing of theirs is stored.
+    func signInWithOpenID(url: String, expecting: String? = nil) async {
         guard let base = ServerConfig.normalize(url) else { return }
         lastError = nil
         do {
             let user = try await OpenIDSignIn(base: base, headers: serverStore.customHeaders).run()
+            if let expecting, user.username.caseInsensitiveCompare(expecting) != .orderedSame {
+                lastError = "That signed in as \(user.username). Sign in as \(expecting), or sign out of this account first."
+                return
+            }
             try completeExternalSignIn(url: url, user: user)
         } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
             // The user closed the sheet: nothing to say.
         } catch {
-            lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            // A server's error page is not a message for a person.
+            lastError = message.contains("<") ? "Single sign-on didn't work on this server." : message
         }
     }
 }
