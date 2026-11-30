@@ -724,7 +724,10 @@ enum DemoServer {
     }
 
     private static func cover(_ id: String) -> DemoResponse {
-        guard let url = catalog.coverURL(bookID: id), let data = try? Data(contentsOf: url) else { return .notFound }
+        // A copy of a book made for another account ("id~account") has
+        // the book's own cover.
+        guard let book = catalog.book(id: id.components(separatedBy: "~").first ?? id) else { return .notFound }
+        let data = DemoCovers.jpeg(for: book)
         return DemoResponse(status: 200, headers: ["Content-Type": "image/jpeg", "Content-Length": String(data.count)], body: data)
     }
 

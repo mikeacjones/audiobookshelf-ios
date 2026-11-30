@@ -27,6 +27,12 @@ settings:
     SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD: NO
     SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD: NO
     SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+  configs:
+    Release:
+      # For size. The app's own code is screens and bookkeeping, not
+      # tight loops; measured on the 2026-11 build this took 13% off the
+      # iPhone executable and 17% off the watch's.
+      SWIFT_OPTIMIZATION_LEVEL: -Osize
 targets:
   SpokenShelf:
     type: application
@@ -34,6 +40,9 @@ targets:
     deploymentTarget: "26.1"
     sources:
       - path: SpokenShelf
+        # Notes for people reading the repository, not for the bundle.
+        excludes:
+          - "**/*.md"
     info:
       path: SpokenShelf/Info.plist
       properties:
@@ -172,6 +181,10 @@ targets:
     deploymentTarget: "26.1"
     sources:
       - path: SpokenShelfWatchWidgets
+      # The one type the widget shares with the watch app, compiled in.
+      # Linking the whole of ShelfCore for it made the widget 4.9 MB,
+      # all but 0.3 MB of it code the widget never runs.
+      - path: ShelfCore/Sources/ShelfCore/Watch/WatchWidgetSnapshot.swift
     info:
       path: SpokenShelfWatchWidgets/Info.plist
       properties:
@@ -180,8 +193,6 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    dependencies:
-      - package: ShelfCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: tv.cruzjones.spokenshelf.watchkitapp.widgets

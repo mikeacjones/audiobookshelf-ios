@@ -201,13 +201,6 @@ struct DemoCatalog: Sendable {
         return Self.bundle.url(forResource: source.resource, withExtension: source.ext)
     }
 
-    static func coverResourceName(bookID: String) -> String { "demo-cover-\(bookID)" }
-
-    func coverURL(bookID: String) -> URL? {
-        let original = bookID.components(separatedBy: "~").first ?? bookID
-        return Self.bundle.url(forResource: Self.coverResourceName(bookID: original), withExtension: "jpg")
-    }
-
     // MARK: - Derived values
 
     /// One audio file of a book, in playback order.
