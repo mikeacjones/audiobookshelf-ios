@@ -74,12 +74,12 @@ struct SignInAgainSheet: View {
                 Section {
                     Button("Sign Out", role: .destructive) { confirmSignOut = true }
                         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                            Button("Sign Out and Remove Downloads", role: .destructive) {
+                            Button("Sign Out", role: .destructive) {
                                 dismiss()
                                 model.signOut()
                             }
                         } message: {
-                            Text("This removes the library, downloads and anything not yet sent to the server from this phone.")
+                            Text("Downloads stay on this device. Listening not yet synced is kept and sent when you sign in again.")
                         }
                 }
             }

@@ -386,6 +386,7 @@ final class AppModel {
         updateCoverBase()
         startNetworkMonitor()
         await resolveServerAddress()
+        resumeDownloadsPausedBySignOut()
         await syncNow()
         // Only now, with the first sync done: never on the way to the
         // first frame.
@@ -609,6 +610,7 @@ final class AppModel {
     }
 
     func signOut() {
+        pauseDownloadsForSignOut()
         liveUpdates.stop()
         player.teardown()
         defaults.removeObject(forKey: Self.lastItemKey)
@@ -630,6 +632,39 @@ final class AppModel {
         canUploadCovers = false
         defaults.removeObject(forKey: Self.canUploadCoversKey)
         bookLists.refresh()
+    }
+
+    // MARK: Downloads across a sign-out
+
+    @ObservationIgnored private static let pausedBySignOutKey = "downloads.pausedBySignOut"
+
+    /// Signing out keeps what is downloaded and stops what was coming
+    /// in: a transfer carries its own token, and left alone it went on
+    /// taking files from the server after the sign-in screen was up.
+    /// Which ones were stopped, and whose they were, is kept, so the
+    /// same listener signing in again gets them going without asking.
+    private func pauseDownloadsForSignOut() {
+        let ids = downloads.active.map(\.id)
+        // Nothing of this sign-in is left with them: see `pause`.
+        for id in ids { downloadManager.pause(id: id, keepingResumeData: false) }
+        // Nor with those paused before: they are taken up, if ever,
+        // under another sign-in.
+        for record in downloads.records.values where record.status == .paused { downloadManager.forgetSignIn(id: record.id) }
+        if let identity = accountIdentity, !ids.isEmpty {
+            defaults.set(["identity": identity, "ids": ids], forKey: Self.pausedBySignOutKey)
+        } else {
+            defaults.removeObject(forKey: Self.pausedBySignOutKey)
+        }
+    }
+
+    /// Carries on the downloads the last sign-out stopped, for the
+    /// listener who was signed in then. Anyone else leaves them paused:
+    /// their addresses are the other account's.
+    func resumeDownloadsPausedBySignOut() {
+        guard let saved = defaults.dictionary(forKey: Self.pausedBySignOutKey), accountIdentity != nil else { return }
+        defaults.removeObject(forKey: Self.pausedBySignOutKey)
+        guard saved["identity"] as? String == accountIdentity, let ids = saved["ids"] as? [String] else { return }
+        for id in ids where downloads.record(for: id)?.status == .paused { resumeDownload(id: id) }
     }
 
     /// A book this device can show and play: in the library on screen, or
@@ -788,7 +823,7 @@ final class AppModel {
         reportedDownloadFailures.remove(item.id)
         if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
             // Paused or failed: carry on from what is already on disk.
-            downloadManager.resume(id: item.id, allowsCellular: settings.downloadOverCellular)
+            downloadManager.resume(id: item.id, allowsCellular: settings.downloadOverCellular, token: auth.token)
             return
         }
         let manager = downloadManager
@@ -828,7 +863,7 @@ final class AppModel {
         guard !auth.sessionEnded else { return showToast("Sign in again to download.") }
         reportedDownloadFailures.remove(id)
         automaticDownloads.listenerRequested(id)
-        downloadManager.resume(id: id, allowsCellular: settings.downloadOverCellular)
+        downloadManager.resume(id: id, allowsCellular: settings.downloadOverCellular, token: auth.token)
     }
 
     /// Gives a download up: the transfer stops and what came in is deleted.
