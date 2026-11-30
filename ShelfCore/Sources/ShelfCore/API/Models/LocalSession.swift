@@ -100,3 +100,17 @@ public struct LocalSessionsResponse: Decodable, Sendable {
     }
     public let results: [Result]
 }
+
+/// A listening session as the server holds it: what is needed to tell
+/// whether listening it was sent has arrived.
+public struct ServerSession: Decodable, Sendable {
+    public let id: String
+    public let timeListening: Double?
+    public let currentTime: Double?
+    /// When the session began, in milliseconds, by the server's clock.
+    public let startedAt: Int64?
+}
+
+struct ServerSessionsResponse: Decodable {
+    let sessions: [ServerSession]
+}

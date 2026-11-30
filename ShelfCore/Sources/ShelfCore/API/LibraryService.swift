@@ -204,6 +204,15 @@ public struct LibraryService: Sendable {
         try await client.post("/api/session/local-all", body: LocalSessionsRequest(sessions: sessions))
     }
 
+    /// The user's most recent listening sessions as the server holds
+    /// them, newest first.
+    public func recentSessions(limit: Int = 50) async throws -> [ServerSession] {
+        let response: ServerSessionsResponse = try await client.get(
+            "/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: String(limit))]
+        )
+        return response.sessions
+    }
+
     public func closeSession(sessionId: String, body: SessionCloseBody) async throws {
         _ = try await client.post("/api/session/\(sessionId)/close", body: body) as EmptyResponse
     }
