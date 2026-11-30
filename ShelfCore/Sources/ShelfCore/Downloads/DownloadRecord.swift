@@ -113,6 +113,11 @@ public struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
 
     /// Fraction of the book on disk, 0...1. Exactly 1 once completed, and
     /// never lower than a value already reported.
+    /// On the device or on its way there. A download that failed or was
+    /// paused is neither: wherever books are offered for download it is
+    /// offered again, and choosing it carries on from what it has.
+    public var isHereOrComing: Bool { status != .failed && status != .paused }
+
     public var progress: Double {
         if status == .completed { return 1 }
         let value = max(rawProgress, progressHighWater ?? 0)

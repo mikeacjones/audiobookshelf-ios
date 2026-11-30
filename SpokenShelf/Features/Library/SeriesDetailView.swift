@@ -18,7 +18,10 @@ struct SeriesDetailView: View {
     /// Three ways to download a series, or queue what is left.
     @ViewBuilder
     private func bulkMenu(_ reading: SeriesReading) -> some View {
-        let hasDownload: (String) -> Bool = { downloads.record(for: $0) != nil }
+        // On the device or on its way. A download that failed or was
+        // paused is neither: it is offered again, and choosing it
+        // carries on from what it already has.
+        let hasDownload: (String) -> Bool = { downloads.record(for: $0)?.isHereOrComing == true }
         let nextFew = reading.toDownload(limit: Self.downloadBatch, hasDownload: hasDownload)
         let unplayed = reading.toDownload(hasDownload: hasDownload)
         let everything = reading.books.filter { !hasDownload($0.id) }
@@ -301,7 +304,7 @@ private struct SeriesBookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded, time: time))\(isNext ? ", up next" : "")")
+        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id), time: time))\(isNext ? ", up next" : "")")
         .accessibilityAddTraits(.isButton)
     }
 
