@@ -82,6 +82,78 @@ final class LiveRedesignTests: XCTestCase {
         auth.signOut()
     }
 
+    /// A session's close reaches the server and its answer is lost, so
+    /// the phone still holds that listening as unsent; or the close never
+    /// arrived. Sent again later, the time is counted once either way.
+    func test_listeningOfAClosedSessionIsCountedOnceWhetherOrNotItsCloseArrived() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let book = try await untouchedBook(service)
+        var sessionIDs: [String] = []
+        func allTime() async throws -> Double {
+            let list: SessionList = try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")])
+            return list.sessions.filter { $0.libraryItemId == book.id }.compactMap(\.timeListening).reduce(0, +)
+        }
+        // Other tests may have left sessions on this book: count from here.
+        let before = try await allTime()
+        let existing = Set(((try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")])) as SessionList)
+            .sessions.map(\.id))
+        func listened() async throws -> Double { try await allTime() - before }
+        func upload(_ journal: ProgressJournal) -> ListeningUpload {
+            ListeningUpload(service: service, progress: PlaybackProgressStore(directory: tempDir.appendingPathComponent(UUID().uuidString)),
+                            journal: journal, deviceID: "spokenshelf-live-tests")
+        }
+        let now = PlaybackProgressStore.nowMillis()
+
+        // The close arrived; the phone never heard.
+        let arrived = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
+        sessionIDs.append(arrived.id)
+        try await service.closeSession(sessionId: arrived.id, body: SessionCloseBody(currentTime: 60, timeListened: 60, duration: book.duration))
+        let first = ProgressJournal(database: try LibraryDatabase.temporary())
+        first.append(itemID: book.id, position: 60, duration: book.duration, listened: 60, sessionID: arrived.id, sessionOpen: true, wallTime: now - 120_000)
+        await upload(first).sendListening()
+        XCTAssertTrue(first.unsynced().isEmpty, "known to have arrived")
+        var total = try await listened()
+        XCTAssertEqual(total, 60, accuracy: 1, "a minute listened is a minute counted")
+
+        // A sync arrived, then the close did not: 30 s more to send.
+        let lost = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
+        sessionIDs.append(lost.id)
+        try await service.syncSession(sessionId: lost.id, body: SessionSyncBody(currentTime: 100, timeListened: 40, duration: book.duration))
+        // Listened to after the sync the server acknowledged, so newer
+        // than the position that sync left on the server.
+        let after = PlaybackProgressStore.nowMillis() + 2_000
+        let second = ProgressJournal(database: try LibraryDatabase.temporary())
+        second.markSynced([second.append(itemID: book.id, position: 100, duration: book.duration, listened: 40, sessionID: lost.id, sessionOpen: true, wallTime: after - 1_000)])
+        second.append(itemID: book.id, position: 130, duration: book.duration, listened: 30, sessionID: lost.id, sessionOpen: true, wallTime: after)
+        await upload(second).sendListening()
+        total = try await listened()
+        XCTAssertEqual(total, 60 + 70, accuracy: 1, "forty the server had and thirty it had not")
+        // The app plays the book again on this device: the server lets
+        // go of anything it still held for it, and must not write an
+        // older copy over what was sent.
+        let next = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
+        sessionIDs.append(next.id)
+        total = try await listened()
+        XCTAssertEqual(total, 60 + 70, accuracy: 1, "still there after playing again")
+        // And the same again, as when that answer is lost too.
+        let again = ProgressJournal(database: try LibraryDatabase.temporary())
+        again.markSynced([again.append(itemID: book.id, position: 100, duration: book.duration, listened: 40, sessionID: lost.id, sessionOpen: true, wallTime: after - 1_000)])
+        again.append(itemID: book.id, position: 130, duration: book.duration, listened: 30, sessionID: lost.id, sessionOpen: true, wallTime: after)
+        await upload(again).sendListening()
+        total = try await listened()
+        XCTAssertEqual(total, 60 + 70, accuracy: 1, "sent twice, counted once")
+
+        let list: SessionList = try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")])
+        try? await service.closeSession(sessionId: next.id, body: SessionCloseBody(currentTime: 130, timeListened: 0, duration: book.duration))
+        for session in list.sessions where session.libraryItemId == book.id && !existing.contains(session.id) {
+            try? await auth.client.delete("/api/sessions/\(session.id)")
+        }
+        await removeProgress(of: book.id, auth)
+        auth.signOut()
+        _ = sessionIDs
+    }
+
     func test_offlineListeningReachesTheServerAsLocalSessions() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

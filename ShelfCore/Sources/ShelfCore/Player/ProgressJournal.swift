@@ -80,11 +80,59 @@ public final class ProgressJournal: Sendable {
     }
 
     /// Drops synced entries except the newest per book, which is kept as
-    /// the record of where the book was left.
-    public func compact() {
-        try? database.writer.run(
-            "DELETE FROM journal WHERE synced = 1 AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)"
-        )
+    /// the record of where the book was left, and what is needed to know
+    /// how much of a server session's listening the server has
+    /// acknowledged (`acknowledgedListening`): that session's entries of
+    /// the last two days as they are, and for older ones a single entry
+    /// holding their total. After a month that goes too.
+    public func compact(now: Int64 = PlaybackProgressStore.nowMillis()) {
+        let recent = now - Self.keepsEntries
+        let old = "synced = 1 AND sessionId IS NOT NULL AND wallTime < ?"
+        try? database.writer.transaction {
+            // Entries recorded outside any server session have nothing
+            // to answer for once sent.
+            try database.writer.run(
+                "DELETE FROM journal WHERE synced = 1 AND sessionId IS NULL AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)"
+            )
+            // A session's older entries become one, carrying their sum.
+            try database.writer.run(
+                """
+                UPDATE journal SET listened = (
+                    SELECT SUM(j.listened) FROM journal j WHERE j.sessionId = journal.sessionId AND j.synced = 1 AND j.wallTime < ?
+                )
+                WHERE \(old) AND seq = (
+                    SELECT MAX(j.seq) FROM journal j WHERE j.sessionId = journal.sessionId AND j.synced = 1 AND j.wallTime < ?
+                )
+                """,
+                [.int(recent), .int(recent), .int(recent)]
+            )
+            try database.writer.run(
+                """
+                DELETE FROM journal WHERE \(old)
+                AND seq NOT IN (SELECT MAX(seq) FROM journal WHERE \(old) GROUP BY sessionId)
+                AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)
+                """,
+                [.int(recent), .int(recent)]
+            )
+            try database.writer.run(
+                "DELETE FROM journal WHERE \(old) AND seq NOT IN (SELECT MAX(seq) FROM journal GROUP BY itemId)",
+                [.int(now - Self.keepsAcknowledged)]
+            )
+        }
+    }
+
+    /// How long a session's acknowledged entries are kept one by one.
+    static let keepsEntries: Int64 = 48 * 3_600_000
+    /// How long the journal knows what the server acknowledged for a
+    /// session at all.
+    static let keepsAcknowledged: Int64 = 30 * 24 * 3_600_000
+
+    /// The listening time recorded in a server session that the server
+    /// has acknowledged, from a sync or a close.
+    public func acknowledgedListening(sessionID: String) -> Double {
+        ((try? database.writer.query(
+            "SELECT COALESCE(SUM(listened), 0) FROM journal WHERE synced = 1 AND sessionId = ?", [.text(sessionID)], { $0.double(0) }
+        ))?.first) ?? 0
     }
 
     private static func entry(from row: SQLRow) -> JournalEntry {
@@ -114,9 +162,16 @@ public final class ProgressJournal: Sendable {
         return result
     }
 
-    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current) -> LocalSessionPayload? {
+    /// - Parameter continuing: a session the server already holds, which
+    ///   these entries were recorded in: its id, and the listening time
+    ///   the server has for it. The payload then updates that session,
+    ///   its time the server's plus these entries'. The server sets a
+    ///   known session's time to what it is sent, so sending this twice
+    ///   counts once.
+    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current,
+                               continuing: (id: String, timeListening: Double)? = nil) -> LocalSessionPayload? {
         guard let first = stretch.first, let last = stretch.last else { return nil }
-        let listened = stretch.reduce(0) { $0 + $1.listened }
+        let listened = stretch.reduce(0) { $0 + $1.listened } + (continuing?.timeListening ?? 0)
         let startedAt = first.wallTime - Int64(first.listened * 1000)
         let start = Date(timeIntervalSince1970: Double(startedAt) / 1000)
         let day = DateFormatter()
@@ -132,7 +187,7 @@ public final class ProgressJournal: Sendable {
         // account's journal numbers its entries from one, so the id also
         // carries the device and the moment: without them one account's
         // first session replaced another's.
-        let id = "local-\(first.itemID.prefix(36))-\(deviceID.prefix(8))-\(first.wallTime)-\(first.seq)"
+        let id = continuing?.id ?? "local-\(first.itemID.prefix(36))-\(deviceID.prefix(8))-\(first.wallTime)-\(first.seq)"
         return LocalSessionPayload(
             id: id,
             libraryId: item?.libraryId,
