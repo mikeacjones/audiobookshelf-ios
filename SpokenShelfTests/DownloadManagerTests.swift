@@ -88,6 +88,7 @@ final class FakeDownloadTransport: DownloadTransport {
 @MainActor
 private final class Calls {
     var rejected: [String?] = []
+    var answer: CheckedContinuation<String?, Never>?
 }
 
 @MainActor
@@ -317,6 +318,25 @@ final class DownloadManagerTests: XCTestCase {
         try start(manager, "book", parts: 1, token: "token-1")
         let header = await transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded)
         XCTAssertEqual(header, "Bearer token-2")
+    }
+
+    /// A sign-out stops the book and forgets its token while a transfer's
+    /// token is still being fetched. The answer, arriving late, is the
+    /// ended session's.
+    func test_aTokenAnsweredAfterTheBookWasStoppedIsNotKept() async throws {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
+        try start(manager, "book", parts: 1, token: "old-session")
+        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        await waitUntil("the token to be asked for") { calls.answer != nil }
+        manager.pause(id: "book", keepingResumeData: false)
+        calls.answer?.resume(returning: "old-session")
+        _ = await asked.value
+
+        manager.refreshToken = nil
+        manager.resume(id: "book")
+        XCTAssertEqual(transport.started.count, 2)
+        XCTAssertNil(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"))
     }
 
     func test_serverErrorTwiceThenSuccessCompletes() async throws {

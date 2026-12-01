@@ -576,7 +576,10 @@ public final class DownloadManager {
     /// relaunch. Kept, so a 401 refreshes the token that was sent.
     private func authorization(tag: String) async -> String? {
         guard let recordID = TaskTag(tag)?.recordID,
-              let token = await refreshToken?(nil), !token.isEmpty
+              let token = await refreshToken?(nil), !token.isEmpty,
+              // Stopped for a sign-out while the token was fetched: that
+              // session's token is not put back for the next resume.
+              store.record(for: recordID)?.isActive == true
         else { return nil }
         tokens[recordID] = token
         return "Bearer \(token)"
