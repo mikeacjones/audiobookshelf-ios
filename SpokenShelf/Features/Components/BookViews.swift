@@ -240,8 +240,9 @@ struct DownloadBadge: View {
 
 /// Where a book stands with the Apple Watch, beside its download mark:
 /// tinted once it is there, grey while it is on its way, orange when the
-/// watch turned it down, nothing otherwise. No progress: the watch reports
-/// that only while a book's page asks for it.
+/// watch turned it down, nothing otherwise. Turned down also has its own
+/// glyph: a theme's tint can be orange too. No progress: the watch
+/// reports that only while a book's page asks for it.
 struct WatchBadge: View {
     let state: WatchStorageOnPhone.BookState
     /// On a cover the badge needs a ground to be seen against.
@@ -250,14 +251,15 @@ struct WatchBadge: View {
 
     var body: some View {
         if let color {
+            let symbol = if case .refused = state { "exclamationmark.applewatch" } else { "applewatch" }
             if onCover {
-                Image(systemName: "applewatch")
+                Image(systemName: symbol)
                     .font(.system(size: size * 0.6, weight: .semibold))
                     .foregroundStyle(color)
                     .frame(width: size, height: size)
                     .background(Circle().fill(.white))
             } else {
-                Image(systemName: "applewatch").foregroundStyle(color)
+                Image(systemName: symbol).foregroundStyle(color)
             }
         }
     }
