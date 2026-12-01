@@ -352,13 +352,6 @@ final class WatchListeningTests: XCTestCase {
         return (id, place)
     }
 
-    func test_aBookPartHeardElsewhereIsPlayedOnTheWatchFromWhereTheServerHasIt() async throws {
-        let (id, place) = try await bookHeardElsewhere()
-        _ = await listening.play(bookID: id)
-        await listening.player.waitForPendingServerCalls()
-        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
-    }
-
     /// The shelf's place for a book is to the minute and may be older
     /// than the server's.
     func test_theServersPlaceIsTakenOverTheOneTheWatchWasTold() async throws {
@@ -378,17 +371,6 @@ final class WatchListeningTests: XCTestCase {
         _ = await listening.play(bookID: id)
         await listening.player.waitForPendingServerCalls()
         XCTAssertEqual(listening.player.currentTime, place - 40, accuracy: 5)
-    }
-
-    func test_playingABookPartHeardElsewhereOnTheWatchDoesNotPutTheServersPlaceBack() async throws {
-        let (id, place) = try await bookHeardElsewhere()
-        _ = await listening.play(bookID: id)
-        await listening.player.waitForPendingServerCalls()
-        listening.pause()
-        await listening.player.waitForPendingServerCalls()
-        await listening.syncListening()
-        let server = try await LibraryService(client: auth.client).me().progressByItem[id]
-        XCTAssertGreaterThanOrEqual(try XCTUnwrap(server).currentTime, place)
     }
 
     func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {

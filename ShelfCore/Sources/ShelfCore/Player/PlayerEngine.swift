@@ -78,11 +78,9 @@ public final class PlayerEngine {
     /// Chapters from the library cache, for a downloaded book whose record
     /// predates chapter caching.
     @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
-    /// Where a book stands as this device last heard of it from
-    /// elsewhere (the library on the phone, the shelf on the watch), for
-    /// a book never played here. Without it such a book, played from
-    /// its files with the server out of reach, began at its start, and
-    /// that was later sent to the server as its newer place.
+    /// Where a book never played here last stood as this device heard
+    /// (the library on the phone, the shelf on the watch), so that with
+    /// the server out of reach it does not start, and then sync, at 0:00.
     @ObservationIgnored public var knownPlace: (@MainActor (String) -> Double?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
     /// When the listener (or the sleep timer they set) last paused. Nil
@@ -388,13 +386,10 @@ public final class PlayerEngine {
         adopt(session: sess)
         if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
         guard let local = progressStore.record(for: item.id) else {
-            // Never played here, and nothing saved for it since it was
-            // loaded: this device has no place of its own for the book,
-            // so it goes where the server has it, playing or not. Left
-            // where it was loaded, that place would be saved and sent as
-            // the newer one. Measured from where it was loaded, so a
-            // book loaded at the server's place is not pulled back over
-            // what has played while the session opened.
+            // No place of its own here: the server's wins even while
+            // playing, or the place it was loaded at would be sent as
+            // newer. Compared with that place, not the current one, so
+            // what played while the session opened is not taken back.
             if let server = sess.currentTime, abs(server - loadedAt) > 1 { seek(to: server, cause: .reload) }
             return
         }

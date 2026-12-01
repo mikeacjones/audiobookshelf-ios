@@ -29,11 +29,9 @@ Store Connect.
 
 1. **App record and identifiers.** Create the app in App Store Connect with
    bundle ID `tv.cruzjones.spokenshelf` (team `WN5AK2E86G`, see
-   `fastlane/Appfile`). That is the only app record: the Apple Watch app
-   and the two widget extensions ship inside the iPhone app and are
-   uploaded, reviewed and released with it. Each is signed under an
-   identifier of its own, though, so four must exist under Certificates,
-   Identifiers & Profiles, with these capabilities:
+   `fastlane/Appfile`). It is the only app record: the watch app and both
+   widget extensions ship inside it. Each target still needs its own
+   identifier under Certificates, Identifiers & Profiles:
 
    | Target | Bundle ID | Capabilities |
    | --- | --- | --- |
@@ -42,34 +40,21 @@ Store Connect.
    | `SpokenShelfWatch` (watch app) | `tv.cruzjones.spokenshelf.watchkitapp` | App Groups |
    | `SpokenShelfWatchWidgets` (watch widgets) | `tv.cruzjones.spokenshelf.watchkitapp.widgets` | App Groups |
 
-   - All four belong to one app group, `group.tv.cruzjones.spokenshelf`.
-     Register it (Identifiers, App Groups) and assign it to each
-     identifier. It holds only what the widgets draw from; the iPhone's
-     and the watch's copies are separate, one on each device.
-   - The iPhone app's key-value store is its own
-     (`$(TeamIdentifierPrefix)$(CFBundleIdentifier)`), so there is no
-     iCloud container to create. The watch app does not use iCloud.
-   - The watch app names the iPhone app as its companion
-     (`WKCompanionAppBundleIdentifier`), and each extension's identifier
-     must begin with that of the app it is inside. Change one and the
-     others, the app group and `WatchWidgetSnapshot.appGroup` /
-     `WidgetSnapshot.appGroup` in the code change with it.
-   - CarPlay needs `com.apple.developer.carplay-audio`, which Apple
-     grants on request. Until the iPhone identifier has it, device builds
-     are signed with `SpokenShelf/SpokenShelf.entitlements`, which leaves
-     it out; only simulator builds use `SpokenShelf-CarPlay.entitlements`.
+   - Register the app group `group.tv.cruzjones.spokenshelf` and assign it
+     to all four.
+   - There is no iCloud container to create: the key-value store is the
+     iPhone app's own (`$(TeamIdentifierPrefix)$(CFBundleIdentifier)`).
+   - Each extension's identifier must begin with its app's, and the watch
+     app names the iPhone app in `WKCompanionAppBundleIdentifier`. Renaming
+     one means changing the others, the app group, and
+     `WidgetSnapshot.appGroup` / `WatchWidgetSnapshot.appGroup`.
+   - Device builds use `SpokenShelf/SpokenShelf.entitlements`, without
+     CarPlay, until Apple grants `com.apple.developer.carplay-audio`.
 
-   The values come from `project.yml` (`PRODUCT_BUNDLE_IDENTIFIER`,
-   `CODE_SIGN_ENTITLEMENTS`) and the four `.entitlements` files beside
-   the sources; those are what a build is signed against, so check this
-   table against them if they differ. Signing is automatic
-   (`CODE_SIGN_STYLE: Automatic`): Xcode, signed in to the team, and
-   Xcode Cloud make the provisioning profiles themselves, one per
-   identifier, and Xcode may register an identifier it finds missing
-   the first time it builds for a device. Whoever made them, compare
-   the four with the table. A build that fails with a profile that
-   "doesn't include the application-groups entitlement" (or the iCloud
-   one) means an identifier is missing that capability or the group.
+   `project.yml` and the `.entitlements` files are the source of truth;
+   signing is automatic, so Xcode and Xcode Cloud make the profiles. A
+   profile that "doesn't include the application-groups entitlement" (or
+   the iCloud one) means an identifier lacks that capability.
 2. **API key.** In App Store Connect, Users and Access, Integrations, App Store
    Connect API, create a key with the App Manager role. Save it as a JSON file
    **outside the repo**, for example `~/keys/spokenshelf_asc_key.json`:
@@ -129,9 +114,8 @@ Store Connect.
      default branch start condition, or every push to `main` uploads a
      build.
    - Action: Archive, scheme SpokenShelf, platform iOS, distribution
-     preparation "App Store Connect". The one archive carries the watch
-     app and both widget extensions; there is no separate watchOS
-     action.
+     preparation "App Store Connect". This one archive carries the watch
+     app; there is no watchOS action.
    - Post-action: TestFlight Internal Testing (or External, with a group).
    - Optional, to upload the listing from the same build: environment
      variable `UPLOAD_LISTING` = `true` and a secret environment variable

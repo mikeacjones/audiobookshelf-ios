@@ -18,7 +18,6 @@ public final class WatchListening {
     public let downloads: DownloadStore
     public let downloadManager: DownloadManager
     public let player: PlayerEngine
-    /// The sleep timer of the watch's own player.
     public let sleepTimer = SleepTimer()
     public let log: DeviceLog
     /// Why the last download or play request did not happen, for the
@@ -353,9 +352,8 @@ public final class WatchListening {
     /// `lastError` set, when it cannot: the book is not here, or the
     /// listener cancelled when asked where to play.
     ///
-    /// - Parameter speed: The speed the phone plays the book at. The
-    ///   book starts at it until a speed is chosen for it on the watch,
-    ///   which is then the one remembered here.
+    /// - Parameter speed: The phone's speed for the book, used until
+    ///   one is chosen for it on the watch.
     @discardableResult
     public func play(bookID: String, speed: Double? = nil) async -> Bool {
         lastError = nil
@@ -369,7 +367,7 @@ public final class WatchListening {
             return false
         }
         if player.loadedItem?.id != bookID {
-            player.defaultSpeed = Float(PlaybackSpeed.clamp(speed ?? 1))
+            player.defaultSpeed = Float(speed ?? 1)
             await player.load(item: item)
         }
         player.play()

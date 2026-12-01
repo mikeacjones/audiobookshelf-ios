@@ -3,9 +3,6 @@ import MediaPlayer
 import ShelfCore
 import UIKit
 
-/// The publishers here are the iPhone app's and the watch app's both: the
-/// watch app compiles these files in (project.yml), so its own player is
-/// published and controlled from headphones as the phone's is.
 enum NowPlayingPublisherFactory {
     /// The NowPlaying framework on iOS 27 and watchOS 27 and later,
     /// MediaPlayer before.

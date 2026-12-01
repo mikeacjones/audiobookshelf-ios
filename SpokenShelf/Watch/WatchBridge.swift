@@ -322,7 +322,7 @@ final class WatchBridge {
                 progress: model.cache.progress,
                 chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] },
                 timeRate: { model.watchTimeRate(for: $0) },
-                speed: { model.watchSpeed(for: $0) }
+                speed: { Double(model.speed(for: $0)) }
             )
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishShelf() }
@@ -417,13 +417,6 @@ extension AppModel {
         let rate = Double(listeningTime.rate(for: itemID))
         return abs(rate - 1) < 0.005 ? nil : rate
     }
-
-    /// The speed the watch should start a book at when it plays it
-    /// itself: this phone's for the book, or nil for 1.
-    func watchSpeed(for itemID: String) -> Double? {
-        let speed = Double(self.speed(for: itemID))
-        return abs(speed - 1) < 0.005 ? nil : speed
-    }
 }
 
 extension WatchShelf {
@@ -445,7 +438,7 @@ extension WatchShelf {
         progress: [String: MediaProgress],
         chapters: (String) -> [BookChapter],
         timeRate: (String) -> Double? = { _ in nil },
-        speed: (String) -> Double? = { _ in nil }
+        speed: (String) -> Double?
     ) -> WatchShelf {
         var seen = Set<String>()
         var books: [WatchShelfBook] = []

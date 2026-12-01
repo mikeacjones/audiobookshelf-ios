@@ -84,7 +84,7 @@ TEST_RUNNER_WATCH_LIVE_PHONE=1 xcodebuild -project SpokenShelf.xcodeproj -scheme
 
 The watch signs in for itself: when the iPhone app is signed in with a password, it tells the watch which account it is on and hands over the address, user name and password, and the watch signs in with its own session (its line at the bottom of the Shelf says "Signed in as …"). To sign a phone simulator in to a test server without typing, `SpokenShelfUITests/LiveSignInUITests` does it when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS`.
 
-Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. That player has its own speed (the button between Chapters and the sleep timer steps through the speeds; a book starts at the speed the phone plays it at), its own sleep timer, and is published to the system's Now Playing, which is how headphone presses reach it. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
+Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. That player has its own speed (starting at the phone's for the book) and sleep timer, and is published to the system's Now Playing, which is how headphone presses reach it. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
 
 "Device Log", at the foot of the Shelf, lists what the watch did while downloading and playing (transfer times and speeds, audio route changes, interruptions) and has a "Check Server" button that records how the watch reaches the server right now. The same lines reach the iPhone's diagnostics export when it is in reach. It is how the questions only a real watch can answer get answered.
 
@@ -185,7 +185,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
   - `Watch/` — `WatchBridge`: publishes the shelf and player state to the watch app and performs its commands
   - `Demo/` — the built-in demo library and its in-process server
 - `SpokenShelfWidgets/` — the widget and Control Center controls
-- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now it is the iPhone's remote: Now Playing, Shelf and Book screens fed by the phone–watch link
+- `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. It is the iPhone's remote, and plays books downloaded to it on its own: Now Playing, Shelf and Book screens fed by the phone–watch link
 - `SpokenShelfWatchUITests/` — the watch app's UI tests
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots (`ScreenshotTests`, against the local server that `scripts/screenshots/` builds)

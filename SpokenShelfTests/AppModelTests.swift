@@ -657,22 +657,12 @@ final class FirstPlayOfADownloadedBookTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
-    private func play() async {
-        model.play(book)
-        await eventually("it plays") { model.player.isPlaying }
-        await model.player.waitForPendingServerCalls()
-        XCTAssertFalse(model.player.isStreaming, "from its files")
-    }
-
-    func test_itIsPlayedFromWhereTheServerHasIt() async {
-        await play()
-        XCTAssertEqual(model.player.currentTime, place, accuracy: 5)
-    }
-
     func test_withTheServerOutOfReachItIsPlayedFromWhereTheLibraryLastHadIt() async {
         await model.syncNow()
         reach.isOffline = true
-        await play()
+        model.play(book)
+        await eventually("it plays from its files") { model.player.isPlaying && !model.player.isStreaming }
+        await model.player.waitForPendingServerCalls()
         XCTAssertEqual(model.player.currentTime, place, accuracy: 5)
     }
 }

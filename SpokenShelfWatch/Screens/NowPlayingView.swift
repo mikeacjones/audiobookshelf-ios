@@ -137,8 +137,7 @@ struct NowPlayingView: View {
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
                 chaptersButton(enabled: !player.chapters.isEmpty)
-                // Each tap is the next speed; the label is the speed,
-                // made smaller rather than cut short on a narrow watch.
+                // Smaller rather than cut short on a narrow watch.
                 Button { player.cycleRate() } label: {
                     Text(TimeFormat.speed(player.rate)).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.5)
                 }

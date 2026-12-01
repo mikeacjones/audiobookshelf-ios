@@ -68,23 +68,18 @@ final class WatchModel {
         }
     }
 
-    /// Gives the watch's own player what only the app has: the system's
-    /// Now Playing, through which headphone presses arrive, and what the
-    /// shelf says of each book.
+    /// Gives the watch's own player the shelf's places and the system's
+    /// Now Playing, through which headphone presses arrive.
     private func wirePlayer() {
         guard let player = listening?.player else { return }
-        // To the minute, as the shelf has it; the server's own word is
-        // taken when it can be reached.
         player.knownPlace = { [link] id in link.shelf.books.first { $0.id == id && !$0.isFinished }?.position }
-        // The cover the phone sent for the shelf, found by the book's id
-        // in the server's address for it (".../items/<id>/cover");
-        // nothing is fetched.
+        // The cover the phone sent, by the book id in the server's
+        // address for it (".../items/<id>/cover"); nothing is fetched.
         let artwork = NowPlayingArtworkLoader(
             cached: { [link] address in
                 link.coverURL(for: address.deletingLastPathComponent().lastPathComponent).flatMap { UIImage(contentsOfFile: $0.path) }
             },
             fetch: { _ in nil })
-        artwork.retryDelays = []
         player.attach(nowPlaying: NowPlayingPublisherFactory.make(artwork: artwork))
     }
 
