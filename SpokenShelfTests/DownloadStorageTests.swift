@@ -269,7 +269,8 @@ final class DownloadStorageTests: XCTestCase {
         XCTAssertTrue(DownloadStore(directory: store.directory).records.isEmpty)
     }
 
-    func test_managerRemoveAllStopsTransfers() async throws {
+    /// A manager with one file of book "x" in flight.
+    private func managerWithOneTransfer() async throws -> (DownloadManager, FakeDownloadTransport) {
         let transport = FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging"))
         let manager = DownloadManager(store: store, transport: transport, retryDelay: { _ in 0 }, relaunchGrace: 0)
         for _ in 0..<20 { await Task.yield() }
@@ -278,9 +279,25 @@ final class DownloadStorageTests: XCTestCase {
             from: JSONSerialization.data(withJSONObject: ["id": "x", "libraryId": "l", "mediaType": "book", "addedAt": 0, "media": ["id": "m", "metadata": ["title": "T"]]] as [String: Any])
         )
         manager.start(item: item, parts: [.init(index: 1, url: URL(string: "https://e.com/1")!, fileName: "x.mp3", startOffset: 0, duration: 1)], token: nil, allowsCellular: true)
+        return (manager, transport)
+    }
+
+    func test_managerRemoveAllStopsTransfers() async throws {
+        let (manager, transport) = try await managerWithOneTransfer()
         XCTAssertEqual(transport.active.count, 1)
         manager.removeAll()
         XCTAssertEqual(transport.active.count, 0)
         XCTAssertNil(store.record(for: "x"))
+    }
+
+    /// A file that comes in a little at a time ends with room set aside
+    /// past its end, and keeps it: 1.4 MB took 2.1 MB on disk.
+    func test_aDownloadedFileTakesNoMoreRoomThanItsLength() async throws {
+        let (manager, transport) = try await managerWithOneTransfer()
+        transport.finish(try XCTUnwrap(transport.task(for: "x", part: 1)), bytes: 1_000_000, spare: 700_000)
+        let record = try XCTUnwrap(store.record(for: "x"))
+        XCTAssertEqual(record.status, .completed)
+        XCTAssertLessThan(store.bytesOnDisk(for: record), 1_100_000)
+        _ = manager
     }
 }

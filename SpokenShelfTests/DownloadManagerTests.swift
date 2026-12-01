@@ -60,11 +60,19 @@ final class FakeDownloadTransport: DownloadTransport {
         onEvent?(.progress(taskID: id, tag: tag.encoded, written: written, expected: expected))
     }
 
-    func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil) {
+    /// - Parameter spare: room set aside on disk past the file's end, as
+    ///   the file system leaves with a file that came in slowly.
+    func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil, spare: Int = 0) {
         guard let tag = active.removeValue(forKey: id) else { return }
         let file = staging.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try? Data(repeating: 0x61, count: bytes).write(to: file)
+        if spare > 0 {
+            let descriptor = open(file.path, O_RDWR)
+            var room = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: off_t(spare), fst_bytesalloc: 0)
+            _ = fcntl(descriptor, F_PREALLOCATE, &room)
+            close(descriptor)
+        }
         onEvent?(.finished(taskID: id, tag: tag.encoded, file: file, statusCode: status, expectedBytes: expected))
     }
 

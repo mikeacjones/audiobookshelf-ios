@@ -638,6 +638,7 @@ public final class DownloadManager {
             failBook(key.recordID, message: "Couldn't save the downloaded file: \(error.localizedDescription)")
             return
         }
+        Self.releaseSpareRoom(of: dest, length: received)
         store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
         record.parts?[partPosition].state = .complete
         record.parts?[partPosition].totalBytes = received
@@ -653,6 +654,18 @@ public final class DownloadManager {
             tokens.removeValue(forKey: record.id)
         }
         store.upsert(record)
+    }
+
+    /// A file that comes in a little at a time, as one does from a
+    /// network, ends with room set aside on disk past its end, up to
+    /// about a megabyte, and keeps it once closed. The file system gives
+    /// that back only when the file's length changes, so the file is
+    /// made a byte longer and put back.
+    private nonisolated static func releaseSpareRoom(of file: URL, length: Int64) {
+        guard let handle = try? FileHandle(forWritingTo: file) else { return }
+        try? handle.truncate(atOffset: UInt64(length) + 1)
+        try? handle.truncate(atOffset: UInt64(length))
+        try? handle.close()
     }
 
     /// Refreshes the token once per file, then retries straight away.
