@@ -674,8 +674,7 @@ public final class PlayerEngine {
     /// valid (expired token on an older server, or the server restarted and
     /// forgot the session). Open a fresh session and resume where we were,
     /// at most once every 30 seconds so a dead server can't cause a loop.
-    /// Not private, so that a test can stand in for the player's report.
-    func recoverFromPlaybackFailure() async {
+    private func recoverFromPlaybackFailure() async {
         // One failure can be told twice, by the notification and by the
         // file's status: the second finds the book being opened again.
         guard let item = loadedItem, state != .loading else { return }

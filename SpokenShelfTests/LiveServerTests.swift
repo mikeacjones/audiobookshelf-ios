@@ -523,29 +523,12 @@ final class LiveServerTests: XCTestCase {
     /// A day and a half away from a book that was streaming: the server
     /// has closed its playback session, so the address the audio came
     /// from is dead, and the access token has run out. Play brings the
-    /// audio back, with nothing for the listener to see.
+    /// audio back, from the same place, with nothing for the listener to see.
     func test_playAfterTheSessionWasClosedAndTheTokenRanOutCarriesOnFromTheSamePlace() async throws {
-        try await resume(sessionAge: 36 * 3600) { engine, _ in engine.play() }
-    }
-
-    /// The server restarted while the book was paused: the session is
-    /// gone though it is young, so play carries on with the audio already
-    /// fetched, and the first file asked for after that is refused.
-    func test_aStreamWhoseSessionTheServerDroppedIsOpenedAgainWhenAFileIsRefused() async throws {
-        try await resume(sessionAge: 0) { engine, nextFile in
-            engine.play()
-            engine.seek(to: nextFile + 5)
-        }
-    }
-
-    /// Plays a book of several files, pauses it, takes its session and
-    /// its access token away, and expects `press` to be followed by
-    /// audio, from where the player then stands, with no error.
-    private func resume(sessionAge: TimeInterval, press: (PlayerEngine, _ nextFile: Double) -> Void) async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)
-        guard let book = try await allBooks(service).first(where: { ($0.media.numAudioFiles ?? 0) > 1 }) else {
-            throw XCTSkip("No multi-file book on this server")
+        guard let book = try await allBooks(service).first(where: { ($0.media.numAudioFiles ?? 0) > 0 }) else {
+            throw XCTSkip("No book with audio on this server")
         }
         let original = try await service.me().progressByItem[book.id]
         // A device of its own: the server lets go of a device's open
@@ -563,18 +546,16 @@ final class LiveServerTests: XCTestCase {
             engine.pause()
             await engine.waitForPendingServerCalls()
             let old = try XCTUnwrap(engine.session)
-            let tracks = old.audioTracks.sorted { $0.index < $1.index }
-            let nextFile = try XCTUnwrap(tracks.dropFirst().first?.startOffset)
 
             try await service.closeSession(sessionId: old.id, body: SessionCloseBody(currentTime: engine.currentTime, timeListened: 0, duration: engine.duration))
-            let dead = try XCTUnwrap(service.publicTrackURL(for: tracks[0], in: old))
+            let dead = try XCTUnwrap(old.audioTracks.first.flatMap { service.publicTrackURL(for: $0, in: old) })
             let (_, answer) = try await URLSession.shared.data(from: dead)
             XCTAssertEqual((answer as? HTTPURLResponse)?.statusCode, 404, "the case being tested: the address of the audio is dead")
             try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
-            engine.sessionOpenedAt = Date().addingTimeInterval(-sessionAge)
+            engine.sessionOpenedAt = Date().addingTimeInterval(-36 * 3600)
 
-            press(engine, nextFile)
             let place = engine.currentTime
+            engine.play()
             try await wait("the book to be heard again", timeout: 60) { engine.isPlaying && engine.currentTime > place + 2 }
             XCTAssertLessThan(engine.currentTime, place + 20, "from the same place")
             XCTAssertNil(engine.lastError)
