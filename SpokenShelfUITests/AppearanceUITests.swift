@@ -147,6 +147,35 @@ final class AppearanceUITests: XCTestCase {
         }
     }
 
+    /// On iPhone Duo's outer display the clock, the toolbar and the tabs
+    /// are a rail at the trailing edge, which the system reports as a
+    /// safe-area inset. A shelf ends where the rail begins: beside the
+    /// rail is the screen's background, not covers scrolling beneath it.
+    func testHomeShelvesEndAtTheSideRail() throws {
+        let app = XCUIApplication.demo(appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
+        let window = app.windows.firstMatch
+        guard app.tab("Home").frame.minX > window.frame.midX else {
+            throw XCTSkip("The tabs are a bar along the bottom, not a rail at the side")
+        }
+        let recent = app.element("shelf.recent")
+        for _ in 0..<6 where !(recent.exists && recent.frame.maxY < window.frame.maxY - 40) {
+            window.swipeUp(velocity: .slow)
+        }
+        XCTAssertGreaterThanOrEqual(recent.buttons.count, 3)
+        let third = recent.buttons.element(boundBy: 2).frame
+        XCTAssertGreaterThan(third.maxX, window.frame.maxX, "the third cover runs on past the screen's edge")
+        // Square covers: the middle of the cover, not of cover and title.
+        let y = third.minY + third.width / 2
+        let shot = app.screenshot().image
+        let edge = try XCTUnwrap(Self.colour(of: shot, at: CGPoint(x: window.frame.maxX - 3, y: y)))
+        let margin = try XCTUnwrap(Self.colour(of: shot, at: CGPoint(x: 3, y: y)))
+        for (a, b) in zip(edge, margin) {
+            XCTAssertEqual(a, b, accuracy: 8, "beside the rail is \(edge), the screen's margin \(margin)")
+        }
+    }
+
     /// Red, green and blue (0 to 255) of the screenshot at a point.
     private static func colour(of image: UIImage, at point: CGPoint) -> [Double]? {
         guard let source = image.cgImage else { return nil }

@@ -292,6 +292,8 @@ private struct ShelfBooks: View {
                 }
                 .padding(.horizontal)
             }
+            // Else it draws on under the side rail on iPhone Duo's outer display.
+            .clipped()
         }
     }
 }
