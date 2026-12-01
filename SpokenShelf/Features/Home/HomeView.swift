@@ -52,7 +52,9 @@ struct HomeView: View {
                 if auth.sessionEnded {
                     SignInAgainNotice()
                 } else if cache.isOffline {
-                    Label("Offline: showing downloads and cached library", systemImage: "wifi.slash")
+                    // Said of the server, not of the phone: the server
+                    // being down looks the same from here as no signal.
+                    Label("Can't reach your server: showing downloads and cached library", systemImage: "network.slash")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .padding(.horizontal)
@@ -359,8 +361,8 @@ private struct EmptyHome: View {
                     Text("Loading your library…").font(.subheadline).foregroundStyle(.secondary)
                 }
             } else if cache.isOffline {
-                ContentUnavailableView("You're Offline", systemImage: "wifi.slash",
-                                       description: Text("Books you download will be here when you're offline."))
+                ContentUnavailableView("Can't Reach Your Server", systemImage: "network.slash",
+                                       description: Text("Books you download will be here when it can't be reached."))
             } else {
                 ContentUnavailableView("Nothing Here Yet", systemImage: "books.vertical",
                                        description: Text("Books added to your server will appear here."))

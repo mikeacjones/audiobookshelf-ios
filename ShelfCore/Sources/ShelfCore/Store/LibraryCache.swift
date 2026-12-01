@@ -206,6 +206,11 @@ public final class LibraryCache {
     }
 
     public nonisolated static func isConnectivityError(_ error: Error) -> Bool {
+        // Above 500 it is what stands in front of the server saying it got
+        // no answer from it (502 to 504, a tunnel's 52x and 530). A 500 is
+        // the server failing at one request, and one broken endpoint must
+        // not stop every book that is not downloaded from playing.
+        if case APIError.http(let status, _) = error { return status > 500 }
         if case APIError.transport(let underlying) = error {
             let code = (underlying as NSError).code
             return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,
