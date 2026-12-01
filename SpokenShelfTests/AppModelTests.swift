@@ -1,4 +1,3 @@
-import SwiftUI
 import XCTest
 @testable import SpokenShelf
 @testable import ShelfCore
@@ -1148,9 +1147,6 @@ final class BookmarkActionTests: XCTestCase {
         model.downloadsChanged()
     }
 
-    /// The bookmark list that asks, in these tests.
-    private let list = UUID()
-
     private func state(of bookmark: Bookmark) -> TranscriptionState? { model.transcriptions[bookmark.id]?.state }
 
     private func wait(for what: String, until done: () -> Bool) async {
@@ -1207,8 +1203,8 @@ final class BookmarkActionTests: XCTestCase {
         let kept = try await bookmark(heardBy: engine)
         let deleted = try await bookmark(heardBy: engine, at: 90)
         download(of: kept, is: .downloading)
-        model.transcribeWhenDownloaded(kept, for: list)
-        model.transcribeWhenDownloaded(deleted, for: list)
+        model.transcribeWhenDownloaded(kept)
+        model.transcribeWhenDownloaded(deleted)
         await model.bookmarks.delete(deleted)
         download(of: kept, is: .completed)
         await wait(for: "the one still there is heard") { !engine.calls.isEmpty && model.transcriptions.isEmpty }
@@ -1222,7 +1218,7 @@ final class BookmarkActionTests: XCTestCase {
         let engine = PassageTranscriberTests.ScriptedEngine()
         let bookmark = try await bookmark(heardBy: engine)
         download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark, for: list)
+        model.transcribeWhenDownloaded(bookmark)
         download(of: bookmark, is: .paused)
         XCTAssertNil(state(of: bookmark), "the row still says the book is coming")
         download(of: bookmark, is: .completed)
@@ -1234,8 +1230,8 @@ final class BookmarkActionTests: XCTestCase {
         let engine = PassageTranscriberTests.ScriptedEngine()
         let bookmark = try await bookmark(heardBy: engine)
         download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark, for: list)
-        model.stopAwaitingDownloads(for: list)
+        model.transcribeWhenDownloaded(bookmark)
+        model.stopAwaitingDownloads(of: [bookmark.id])
         download(of: bookmark, is: .completed)
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertTrue(engine.calls.isEmpty)
@@ -1247,16 +1243,8 @@ final class BookmarkActionTests: XCTestCase {
         let engine = PassageTranscriberTests.ScriptedEngine()
         let bookmark = try await bookmark(heardBy: engine)
         download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark, for: list)
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: NavigationStack { BookmarkList(groups: []) { _ in } }
-            .environment(model).environment(model.bookmarks))
-        window.makeKeyAndVisible()
-        try await Task.sleep(for: .seconds(1))
-        window.isHidden = true
-        window.rootViewController = nil
-        try await Task.sleep(for: .seconds(1))
+        model.transcribeWhenDownloaded(bookmark)
+        model.stopAwaitingDownloads(of: [])
         download(of: bookmark, is: .completed)
         await wait(for: "the list still open gets its passage") { !engine.calls.isEmpty }
     }
@@ -1264,7 +1252,7 @@ final class BookmarkActionTests: XCTestCase {
     func test_aDownloadThatFailsSaysSoOnTheWaitingRow() async throws {
         let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
         download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark, for: list)
+        model.transcribeWhenDownloaded(bookmark)
         download(of: bookmark, is: .failed)
         XCTAssertEqual(state(of: bookmark), .failed("The book couldn't be downloaded."))
     }
@@ -1273,7 +1261,7 @@ final class BookmarkActionTests: XCTestCase {
     func test_theLineAboutAFailedDownloadGoesWhenTheBookArrives() async throws {
         let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
         download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark, for: list)
+        model.transcribeWhenDownloaded(bookmark)
         download(of: bookmark, is: .failed)
         download(of: bookmark, is: .completed)
         XCTAssertNil(state(of: bookmark))
@@ -1281,7 +1269,7 @@ final class BookmarkActionTests: XCTestCase {
 
     func test_aBookmarkOfABookNoLongerInTheLibrarySaysSoOnItsRow() async {
         let bookmark = await model.bookmarks.add(itemID: "a-book-in-another-library", time: 5, title: "elsewhere")
-        model.transcribeWhenDownloaded(bookmark, for: list)
+        model.transcribeWhenDownloaded(bookmark)
         XCTAssertEqual(state(of: bookmark), .failed("That book is no longer in your library."))
     }
 
@@ -1307,9 +1295,9 @@ final class BookmarkActionTests: XCTestCase {
         // With this set no request leaves the device, as with no network.
         try model.environment.keychain.set("1", for: Keychain.Key.sessionEnded)
         defer { _ = model.environment.keychain.delete(Keychain.Key.sessionEnded) }
-        model.transcribeWhenDownloaded(bookmark, for: list)
+        model.transcribeWhenDownloaded(bookmark)
         model.downloadsChanged()
-        XCTAssertEqual(state(of: bookmark), .awaitingDownload(list: list, underWay: false), "a download yet to begin was taken for one removed")
+        XCTAssertEqual(state(of: bookmark), .awaitingDownload(underWay: false), "a download yet to begin was taken for one removed")
         await wait(for: "the row says the book did not come") { state(of: bookmark) == .failed("The book couldn't be downloaded.") }
     }
 

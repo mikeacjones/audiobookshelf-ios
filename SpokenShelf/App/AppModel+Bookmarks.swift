@@ -3,10 +3,9 @@ import SwiftUI
 
 /// Where transcribing a bookmark stands, as its row shows it.
 enum TranscriptionState: Equatable {
-    /// `list` is the bookmark list that asked, which ends the wait when
-    /// it closes. `underWay` once the download has been seen: only then
-    /// does its absence mean it was removed, not that it has yet to begin.
-    case awaitingDownload(list: UUID, underWay: Bool)
+    /// `underWay` once the download has been seen: only then does its
+    /// absence mean it was removed, not that it has yet to begin.
+    case awaitingDownload(underWay: Bool)
     /// `model`: how far fetching the speech model has got, while it does.
     case running(model: Double? = nil)
     case failed(String)
@@ -99,23 +98,23 @@ extension AppModel {
 
     /// Transcribes a bookmark as soon as its book is on this device: now,
     /// or when its download ends, which is asked for unless it is already
-    /// on its way (asking again would start it over). `list` is the
-    /// bookmark list asking.
-    func transcribeWhenDownloaded(_ bookmark: Bookmark, for list: UUID) {
+    /// on its way (asking again would start it over).
+    func transcribeWhenDownloaded(_ bookmark: Bookmark) {
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
         guard let item = knownBook(id: bookmark.libraryItemId) else {
             transcriptions[bookmark.id] = (bookmark, .failed("That book is no longer in your library."))
             return
         }
         let underWay = downloads.active.contains { $0.id == item.id }
-        transcriptions[bookmark.id] = (bookmark, .awaitingDownload(list: list, underWay: underWay))
+        transcriptions[bookmark.id] = (bookmark, .awaitingDownload(underWay: underWay))
         if !underWay { download(item) }
     }
 
-    /// A bookmark list closed: what it asked for waits no longer. What
-    /// another list asked for, one still open beneath it, goes on waiting.
-    func stopAwaitingDownloads(for list: UUID) {
-        transcriptions = transcriptions.filter { if case .awaitingDownload(list, _) = $0.value.state { false } else { true } }
+    /// The bookmark list that asked for these closed: they wait no
+    /// longer. What another list asked for, one still open beneath it,
+    /// goes on waiting.
+    func stopAwaitingDownloads(of asked: Set<String>) {
+        transcriptions = transcriptions.filter { if case .awaitingDownload = $0.value.state, asked.contains($0.key) { false } else { true } }
     }
 
     private static let bookNotDownloaded = "The book couldn't be downloaded."
@@ -150,10 +149,10 @@ extension AppModel {
                 // downloaded after all.
                 let arrived = why == Self.bookNotDownloaded && downloads.record(for: now.libraryItemId)?.status == .completed
                 if now.title != entry.bookmark.title || arrived { transcriptions[id] = nil }
-            case .awaitingDownload(let list, let underWay):
+            case .awaitingDownload(let underWay):
                 switch downloads.record(for: now.libraryItemId)?.status {
                 case .completed: transcribe(now)
-                case .queued, .downloading: if !underWay { transcriptions[id]?.state = .awaitingDownload(list: list, underWay: true) }
+                case .queued, .downloading: if !underWay { transcriptions[id]?.state = .awaitingDownload(underWay: true) }
                 case .failed: transcriptions[id] = (now, .failed(Self.bookNotDownloaded))
                 case .paused, nil: if underWay { transcriptions[id] = nil }
                 }

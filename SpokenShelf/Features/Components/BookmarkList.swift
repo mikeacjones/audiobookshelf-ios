@@ -56,9 +56,9 @@ struct BookmarkList: View {
     @Environment(\.theme) private var theme
     /// A bookmark whose book must be downloaded before it can be heard.
     @State private var needsDownload: Bookmark?
-    /// Names this list to the model: a bookmark waits for its book only
-    /// while the list that asked is open.
-    @State private var id = UUID()
+    /// The bookmarks this list asked to transcribe: one waits for its
+    /// book only while the list that asked is open.
+    @State private var asked: Set<String> = []
     /// Owned here and handed to both the list and its Edit button, so a
     /// row can tell whether a tap means "go there" or "edit the note".
     @State private var editMode = EditMode.inactive
@@ -100,12 +100,12 @@ struct BookmarkList: View {
         .confirmationDialog("Download to Transcribe?", isPresented: Binding(get: { needsDownload != nil }, set: { if !$0 { needsDownload = nil } }),
                             titleVisibility: .visible) {
             Button("Download Book") {
-                if let needsDownload { model.transcribeWhenDownloaded(needsDownload, for: id) }
+                if let needsDownload { transcribeWhenDownloaded(needsDownload) }
             }
         } message: {
             Text("Transcribing listens to the book's audio on this device, so the book has to be downloaded first.")
         }
-        .onDisappear { model.stopAwaitingDownloads(for: id) }
+        .onDisappear { model.stopAwaitingDownloads(of: asked) }
         .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("Note", text: $note)
             Button("Save") {
@@ -118,7 +118,7 @@ struct BookmarkList: View {
                 // alert, so here the button itself offers the download.
                 Button(mustDownload(for: bookmark) ? "Download to Transcribe" : "Transcribe Passage") {
                     editing = nil
-                    model.transcribeWhenDownloaded(bookmark, for: id)
+                    transcribeWhenDownloaded(bookmark)
                 }
             }
             Button("Cancel", role: .cancel) { editing = nil }
@@ -200,7 +200,12 @@ struct BookmarkList: View {
     /// Hears the passage into the note, offering the download first when
     /// the book has to be asked for.
     private func transcribe(_ bookmark: Bookmark) {
-        if mustDownload(for: bookmark) { needsDownload = bookmark } else { model.transcribeWhenDownloaded(bookmark, for: id) }
+        if mustDownload(for: bookmark) { needsDownload = bookmark } else { transcribeWhenDownloaded(bookmark) }
+    }
+
+    private func transcribeWhenDownloaded(_ bookmark: Bookmark) {
+        asked.insert(bookmark.id)
+        model.transcribeWhenDownloaded(bookmark)
     }
 
     /// The line under a row's time, with a bar where there is a figure
