@@ -129,11 +129,18 @@ public final class DownloadStore {
 
     /// Removes the record, its audio files and any resume data together.
     public func remove(id: String) {
-        if let rec = records[id] {
-            removeFiles(for: rec)
+        remove(ids: [id])
+    }
+
+    /// Removes each book as `remove(id:)` does, saving the records once.
+    public func remove(ids: Set<String>) {
+        for id in ids {
+            if let rec = records[id] {
+                removeFiles(for: rec)
+            }
+            removeResumeData(recordID: id)
+            records.removeValue(forKey: id)
         }
-        removeResumeData(recordID: id)
-        records.removeValue(forKey: id)
         persist()
     }
 

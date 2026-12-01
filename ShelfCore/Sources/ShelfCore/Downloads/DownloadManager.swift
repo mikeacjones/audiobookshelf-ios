@@ -331,9 +331,17 @@ public final class DownloadManager {
 
     /// Stops the book and deletes its record, files and resume data.
     public func remove(id: String) {
-        stopTransfers(recordID: id)
-        tokens.removeValue(forKey: id)
-        store.remove(id: id)
+        remove(ids: [id])
+    }
+
+    /// Stops and deletes several books together. The queue moves on only
+    /// once all are gone, so no book in the set is started on the way.
+    public func remove(ids: Set<String>) {
+        for id in ids {
+            stopTransfers(recordID: id)
+            tokens.removeValue(forKey: id)
+        }
+        store.remove(ids: ids)
         pump()
     }
 

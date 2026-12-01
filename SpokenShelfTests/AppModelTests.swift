@@ -225,6 +225,34 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.player.currentTime, stood, accuracy: 6, "nor does a sync afterwards move it")
     }
 
+    /// Storage's Delete: the chosen downloads go in one call, files and
+    /// all, except the one playing from its files, which a single delete
+    /// would also refuse.
+    func test_deletingSeveralDownloadsFreesTheirSpaceAndSparesTheOnePlaying() async throws {
+        let books = Array(model.cache.books.filter { model.downloads.record(for: $0.id) == nil }.prefix(3))
+        XCTAssertEqual(books.count, 3)
+        for book in books { model.download(book) }
+        for _ in 0..<200 where !books.allSatisfy({ model.downloads.isComplete($0.id) }) { try await Task.sleep(for: .milliseconds(100)) }
+        let playing = books[0], others = books.dropFirst()
+        model.play(playing)
+        for _ in 0..<100 where !(model.player.isPlaying && !model.player.isStreaming) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.player.isPlaying && !model.player.isStreaming, "playing from its files")
+        defer { model.player.pause(); model.removeDownload(playing) }
+
+        let before = model.downloads.storageSummary()
+        let freed = before.books.filter { others.map(\.id).contains($0.id) }.reduce(0) { $0 + $1.bytes }
+        let files = others.flatMap { model.downloads.record(for: $0.id)!.resolvedParts.map(model.downloads.localURL(for:)) }
+        XCTAssertGreaterThan(freed, 0)
+
+        model.removeDownloads(Set(books.map(\.id)))
+
+        let after = model.downloads.storageSummary()
+        XCTAssertEqual(Set(after.books.map(\.id)).intersection(books.map(\.id)), [playing.id], "the playing book stays, the rest go")
+        XCTAssertFalse(files.contains { FileManager.default.fileExists(atPath: $0.path) }, "their files are gone")
+        XCTAssertEqual(after.totalBytes, before.totalBytes - freed, accuracy: 64 * 1024, "the total drops by what they took")
+        XCTAssertEqual(model.toast, "Pause the book before removing its download")
+    }
+
     private func playTheFirstBookInContinue() async throws -> ShelfCore.LibraryItem {
         let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let book = try XCTUnwrap(idle.continueListening.first)
