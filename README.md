@@ -148,7 +148,7 @@ Uploading needs an App Store Connect API key (Users and Access, Integrations, Ap
 ```sh
 bundle exec fastlane ios check_metadata            # required fields and length limits, no upload
 ASC_KEY_PATH=~/keys/spokenshelf_asc_key.json bundle exec fastlane ios metadata   # upload text, review notes, rating, screenshots
-scripts/capture_screenshots.sh                     # regenerate screenshots from the built-in demo library (no credentials)
+scripts/capture_screenshots.sh                     # regenerate screenshots against the local screenshot server (Docker; no credentials of anyone's)
 ```
 
 The upload lane never submits for review or releases, and refuses to run while any metadata file still contains `REPLACE-ME`. App Review contact details are set once in App Store Connect and are not in the repo; an optional demo server account is passed at upload time as `DELIVER_DEMO_USER` and `DELIVER_DEMO_PASSWORD`. The App Privacy label cannot be set with an API key: set it once in App Store Connect to "Data Not Collected"; `fastlane/app_privacy_details.json` records the answer.
@@ -188,7 +188,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 - `SpokenShelfWatch/` — the Apple Watch app (watchOS 26.1), embedded in the iPhone app and built on `ShelfCore`. For now it is the iPhone's remote: Now Playing, Shelf and Book screens fed by the phone–watch link
 - `SpokenShelfWatchUITests/` — the watch app's UI tests
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
-- `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots
+- `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots (`ScreenshotTests`, against the local server that `scripts/screenshots/` builds)
 - `design_handoff_spokenshelf_ios/` — design reference (do not ship)
 
 ### Platform seams

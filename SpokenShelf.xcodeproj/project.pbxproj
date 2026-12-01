@@ -46,6 +46,7 @@
 		3799528CD74BFF28EAB76CCE /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E22CF7E8D3C1887DEB39778 /* RootView.swift */; };
 		379F3BE31AC31289949EDAEB /* IosevkaTerm-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 86CCA606704CC73301D24146 /* IosevkaTerm-SemiBold.ttf */; };
 		38580D50D3D9432C74CDC1C7 /* Manrope-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 92FFB721CBA8AF1371BD1626 /* Manrope-Regular.ttf */; };
+		39F1B80CFCB8808F58AE35A9 /* WatchScreenshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3BC91C36D4BD1475AD8960AB /* WatchScreenshotTests.swift */; };
 		3B66C5C758D0021AFBB4FECD /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF0D1C94D70D91E415836DE /* SearchView.swift */; };
 		3D45C4BAFE4365516F8721B2 /* SeriesDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B05A16493B9ABDD43F7A47F /* SeriesDetailView.swift */; };
 		3DCFCA30F0DE0345542596DC /* WatchListeningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C99643E9E5BEB1813BB0503 /* WatchListeningTests.swift */; };
@@ -299,6 +300,7 @@
 		376B949D58A58D8C88F783AF /* SpokenShelfWidgets.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = SpokenShelfWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3AB5C1D78139BA8501B1494E /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		3BA64892300574140E041B4F /* SpokenShelfWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpokenShelfWatchApp.swift; sourceTree = "<group>"; };
+		3BC91C36D4BD1475AD8960AB /* WatchScreenshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchScreenshotTests.swift; sourceTree = "<group>"; };
 		3C6C1E3B4868DC68FE599E0E /* WatchLentTokenTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchLentTokenTests.swift; sourceTree = "<group>"; };
 		3D9CB6D44316EE3A2FC2DDA5 /* DemoUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoUITests.swift; sourceTree = "<group>"; };
 		3F4C4081687957518CE25BB5 /* PassageTranscriber.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PassageTranscriber.swift; sourceTree = "<group>"; };
@@ -739,6 +741,7 @@
 			isa = PBXGroup;
 			children = (
 				EB48635D0BCBE6D84D16A6D5 /* WatchRemoteUITests.swift */,
+				3BC91C36D4BD1475AD8960AB /* WatchScreenshotTests.swift */,
 			);
 			path = SpokenShelfWatchUITests;
 			sourceTree = "<group>";
@@ -1347,6 +1350,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				7BC22BFB7529DA2EF3992AC7 /* WatchRemoteUITests.swift in Sources */,
+				39F1B80CFCB8808F58AE35A9 /* WatchScreenshotTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

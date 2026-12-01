@@ -19,9 +19,15 @@ def placeholder_files
 end
 
 platform :ios do
-  desc "Capture App Store screenshots into fastlane/screenshots from the built-in demo library (no credentials)"
+  desc "Capture App Store screenshots against the local screenshot server and compose them into fastlane/screenshots"
+  desc "(needs Docker and the simulators named in scripts/capture_screenshots.sh; no credentials of anyone's)"
   lane :screenshots do
     sh("../scripts/capture_screenshots.sh")
+  end
+
+  desc "Compose fastlane/screenshots again from fastlane/screenshots-raw, after editing a caption (no simulator)"
+  lane :compose_screenshots do
+    sh("../scripts/capture_screenshots.sh compose")
   end
 
   desc "Upload listing text, review notes, age rating and screenshots to App Store Connect (needs ASC_KEY_PATH)."
