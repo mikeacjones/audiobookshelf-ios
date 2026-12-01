@@ -1274,13 +1274,16 @@ final class BookmarkActionTests: XCTestCase {
     }
 
     /// A note used to be taken for the app's own, and replaced, whenever
-    /// it ended with the bookmark's time.
+    /// it ended with the bookmark's time. The app's own here was made
+    /// just after chapter 2 began at 0:40.5, so is stored at 0:40, in
+    /// chapter 1.
     func test_onlyTheNoteTheAppWritesIsReplacedByTheTranscript() async throws {
         let engine = PassageTranscriberTests.ScriptedEngine()
         let book = try await bookmark(heardBy: engine).libraryItemId
         let apps = await model.bookmarks.add(itemID: book, time: 40, title: "Chapter 2 · 0:40")
         let listeners = await model.bookmarks.add(itemID: book, time: 90, title: "Call Bob · 1:30")
-        download(of: apps, is: .completed, chapters: [BookChapter(id: 0, start: 0, end: 600, title: "Chapter 2")])
+        download(of: apps, is: .completed, chapters: [BookChapter(id: 0, start: 0, end: 40.5, title: "Chapter 1"),
+                                                     BookChapter(id: 1, start: 40.5, end: 600, title: "Chapter 2")])
         model.transcribe(apps)
         model.transcribe(listeners)
         await wait(for: "both are heard") { engine.calls.count == 2 && model.transcriptions.isEmpty }

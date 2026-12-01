@@ -78,12 +78,13 @@ extension AppModel {
             guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
             switch outcome {
             case .success(let text):
-                // The app's own note is exactly what it writes for this
-                // bookmark, with the chapter or, made before the chapters
-                // were known, without. One that only ends with the time
-                // is the listener's.
+                // The app's own note is exactly what it writes somewhere
+                // in this bookmark's second, in whichever chapter that
+                // was or, made before the chapters were known, in none.
+                // One that only ends with the time is the listener's.
                 let chapters = downloads.chapters(for: current.libraryItemId).nonEmpty ?? cache.details(for: current.libraryItemId)?.chapters ?? []
-                let automatic = ["", Self.automaticNote(at: current.time, in: chapters), TimeFormat.clock(current.time)].contains(current.title)
+                let automatic = ["", Self.automaticNote(at: current.time, in: []), Self.automaticNote(at: current.time, in: chapters),
+                                 Self.automaticNote(at: (current.time + 1).nextDown, in: chapters)].contains(current.title)
                 await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
                 transcriptions[bookmark.id] = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
