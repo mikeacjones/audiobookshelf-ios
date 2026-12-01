@@ -208,9 +208,18 @@ public final class LibraryCache {
     public nonisolated static func isConnectivityError(_ error: Error, client: APIClient) async -> Bool {
         // A 5xx may be one endpoint failing on a server that still plays
         // every book, so the server is asked something that depends on no
-        // library or user: offline only if that gets no answer either.
+        // library or user: offline only if that gets a 5xx or no answer
+        // either. A 4xx is an answer (a proxy that does not pass /ping).
+        // Never from the cache: it would answer for a server that is gone.
         if case APIError.http(let status, _) = error, status >= 500 {
-            return (try? await client.get("/ping") as EmptyResponse) == nil
+            do {
+                _ = try await client.get("/ping", cachePolicy: .reloadIgnoringLocalCacheData) as EmptyResponse
+                return false
+            } catch APIError.http(let status, _) {
+                return status >= 500
+            } catch {
+                return true
+            }
         }
         if case APIError.transport(let underlying) = error {
             let code = (underlying as NSError).code
