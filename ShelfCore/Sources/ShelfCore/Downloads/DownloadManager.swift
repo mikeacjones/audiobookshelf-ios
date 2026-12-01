@@ -575,13 +575,18 @@ public final class DownloadManager {
     /// in its request may be an hour old by then, or missing after a
     /// relaunch. Kept, so a 401 refreshes the token that was sent.
     private func authorization(tag: String) async -> String? {
-        guard let recordID = TaskTag(tag)?.recordID,
-              let token = await refreshToken?(nil), !token.isEmpty,
+        guard let recordID = TaskTag(tag)?.recordID else { return nil }
+        let held = tokens[recordID]
+        guard let token = await refreshToken?(nil), !token.isEmpty,
               // Stopped for a sign-out while the token was fetched: that
               // session's token is not put back for the next resume.
               store.record(for: recordID)?.isActive == true
         else { return nil }
-        tokens[recordID] = token
+        // Nor does it replace one the book was given in that time, when
+        // it was taken up again under another sign-in. The transfer has
+        // the answer all the same: of several asking at once, only the
+        // first finds the token as it left it.
+        if tokens[recordID] == held { tokens[recordID] = token }
         return "Bearer \(token)"
     }
 

@@ -336,6 +336,42 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertNil(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"))
     }
 
+    /// What a retry is sent with after `change` was made to the book while
+    /// a transfer's token was being fetched, the answer being the token
+    /// the book began with.
+    private func retryHeader(began token: String, whileFetching change: (DownloadManager) throws -> Void) async throws -> String? {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
+        try start(manager, "book", parts: 1, token: token)
+        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        await waitUntil("the token to be asked for") { calls.answer != nil }
+        try change(manager)
+        calls.answer?.resume(returning: token)
+        _ = await asked.value
+        let before = transport.started.count
+        transport.fail(try onlyTask("book"))
+        return transport.started.dropFirst(before).last?.request.value(forHTTPHeaderField: "Authorization")
+    }
+
+    /// Stopped for a sign-out and taken up under the next sign-in, all
+    /// while the token was being fetched: the answer is the ended
+    /// session's, and the book keeps the token it was taken up with.
+    func test_aTokenAnsweredAfterTheBookWasResumedUnderANewSignInIsNotKept() async throws {
+        let header = try await retryHeader(began: "old-session") { manager in
+            manager.pause(id: "book", keepingResumeData: false)
+            manager.resume(id: "book", token: "new-session")
+        }
+        XCTAssertEqual(header, "Bearer new-session")
+    }
+
+    func test_aTokenAnsweredAfterTheBookWasStartedAgainByAnotherAccountIsNotKept() async throws {
+        let header = try await retryHeader(began: "account-a") { manager in
+            manager.remove(id: "book")
+            try self.start(manager, "book", parts: 1, token: "account-b")
+        }
+        XCTAssertEqual(header, "Bearer account-b")
+    }
+
     func test_serverErrorTwiceThenSuccessCompletes() async throws {
         let manager = await makeManager()
         try start(manager, "book", parts: 1)
