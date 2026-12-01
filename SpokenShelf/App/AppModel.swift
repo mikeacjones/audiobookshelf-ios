@@ -435,6 +435,11 @@ final class AppModel {
     }
 
     func willEnterForeground() async {
+        // Whether a watch is paired and has the app is read again each
+        // time the app comes to the front: seen on a phone, the app
+        // went on not knowing of the watch until it was closed and
+        // opened again.
+        watchStorage.refresh()
         guard isSignedIn else { return }
         // A password the server refused in a bad moment may be accepted now.
         let wasEnded = auth.sessionEnded

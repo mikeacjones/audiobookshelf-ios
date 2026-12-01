@@ -62,6 +62,15 @@ final class WatchBridgeTests: XCTestCase {
         XCTAssertTrue(other.watchStorage.hasWatchApp)
         XCTAssertFalse(other.watchStorage.needsWatchApp)
 
+        // And without the system saying anything: coming back to the
+        // front reads it again.
+        phoneWire.hasCounterpartApp = false
+        phoneWire.onReachabilityChange?()
+        XCTAssertTrue(other.watchStorage.needsWatchApp)
+        phoneWire.hasCounterpartApp = true
+        await other.willEnterForeground()
+        XCTAssertTrue(other.watchStorage.hasWatchApp, "read again on the way to the front")
+
         // No watch at all: nothing is offered and nothing is asked for.
         phoneWire.hasCounterpartApp = false
         phoneWire.isCounterpartPaired = false
