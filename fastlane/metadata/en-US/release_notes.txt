@@ -1,10 +1,13 @@
-The first release of SpokenShelf.
+SpokenShelf is now on Apple Watch.
 
-- Opens instantly to your books, and resumes with one tap.
-- Books you start download automatically and keep playing offline.
-- Every jump of more than a minute can be undone with one tap.
-- Full control over lock-screen and headphone buttons, plus a Player Lock.
-- Sleep timer, bookmarks, Up Next, per-book speed and voice boost.
-- Twenty colour themes in light and dark, six typefaces, and a Home you can rearrange.
-- CarPlay, Siri and Shortcuts, widget and Control Center controls.
-- A built-in demo library to try it without a server.
+After updating from 1.0 you will need to sign in again and download your books again. Listening progress already on your server is kept.
+
+- Apple Watch: control the iPhone's player from your wrist, or download books to the watch and listen with the phone left behind. Send books from the iPhone, or keep a playlist on the watch.
+- Playlists and collections: make and edit them in the app, also when offline.
+- Bookmarks have their own screen, and a note can be transcribed from the passage, on the device.
+- Several accounts, on one server or many.
+- Listening on another device, new books and changed lists show up while the app is open.
+- Downloads: a cover shows its download filling, and Home lists downloads under way, with pause, resume and cancel.
+- Sleep timer: stop after several chapters, with a chime and a short rewind.
+- Thirty colour themes and nine typefaces, larger covers on Home, and a list wherever books are shown.
+- Settings stay the same across your devices through iCloud; you can turn this off.
