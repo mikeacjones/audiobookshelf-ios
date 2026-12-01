@@ -176,6 +176,39 @@ final class PlayerKeepAliveTests: XCTestCase {
         XCTAssertNil(engine.lastError)
     }
 
+    /// A server that has let a session go (it restarted, say) refuses
+    /// the next file asked of it.
+    private func refuseTheSecondFileOfTheFirstSession() {
+        engine.localURLResolver = { [resolve = engine.localURLResolver] url in
+            url.path.hasSuffix("/s1/track/2") ? URL(fileURLWithPath: "/nowhere.m4a") : resolve?(url)
+        }
+    }
+
+    func test_aFileRefusedWhilePlayingIsAStreamThatDied() async {
+        refuseTheSecondFileOfTheFirstSession()
+        await play()
+
+        engine.seek(to: 150)
+        await eventually("the second file is heard, in a new session") { engine.session?.id == "s2" && engine.currentTime > 151 }
+        XCTAssertTrue(engine.isPlaying)
+        XCTAssertLessThan(engine.currentTime, 165)
+        XCTAssertNil(engine.lastError)
+    }
+
+    func test_aFileRefusedWhilePausedIsOpenedAgainOnPlay() async throws {
+        refuseTheSecondFileOfTheFirstSession()
+        await engine.load(item: StubbedStream.book())
+        engine.seek(to: 150)
+        // Long enough for the player to have found the file missing.
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(StubbedStream.sessionsOpened, 1, "nothing is done about it while it stands paused")
+
+        engine.play()
+        await eventually("the second file is heard, in a new session") { engine.session?.id == "s2" && engine.currentTime > 151 }
+        XCTAssertLessThan(engine.currentTime, 165)
+        XCTAssertNil(engine.lastError)
+    }
+
     func test_aStreamThatDiesAgainAtOnceStopsWithAnErrorAndTheServerIsNotAskedAgain() async {
         await play()
         await engine.recoverFromPlaybackFailure()

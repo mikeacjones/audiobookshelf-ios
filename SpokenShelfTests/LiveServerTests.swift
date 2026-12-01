@@ -528,6 +528,16 @@ final class LiveServerTests: XCTestCase {
         try await resume(sessionAge: 36 * 3600) { engine, _ in engine.play() }
     }
 
+    /// The server restarted while the book was paused: the session is
+    /// gone though it is young, so play carries on with the audio already
+    /// fetched, and the first file asked for after that is refused.
+    func test_aStreamWhoseSessionTheServerDroppedIsOpenedAgainWhenAFileIsRefused() async throws {
+        try await resume(sessionAge: 0) { engine, nextFile in
+            engine.play()
+            engine.seek(to: nextFile + 5)
+        }
+    }
+
     /// Plays a book of several files, pauses it, takes its session and
     /// its access token away, and expects `press` to be followed by
     /// audio, from where the player then stands, with no error.

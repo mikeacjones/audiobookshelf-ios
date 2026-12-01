@@ -118,6 +118,7 @@ public final class PlayerEngine {
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var failureObserver: NSObjectProtocol?
+    @ObservationIgnored private var statusObserver: NSKeyValueObservation?
 
     /// One audio file positioned on the book's timeline. `currentTime`,
     /// `duration`, chapters and seeking are all in book time; the player
@@ -628,6 +629,15 @@ public final class PlayerEngine {
                 await self?.recoverFromPlaybackFailure()
             }
         }
+        // A file the server refuses outright never starts, so it never
+        // fails to play to its end: only its status says so. Standing
+        // paused it is left as it is, and `play` opens it again.
+        statusObserver = item.observe(\.status) { @Sendable [weak self] item, _ in
+            Task { @MainActor in
+                guard let self, self.isPlaying, item.status == .failed, item === self.player?.currentItem else { return }
+                await self.recoverFromPlaybackFailure()
+            }
+        }
     }
 
     private func handleTrackEnded() async {
@@ -666,7 +676,9 @@ public final class PlayerEngine {
     /// at most once every 30 seconds so a dead server can't cause a loop.
     /// Not private, so that a test can stand in for the player's report.
     func recoverFromPlaybackFailure() async {
-        guard let item = loadedItem else { return }
+        // One failure can be told twice, by the notification and by the
+        // file's status: the second finds the book being opened again.
+        guard let item = loadedItem, state != .loading else { return }
         let wasPlaying = isPlaying
         if let last = lastRecoveryAttempt, Date().timeIntervalSince(last) < 30 {
             stopSaveLoop()
@@ -689,6 +701,7 @@ public final class PlayerEngine {
         if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
         endObserver = nil
         failureObserver = nil
+        statusObserver = nil
     }
 
     private func cleanUpPlayer() {
@@ -749,8 +762,10 @@ public final class PlayerEngine {
             return
         }
         // A stream whose server session has surely expired (the server
-        // closes idle sessions after 36 hours) is reopened first.
-        if isStreaming, let opened = sessionOpenedAt, Date().timeIntervalSince(opened) > 12 * 3600, let item = loadedItem, state != .playing {
+        // closes idle sessions after 36 hours), or whose file the server
+        // refused while it stood paused, is reopened first.
+        if isStreaming, state != .playing, let item = loadedItem,
+           player?.currentItem?.status == .failed || sessionOpenedAt.map({ Date().timeIntervalSince($0) > 12 * 3600 }) == true {
             needsLoadOnPlay = true
             progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true)
             return play(applyingSmartRewind: applyingSmartRewind)
