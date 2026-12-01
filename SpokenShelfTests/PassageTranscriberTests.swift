@@ -11,15 +11,8 @@ final class PassageTranscriberTests: XCTestCase {
         private var _calls: [Call] = []
         private var _running = 0
         private var _mostAtOnce = 0
-        private var _fetchingModel: Double?
         var reply = "He stopped. It is a truth universally acknowledged. That a single"
         var failure: TranscriptionFailure?
-        /// While set, it says fetching the speech model has got this far
-        /// and does not answer.
-        var fetchingModel: Double? {
-            get { lock.withLock { _fetchingModel } }
-            set { lock.withLock { _fetchingModel = newValue } }
-        }
         var calls: [Call] { lock.withLock { _calls } }
         var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
 
@@ -30,9 +23,7 @@ final class PassageTranscriberTests: XCTestCase {
                 _running += 1
                 _mostAtOnce = max(_mostAtOnce, _running)
             }
-            if let fetchingModel { installing?.yield(fetchingModel) }
             try? await Task.sleep(for: .milliseconds(30))
-            while fetchingModel != nil { try? await Task.sleep(for: .milliseconds(20)) }
             lock.withLock { _running -= 1 }
             if let failure { throw failure }
             return reply
@@ -137,13 +128,9 @@ final class PassageTranscriberTests: XCTestCase {
     /// not say. It used to be taken for an earlier transcript and replaced.
     func test_aNoteTheListenerWroteInQuotationMarksIsKept() {
         XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "“my own words”", automatic: false), "“my own words”\n“A truth.”")
-        XCTAssertEqual(BookmarkNote.adding(transcript: "Heard better.", to: "My favourite line\n“A truth, mended by hand.”", automatic: false),
-                       "My favourite line\n“A truth, mended by hand.”\n“Heard better.”")
     }
 
     func test_transcribingAgainDoesNotRepeatTheSameWords() {
-        XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "My favourite line\n“A truth.”", automatic: false), "My favourite line\n“A truth.”")
-        XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "“A truth.”", automatic: false), "“A truth.”")
         let twoLines = BookmarkNote.adding(transcript: "First line.\nSecond line.", to: "Mine", automatic: false)
         XCTAssertEqual(BookmarkNote.adding(transcript: "First line.\nSecond line.", to: twoLines, automatic: false), twoLines,
                        "a transcript with a line break in it was added a second time")

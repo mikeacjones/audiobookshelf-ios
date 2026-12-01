@@ -31,10 +31,10 @@ enum TranscriptionFailure: Error, Equatable {
 /// app; a scripted one in tests, so the rules about which audio to read
 /// are tested without a speech model.
 protocol SpeechEngine: Sendable {
-    /// The words spoken in `file` between two times, in seconds. When the
-    /// language's model has to be fetched first, `installing` is given how
-    /// far that has got, from 0 to 1, and is finished when the fetch
-    /// returns: a stream, so that a figure cannot arrive after its end.
+    /// The words spoken in `file` between two times, in seconds.
+    /// `installing` is given how far fetching the speech model has got,
+    /// and finished when the fetch returns: a stream, so that no figure
+    /// can arrive after its end.
     func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
                     installing: AsyncStream<Double>.Continuation?) async throws -> String
 }
@@ -71,8 +71,7 @@ actor PassageTranscriber {
     }
 
     /// The passage around `time` in the book, as text. `installing` is
-    /// given how far fetching the speech model has got, when it has to
-    /// be, and is finished when the fetch is over or the request is.
+    /// finished when the request ends, even when nothing was fetched.
     func transcribe(itemID: String, around time: Double,
                     installing: AsyncStream<Double>.Continuation? = nil) async throws -> String {
         // One at a time: recognition is heavy, and two at once are slower
@@ -162,10 +161,9 @@ enum BookmarkNote {
 
     /// A note the app wrote (a time, or a chapter and a time) is replaced
     /// by the transcript. A note someone wrote is kept whole, with the
-    /// transcript after it, and nothing is ever taken out of it: text
-    /// alone cannot tell an earlier transcript from a quotation the
-    /// listener typed. So transcribing again does not replace anything;
-    /// it leaves the note alone when it already ends with the same words.
+    /// transcript after it unless it already ends with it. Nothing is
+    /// taken out: text alone cannot tell an earlier transcript from a
+    /// quotation the listener typed.
     static func adding(transcript: String, to note: String, automatic: Bool) -> String {
         var passage = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if passage.count > longestTranscript { passage = String(passage.prefix(longestTranscript)).trimmingCharacters(in: .whitespaces) + "…" }

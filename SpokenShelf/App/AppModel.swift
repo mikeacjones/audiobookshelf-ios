@@ -347,7 +347,6 @@ final class AppModel {
         startWatchBridge()
         watchLists = WatchListSync.load(from: environment.defaults)
         followListsForTheWatch()
-        followBookmarksForTranscriptions()
     }
 
     #if DEBUG

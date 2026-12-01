@@ -201,9 +201,8 @@ struct BookmarkList: View {
         if mustDownload(for: bookmark) { needsDownload = bookmark } else { model.transcribeWhenDownloaded(bookmark) }
     }
 
-    /// The line under a row's time: what the row is waiting for, or why
-    /// its passage could not be transcribed. With how far the wait has
-    /// got where the figure is moving, and a spinner where there is none.
+    /// The line under a row's time, with a bar where there is a figure
+    /// and a spinner where a wait has none.
     private func status(of bookmark: Bookmark) -> (line: String, progress: Double?, spins: Bool)? {
         switch model.transcriptions[bookmark.id]?.state {
         case .awaitingDownload:

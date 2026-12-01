@@ -3,15 +3,11 @@ import SwiftUI
 
 /// Where transcribing a bookmark stands, as its row shows it.
 enum TranscriptionState: Equatable {
-    /// Waiting for the bookmark's book to download. `underWay` once the
-    /// download has been seen: only then does its absence mean it was
-    /// cancelled, and not that it has yet to begin.
+    /// `underWay` once the download has been seen: only then does its
+    /// absence mean it was removed, not that it has yet to begin.
     case awaitingDownload(underWay: Bool)
-    /// Under way. `model` is how far the system has got fetching the
-    /// language's speech model, from 0 to 1, while it does.
+    /// `model`: how far fetching the speech model has got, while it does.
     case running(model: Double? = nil)
-    /// Why it could not be done, until it is tried again or the note is
-    /// edited.
     case failed(String)
 }
 
@@ -73,10 +69,7 @@ extension AppModel {
             do { outcome = .success(try await heard) } catch { outcome = .failure(error) }
             // The bookmark as it is now: its note may have been edited
             // meanwhile. One deleted meanwhile is left alone, and unsaid.
-            guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else {
-                transcriptions[bookmark.id] = nil
-                return
-            }
+            guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
             switch outcome {
             case .success(let text):
                 let automatic = current.displayTitle != current.title || current.title.isEmpty
@@ -119,42 +112,30 @@ extension AppModel {
     }
 
     /// Keeps what the rows show in step with the bookmarks and with their
-    /// books' downloads; called when either changes. A wait ends with the
-    /// passage when the book arrives; with the reason when its download
-    /// fails; and without a word when the download is paused or
-    /// cancelled, or the bookmark deleted. A failure lasts for as long as
-    /// its bookmark has the note it had.
+    /// books' downloads; called when either changes. Nothing outlives its
+    /// bookmark. A wait ends with the passage when the book arrives, with
+    /// the reason when its download fails, and without a word when the
+    /// download is paused or removed. A failure lasts while its bookmark
+    /// has the note it had.
     func settleTranscriptions() {
         for (id, entry) in transcriptions {
-            let now = bookmarks.bookmarks(for: entry.bookmark.libraryItemId).first { $0.time == entry.bookmark.time }
+            guard let now = bookmarks.bookmarks(for: entry.bookmark.libraryItemId).first(where: { $0.time == entry.bookmark.time }) else {
+                transcriptions[id] = nil
+                continue
+            }
             switch entry.state {
             case .running:
-                break       // It looks for its bookmark itself when it ends.
+                break
             case .failed:
                 // By its note: a sync gives a bookmark the server's date.
-                if now?.title != entry.bookmark.title { transcriptions[id] = nil }
+                if now.title != entry.bookmark.title { transcriptions[id] = nil }
             case .awaitingDownload(let underWay):
-                guard let now else {
-                    transcriptions[id] = nil
-                    continue
-                }
                 switch downloads.record(for: now.libraryItemId)?.status {
                 case .completed: transcribe(now)
                 case .queued, .downloading: if !underWay { transcriptions[id]?.state = .awaitingDownload(underWay: true) }
                 case .failed: transcriptions[id] = (now, .failed(Self.bookNotDownloaded))
-                case .paused: transcriptions[id] = nil
-                case nil: if underWay { transcriptions[id] = nil }
+                case .paused, nil: if underWay { transcriptions[id] = nil }
                 }
-            }
-        }
-    }
-
-    /// Settles them whenever a bookmark changes, here or from the server.
-    func followBookmarksForTranscriptions() {
-        withObservationTracking { _ = bookmarks.revision } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.settleTranscriptions()
-                self?.followBookmarksForTranscriptions()
             }
         }
     }

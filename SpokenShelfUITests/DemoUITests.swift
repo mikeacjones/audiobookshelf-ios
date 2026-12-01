@@ -393,11 +393,9 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(noted.waitForExistence(timeout: 20), "the passage is in the note")
     }
 
-    /// A book that is not on the device is offered as a download, and its
-    /// bookmark is transcribed when the book has arrived: asking once is
-    /// enough.
-    func testDownloadToTranscribeTranscribesWhenTheBookHasArrived() {
-        let app = XCUIApplication.demo(["-scriptedSpeech"])
+    /// A fresh demo at Library > Bookmarks, where no book is downloaded:
+    /// its first row, held until its menu opens.
+    private func pressFirstBookmark(in app: XCUIApplication) -> XCUIElement {
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         app.tab("Library").tap()
@@ -406,33 +404,36 @@ final class DemoUITests: XCTestCase {
         let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
         row.press(forDuration: 1.2)
-        app.buttons["Transcribe"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 5), "nothing is downloaded on a fresh start")
-        app.buttons["Download Book"].tap()
+        return row
+    }
+
+    private func waitForTranscript(in row: XCUIElement) -> XCTWaiter.Result {
         let transcribed = NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30), .completed,
-                       "transcribed when the download ends, without asking again")
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30)
+    }
+
+    /// Taking the offered download is enough: the bookmark is transcribed
+    /// when the book has arrived.
+    func testDownloadToTranscribeTranscribesWhenTheBookHasArrived() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        let row = pressFirstBookmark(in: app)
+        app.buttons["Transcribe"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 5))
+        app.buttons["Download Book"].tap()
+        XCTAssertEqual(waitForTranscript(in: row), .completed, "transcribed without asking again")
     }
 
     /// The note editor's alert cannot be followed by the download dialog,
-    /// so for a book that is not on the device its button is the offer.
-    /// It used to read Transcribe Passage there, and do nothing.
+    /// so its button is the offer. It used to read Transcribe Passage
+    /// there, and do nothing.
     func testTheNoteEditorOffersTheDownloadAndTranscribesWhenTheBookHasArrived() {
         let app = XCUIApplication.demo(["-scriptedSpeech"])
-        app.launch()
-        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
-        app.tab("Library").tap()
-        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
-        app.element("library.bookmarksButton").tap()
-        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        row.press(forDuration: 1.2)
+        let row = pressFirstBookmark(in: app)
         app.buttons["Edit Note"].firstMatch.tap()
         let offer = app.alerts.buttons["Download to Transcribe"].firstMatch
-        XCTAssertTrue(offer.waitForExistence(timeout: 5), "nothing is downloaded on a fresh start")
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
         offer.tap()
-        let transcribed = NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30), .completed)
+        XCTAssertEqual(waitForTranscript(in: row), .completed)
     }
 
     /// After a jump the mini player offers the way back as a button of its
