@@ -83,6 +83,19 @@ final class RemoteControlTests: XCTestCase {
         XCTAssertEqual(engine.currentTime, 2385, "the lock screen's own buttons still skip")
     }
 
+    /// Settings shows the headphone choice by this, so it must be there
+    /// exactly where the choice changes what a press does.
+    func test_theHeadphoneChoiceIsOfferedOnlyWhereItChangesWhatAPressDoes() {
+        for buttons in LockScreenButtons.allCases {
+            let places = HeadphonePresses.allCases.map { presses in
+                engine.seek(to: start, cause: .reload)
+                RemoteCommandActions.next(engine, policy: RemoteControlPolicy(buttons: buttons, headphonePresses: presses))
+                return engine.currentTime
+            }
+            XCTAssertEqual(Set(places).count > 1, buttons.leavesHeadphonePressesToTheirSetting, buttons.label)
+        }
+    }
+
     /// None takes the buttons off the lock screen, and the system offers
     /// headphones nothing that is not offered there too.
     func test_noneAndTheMasterSwitchOfferAndActOnNothingButPlayAndPause() {

@@ -11,6 +11,12 @@ public enum LockScreenButtons: String, CaseIterable, Identifiable, Sendable {
         case .none: "None"
         }
     }
+
+    /// Whether headphone presses have a setting of their own: only beside
+    /// skip buttons. They arrive as next and previous, which in Chapters
+    /// mode are the lock screen's chapter buttons and in None are not
+    /// offered at all.
+    public var leavesHeadphonePressesToTheirSetting: Bool { self == .skip }
 }
 
 /// What a double or triple press on headphones does.
