@@ -1,5 +1,6 @@
 import ShelfCore
 import SwiftUI
+import TipKit
 
 /// Everything visible on first appearance comes from the cache; the
 /// expanded item fills chapters and file details and is then cached.
@@ -338,6 +339,9 @@ private struct DownloadRow: View {
             }
             .font(.footnote)
             .foregroundStyle(.secondary)
+            if watch.needsWatchApp, !model.isDemo {
+                TipView(WatchInstallTip()) { _ in model.isExplainingWatchInstall = true }
+            }
         }
         // The watch reports how far it has got only when asked, so it
         // sends nothing unless a page showing its download is in front.
@@ -349,6 +353,9 @@ private struct DownloadRow: View {
                 now = .now
                 try? await Task.sleep(for: .seconds(2))
             }
+        }
+        .onChange(of: watch.hasWatchApp, initial: true) { _, hasApp in
+            if hasApp { WatchInstallTip().invalidate(reason: .actionPerformed) }
         }
         .animation(.default, value: record?.status)
     }
@@ -368,6 +375,16 @@ private struct DownloadRow: View {
             }
         }
     }
+}
+
+/// Tells a listener whose paired watch lacks SpokenShelf that books can
+/// go on the watch, and how to install it.
+struct WatchInstallTip: Tip {
+    var title: Text { Text("Listen on Apple Watch") }
+    var message: Text? { Text("SpokenShelf isn't on your watch yet. Install it to download books to your watch.") }
+    var image: Image? { Image(systemName: "applewatch") }
+    var actions: [Action] { [Action(title: "How to Install")] }
+    var options: [any TipOption] { [MaxDisplayCount(5)] }
 }
 
 /// The iPhone's button. Alone it names its state ("Download",

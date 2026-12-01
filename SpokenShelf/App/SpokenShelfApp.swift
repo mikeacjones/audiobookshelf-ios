@@ -1,5 +1,6 @@
 import ShelfCore
 import SwiftUI
+import TipKit
 
 @main
 struct SpokenShelfApp: App {
@@ -22,6 +23,9 @@ struct SpokenShelfApp: App {
         }
         #endif
         let accounts = Accounts()
+        // Kept across launches, so a tip closed or shown its last time
+        // stays gone.
+        if !isHostingUnitTests { try? Tips.configure() }
         // The demo when it was asked for, else the account last on screen.
         let model = isHostingUnitTests ? nil
             : AppModel(environment: DemoMode.isActive ? .demo : accounts.activeEnvironment)
