@@ -128,6 +128,231 @@ final class AppModelTests: XCTestCase {
                        "the player's own record says unfinished once more")
     }
 
+    /// The lock screen counts on from what it is given. Given the place
+    /// again at every tick, twice a second, it learned nothing.
+    func test_theLockScreenIsToldThePlaceWhenItChangesNotAtEveryTick() async throws {
+        @MainActor final class Counting: NowPlayingPublishing {
+            var elapsed = 0
+            func bind(to player: PlayerEngine) {}
+            func apply(_ policy: RemoteControlPolicy) {}
+            func refreshMetadata() {}
+            func refreshElapsed() { elapsed += 1 }
+            func clear() {}
+        }
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        let counting = Counting()
+        model.player.attach(nowPlaying: counting)
+
+        let from = model.player.currentTime
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertGreaterThan(model.player.currentTime, from + 2, "the book played on, at about eight ticks")
+        XCTAssertLessThanOrEqual(counting.elapsed, 2, "told once, and counting on by itself since")
+
+        // A jump is news.
+        let before = counting.elapsed
+        model.player.seek(to: model.player.currentTime + 60)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertGreaterThan(counting.elapsed, before)
+        model.player.pause()
+    }
+
+    /// Marked played, moved about in, then played: it plays from where
+    /// the listener left the player, not from the end of the book.
+    func test_playAfterMarkingPlayedAndMovingAboutStartsWhereThePlayerStands() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.player.isPlaying)
+        let length = model.player.duration
+
+        model.markFinished(book, true)
+        model.player.seek(to: 30)
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.skipForward()
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.setRate(1.5)
+        try await Task.sleep(for: .milliseconds(400))
+        model.player.seek(to: 40)
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        await model.willEnterForeground()
+        let stood = model.player.currentTime
+        XCTAssertLessThan(stood, length - 5, "still where the listener put it, while it is marked played")
+
+        model.player.play()
+        for _ in 0..<50 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 5, "plays on from there")
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        model.cache.refreshLocalProgress()
+        XCTAssertEqual(model.cache.progress(for: book.id)?.isFinished, false)
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime ?? 0, stood, accuracy: 6, "and Continue shows it there")
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 6, "nor does a sync afterwards move it")
+    }
+
+    private func playTheFirstBookInContinue() async throws -> ShelfCore.LibraryItem {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.player.isPlaying)
+        return book
+    }
+
+    private func finishedOnTheServer(_ book: ShelfCore.LibraryItem, at lastUpdate: Int64) -> MediaProgress {
+        MediaProgress(id: "p", libraryItemId: book.id, episodeId: nil, duration: model.player.duration, progress: 1,
+                      currentTime: model.player.duration, isFinished: true, hideFromContinueListening: nil,
+                      lastUpdate: lastUpdate, startedAt: nil, finishedAt: lastUpdate)
+    }
+
+    /// The mark comes back from the server as "finished, at the end",
+    /// later by the server's clock than what is saved here. The player
+    /// was being dragged to the end by it.
+    func test_theMarkComingBackFromTheServerDoesNotMoveThePlayerToTheEnd() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.markFinished(book, true)
+        model.player.seek(to: 30)
+        await model.player.waitForPendingServerCalls()
+        let later = PlaybackProgressStore.nowMillis() + 60_000
+        model.player.adopt(serverProgress: finishedOnTheServer(book, at: later))
+        XCTAssertEqual(model.player.currentTime, 30, accuracy: 1)
+
+        // And found newer than a save still waiting to be sent.
+        model.player.progressStore.save(itemId: book.id, duration: model.player.duration, currentTime: model.player.duration,
+                                        isFinished: true, pendingSync: true, updatedAt: 1000)
+        await model.player.syncPendingProgress()
+        XCTAssertEqual(model.player.currentTime, 30, accuracy: 1)
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, true)
+    }
+
+    /// Finished on another device while it stands paused here: it stays
+    /// where it stands, and what the player saves no longer says
+    /// unfinished, which undid the other device's mark.
+    func test_aBookFinishedElsewhereStaysWhereItStandsAndStaysFinished() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        let stood = model.player.currentTime
+        model.player.adopt(serverProgress: finishedOnTheServer(book, at: PlaybackProgressStore.nowMillis() + 60_000))
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 0.5)
+        // What the app does on its way to the background.
+        model.player.saveNow()
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, true)
+        // Played again, it is in progress again from there.
+        model.player.play()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, false)
+        XCTAssertEqual(model.player.currentTime, stood, accuracy: 2)
+    }
+
+    /// Finished elsewhere while it stands paused here, then taken up
+    /// again elsewhere: this device follows, and following is not saved
+    /// as "finished, at the end", which undid the other device.
+    func test_aBookTakenUpAgainElsewhereAfterBeingFinishedIsFollowedAndStaysInProgress() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        let later = PlaybackProgressStore.nowMillis() + 60_000
+        model.player.adopt(serverProgress: finishedOnTheServer(book, at: later))
+
+        let target = min(120, model.player.duration - 30)
+        model.player.adopt(serverProgress: MediaProgress(
+            id: "p", libraryItemId: book.id, episodeId: nil, duration: model.player.duration, progress: target / model.player.duration,
+            currentTime: target, isFinished: false, hideFromContinueListening: nil, lastUpdate: later + 60_000, startedAt: nil, finishedAt: nil))
+        XCTAssertEqual(model.player.currentTime, target, accuracy: 0.5)
+        await model.player.waitForPendingServerCalls()
+        model.player.saveNow()
+        let record = try XCTUnwrap(model.player.progressStore.record(for: book.id))
+        XCTAssertFalse(record.isFinished)
+        XCTAssertEqual(record.currentTime, target, accuracy: 0.5)
+    }
+
+    /// Marked played here, then taken up on another device: the same.
+    func test_aBookMarkedPlayedHereAndTakenUpElsewhereIsFollowedAndStaysInProgress() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.markFinished(book, true)
+        await model.player.waitForPendingServerCalls()
+        let target = min(120, model.player.duration - 30)
+        model.player.adopt(serverProgress: MediaProgress(
+            id: "p", libraryItemId: book.id, episodeId: nil, duration: model.player.duration, progress: target / model.player.duration,
+            currentTime: target, isFinished: false, hideFromContinueListening: nil, lastUpdate: PlaybackProgressStore.nowMillis() + 60_000,
+            startedAt: nil, finishedAt: nil))
+        XCTAssertEqual(model.player.currentTime, target, accuracy: 0.5)
+        await model.player.waitForPendingServerCalls()
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.isFinished, false)
+    }
+
+    /// Marked played with the server out of reach, then listened to on:
+    /// back in reach, the mark went up first, was stamped later than
+    /// the listening, and the listening gave way to it.
+    func test_aMarkMadeOfflineIsTakenBackWhenTheBookIsPlayedOn() async throws {
+        let book = try await playTheFirstBookInContinue()
+        await model.player.waitForPendingServerCalls()
+        model.cache.noteConnectivity(online: false)
+        model.markFinished(book, true)
+        XCTAssertEqual(model.outbox.waiting.map(\.itemID), [book.id], "the mark waits for the server")
+
+        model.player.seek(to: 45)
+        model.player.play()
+        XCTAssertTrue(model.outbox.waiting.isEmpty, "played on: the mark is taken back")
+        let saved = try XCTUnwrap(model.player.progressStore.record(for: book.id))
+        XCTAssertFalse(saved.isFinished)
+        XCTAssertTrue(saved.pendingSync, "and the place is what is owed to the server")
+        model.player.pause()
+
+        model.cache.noteConnectivity(online: true)
+        await model.player.waitForPendingServerCalls()
+        await model.syncNow()
+        let onServer = try await model.service.me().progressByItem[book.id]
+        XCTAssertEqual(onServer?.isFinished, false)
+        XCTAssertEqual(onServer?.currentTime ?? 0, 45, accuracy: 3)
+        XCTAssertEqual(model.player.currentTime, 45, accuracy: 3)
+    }
+
+    func test_aPlaceInAnUnfinishedBookIsSentWithoutSayingNotFinished() {
+        func update(at time: Double, finished: Bool) -> MediaProgressUpdate {
+            PlaybackProgressRecord(itemId: "b", duration: 600, currentTime: time, progress: time / 600, isFinished: finished, updatedAt: 1, pendingSync: true).update
+        }
+        XCTAssertNil(update(at: 45, finished: false).isFinished, "said outright, the server starts a finished book over at nought")
+        XCTAssertEqual(update(at: 0, finished: false).isFinished, false, "a book at its start says so")
+        XCTAssertEqual(update(at: 600, finished: true).isFinished, true)
+    }
+
+    /// Paused, then moved: the pause reloaded the widget, and nothing
+    /// reloaded it again, so it showed the old place until the book
+    /// was next played.
+    func test_theWidgetIsReloadedForABookMovedWhileItStandsPaused() async throws {
+        WidgetReloads.pausedInterval = 0.3
+        defer { WidgetReloads.pausedInterval = 3 }
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        model.player.pause()
+        model.publishWidgetSnapshot()
+        let atPause = WidgetReloads.last
+
+        // A scrub: several moves close together, too soon after the pause.
+        for place in [120.0, 130, 140, 150] { model.player.seek(to: place) }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertGreaterThan(WidgetReloads.last, atPause, "reloaded once the moves stopped")
+        XCTAssertEqual(WidgetSnapshot.load().progress, model.player.progress, accuracy: 0.01, "with the place it stands at")
+
+        // And on the way to the background, whatever happened before.
+        let before = WidgetReloads.last
+        try await Task.sleep(for: .milliseconds(20))
+        model.didEnterBackground()
+        XCTAssertGreaterThan(WidgetReloads.last, before)
+        await model.player.waitForPendingServerCalls()
+    }
+
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.recentlyAdded.first)
@@ -266,6 +491,39 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.player.currentTime, position, accuracy: 1)
         XCTAssertEqual(model.history.entries(for: book.id).count, 0, "the switch is not a jump")
         model.downloadManager.remove(id: book.id)
+    }
+
+    func test_signingOutStopsWhatWasDownloadingAndSigningInAgainCarriesOn() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        try await model.downloadManager.startDownload(item: book, auth: model.auth, allowsCellular: true)
+        XCTAssertEqual(model.downloads.record(for: book.id)?.isActive, true)
+
+        model.signOut()
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "nothing comes in for a signed-out account")
+        XCTAssertEqual(model.downloadManager.activeTransferCount, 0)
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "and nothing that was under way lands later")
+
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        model.resumeDownloadsPausedBySignOut()
+        let deadline = Date().addingTimeInterval(20)
+        while !model.downloads.isComplete(book.id), Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(model.downloads.isComplete(book.id), "the same listener signing in again gets it without asking")
+        model.downloadManager.remove(id: book.id)
+        await model.syncNow()
+    }
+
+    func test_aDownloadTheListenerPausedStaysPausedAcrossASignOut() async throws {
+        let book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        try await model.downloadManager.startDownload(item: book, auth: model.auth, allowsCellular: true)
+        model.pauseDownload(id: book.id)
+        model.signOut()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        model.resumeDownloadsPausedBySignOut()
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(model.downloads.record(for: book.id)?.status, .paused, "only what the sign-out stopped is started again")
+        model.downloadManager.remove(id: book.id)
+        await model.syncNow()
     }
 
     func test_autoDownloadOffDoesNothing() async throws {
@@ -538,11 +796,86 @@ final class LiveUpdatesTests: XCTestCase {
 
     func test_aBurstOfLibraryEventsBecomesOneRefresh() async throws {
         var refreshes = 0
-        live.refreshLibrary = { refreshes += 1 }
+        live.refreshLibrary = { _ in refreshes += 1 }
         for _ in 0..<25 { live.handle(.libraryChanged) }
         live.handle(.listsChanged)
         try await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(refreshes, 1)
+    }
+
+    func test_changedBooksAreReadAgainByThemselvesInOneRefresh() async throws {
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged(["a"]))
+        live.handle(.libraryChanged)
+        live.handle(.booksChanged(["b", "a"]))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.books(["a", "b"])])
+
+        // Nothing named: as before, a look for what is new.
+        live.handle(.listsChanged)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.last, .quick, "the books of the last refresh are not asked for again")
+    }
+
+    /// One edit a second for half a minute held every change back
+    /// until the last: each announcement began the quiet wait again.
+    func test_aSteadyRunOfChangesIsNotHeldBackUntilItEnds() async throws {
+        live = LiveUpdates(model: model, debounce: .milliseconds(80), longestWait: .milliseconds(250))
+        live.isApplyingForTests = true
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        for step in 0..<30 {
+            live.handle(.booksChanged(["book-\(step)"]))
+            try await Task.sleep(for: .milliseconds(30))
+        }
+        XCTAssertGreaterThanOrEqual(asked.count, 2, "acted on while the run went on")
+        try await Task.sleep(for: .milliseconds(300))
+        let named = asked.reduce(into: Set<String>()) { all, refresh in
+            if case .books(let ids) = refresh { all.formUnion(ids) }
+        }
+        XCTAssertEqual(named.count, 30, "and every book named was asked for, once the run ended")
+    }
+
+    /// The book in the player is a copy made when it was loaded.
+    func test_theBookInThePlayerIsShownAsTheLibraryNowHasIt() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let other = try XCTUnwrap(model.cache.books.last)
+        await model.player.load(item: book)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(book)) as? [String: Any])
+        var media = try XCTUnwrap(json["media"] as? [String: Any])
+        var metadata = try XCTUnwrap(media["metadata"] as? [String: Any])
+        metadata["title"] = "Renamed"
+        media["metadata"] = metadata
+        json["media"] = media
+        let renamed = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
+
+        model.player.loadedBookChanged(renamed)
+        XCTAssertEqual(model.player.loadedItem?.title, "Renamed")
+        XCTAssertEqual(model.player.state, .ready, "nothing about playback changes")
+        model.player.loadedBookChanged(other)
+        XCTAssertEqual(model.player.loadedItem?.id, book.id, "another book's change is not this one's")
+
+        // After the library is read, the player's copy is the library's.
+        model.showLoadedBookAsTheLibraryHasIt()
+        XCTAssertEqual(model.player.loadedItem?.title, book.title)
+    }
+
+    func test_aScanReadsEveryBookOnceAndNotAgainWhileItGoesOn() async throws {
+        live = LiveUpdates(model: model, debounce: .milliseconds(40), everythingGap: .milliseconds(600))
+        live.isApplyingForTests = true
+        var asked: [LiveUpdates.Refresh] = []
+        live.refreshLibrary = { asked.append($0) }
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "first-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked, [.everything], "too many to read one by one")
+
+        // The scan goes on: the next read of everything waits its turn.
+        live.handle(.booksChanged((0...LiveUpdates.manyBooks).map { "second-\($0)" }))
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(asked.count, 1)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertEqual(asked, [.everything, .everything])
     }
 
     func test_reconnectingAfterAGapCatchesUpButTheFirstConnectionDoesNot() async throws {

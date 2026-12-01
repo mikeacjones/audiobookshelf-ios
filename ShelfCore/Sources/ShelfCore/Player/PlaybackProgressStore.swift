@@ -9,12 +9,18 @@ public struct PlaybackProgressRecord: Codable, Hashable {
     public var updatedAt: Int64
     public var pendingSync: Bool
 
+    /// The record as the server is told of it. A place in a book that
+    /// is not finished is sent without saying "not finished": the
+    /// server takes those words, for a book it has as finished, as
+    /// "start it over", and puts it at nought whatever place comes with
+    /// them. Sent the place alone, it takes the book as in progress
+    /// there. Only a book at its very start says so outright.
     public var update: MediaProgressUpdate {
         MediaProgressUpdate(
             duration: duration,
             currentTime: currentTime,
             progress: progress,
-            isFinished: isFinished
+            isFinished: isFinished ? true : (currentTime > 0 ? nil : false)
         )
     }
 

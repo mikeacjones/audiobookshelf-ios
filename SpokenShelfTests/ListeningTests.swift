@@ -85,6 +85,27 @@ final class ProgressJournalTests: XCTestCase {
         XCTAssertEqual(journal.all().map(\.seq), [b])
     }
 
+    func test_whatTheServerCountedUnansweredIsFoundFromTheFirstEntryOn() {
+        func entries(_ listened: [Double]) -> [JournalEntry] {
+            listened.enumerated().map {
+                JournalEntry(seq: Int64($0.offset + 1), itemID: "b", position: 0, duration: 600, wallTime: 0, listened: $0.element,
+                             sessionID: "s", sessionOpen: true, isFinished: false, synced: false)
+            }
+        }
+        func counted(_ listened: [Double], held: Double, acknowledged: Double = 100) -> [Int64] {
+            ProgressJournal.alreadyCounted(entries(listened), held: held, acknowledged: acknowledged).map(\.seq)
+        }
+        XCTAssertEqual(counted([30, 10], held: 100), [], "nothing beyond what was acknowledged")
+        XCTAssertEqual(counted([30, 10], held: 140), [1, 2], "all of it")
+        XCTAssertEqual(counted([30, 10], held: 139.4), [1, 2], "within a second")
+        XCTAssertEqual(counted([30, 10], held: 130), [1], "the first report, with more heard after it")
+        XCTAssertEqual(counted([30, 0, 10, 0], held: 130), [1, 2], "a move made before the report went with it")
+        XCTAssertEqual(counted([30, 10, 20], held: 140), [1, 2])
+        XCTAssertEqual(counted([30, 10], held: 115), [], "matching no report: nothing is taken as counted")
+        XCTAssertEqual(counted([30, 10], held: 200), [1, 2], "more than all of it is still all of it")
+        XCTAssertEqual(counted([0.4], held: 100), [0 + 1], "under a second is not worth a report")
+    }
+
     func test_stretchesSplitOnGapsAndBooks() {
         func e(_ seq: Int64, _ item: String, _ minute: Int64, listened: Double = 60) -> JournalEntry {
             JournalEntry(seq: seq, itemID: item, position: Double(minute * 60), duration: 9999, wallTime: minute * 60_000,
@@ -270,12 +291,49 @@ final class SleepTimerTests: XCTestCase {
 
     func test_shakeExtendsOnlyInTheWindow() {
         timer.start(minutes: 10)
-        XCTAssertTrue(shake.running)
+        XCTAssertFalse(shake.running, "nine minutes from the end a shake counts for nothing, and nothing listens for one")
         shake.onShake?()
         XCTAssertEqual(timer.mode, .duration(deadline: clock.addingTimeInterval(600), minutes: 10), "too early: nothing")
         advance(9 * 60 + 10)
         shake.onShake?()
         XCTAssertEqual(timer.remaining ?? 0, 600, accuracy: 1, "in the last minute: the default is added again")
+    }
+
+    /// The accelerometer runs only while a shake would count: the last
+    /// minute before the timer stops, and two minutes after.
+    func test_theShakeDetectorRunsOnlyWhileAShakeCounts() {
+        timer.start(minutes: 30)
+        XCTAssertFalse(shake.running)
+        advance(28 * 60)
+        XCTAssertFalse(shake.running, "two minutes to go")
+        advance(65)
+        XCTAssertTrue(shake.running, "inside the last minute")
+        advance(60)
+        XCTAssertFalse(host.isPlaying, "the timer stopped playback")
+        XCTAssertTrue(shake.running, "and a shake now resumes")
+        clock = clock.addingTimeInterval(SleepTimer.shakeWindowAfterStop + 5)
+        timer.tick()
+        XCTAssertFalse(shake.running, "the two minutes are over")
+
+        // A timer short enough to begin inside the window listens at once.
+        timer.start(minutes: 1)
+        XCTAssertTrue(shake.running)
+        timer.cancel()
+        XCTAssertFalse(shake.running)
+
+        // Turned off in Settings: never.
+        timer.shakeEnabled = false
+        timer.start(minutes: 1)
+        XCTAssertFalse(shake.running)
+
+        // Turned on after the timer has stopped playback, with nothing
+        // ticking any more: a shake counts, and is listened for.
+        advance(61)
+        XCTAssertFalse(host.isPlaying)
+        timer.shakeEnabled = true
+        XCTAssertTrue(shake.running)
+        timer.shakeEnabled = false
+        XCTAssertFalse(shake.running)
     }
 
     func test_shakeAfterStopResumesWithinTwoMinutes() {
@@ -745,6 +803,33 @@ final class ListeningUploadTests: XCTestCase {
         progress.standOverLateWords([server(120, at: now + 1_000)])
         XCTAssertEqual(progress.record(for: "b")?.pendingSync, true)
         XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+    }
+
+    /// A report made while the session was open arrived and its answer
+    /// was lost; more was listened to, and the app was closed before it
+    /// could ask. The server holds the first part and only the rest is
+    /// added.
+    func test_theFirstPartOfASessionsListeningAlreadyCountedIsNotAddedAgain() async {
+        let now = PlaybackProgressStore.nowMillis()
+        journal.append(itemID: "b", position: 100, duration: 600, listened: 40, sessionID: "s1", sessionOpen: true, wallTime: now - 120_000)
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now - 60_000)
+        nonisolated(unsafe) var sent: [[String: Any]] = []
+        serve(saved: [("s1", 100, 40)], sent: { sent.append($0) })
+        await upload().sendListening()
+        XCTAssertEqual(sent.map { $0["id"] as? String }, ["s1"])
+        XCTAssertEqual(sent.first?["timeListening"] as? Double, 70, "what the server held and the 30 s it had not")
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    func test_theSameWithTheSessionStillOpenClosesItWithOnlyTheRest() async {
+        let now = PlaybackProgressStore.nowMillis()
+        journal.append(itemID: "b", position: 100, duration: 600, listened: 40, sessionID: "s1", sessionOpen: true, wallTime: now - 120_000)
+        journal.append(itemID: "b", position: 130, duration: 600, listened: 30, sessionID: "s1", sessionOpen: true, wallTime: now - 60_000)
+        nonisolated(unsafe) var closes: [[String: Any]] = []
+        serve(open: ["s1"], saved: [("s1", 100, 40)], closes: { _, body in closes.append(body) })
+        await upload().sendListening()
+        XCTAssertEqual(closes.map { $0["timeListened"] as? Double }, [30])
+        XCTAssertTrue(journal.unsynced().isEmpty)
     }
 
     /// A server that has `open` sessions in memory and `saved` ones in

@@ -54,7 +54,14 @@ public actor LibrarySync {
     private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "sync")
     public static let signposter = OSSignposter(subsystem: "tv.cruzjones.spokenshelf", category: .pointsOfInterest)
 
-    public init(database: LibraryDatabase, pageSize: Int = 200, now: @escaping @Sendable () -> Date = Date.init) {
+    /// How many of the newest books a look for new ones asks for first.
+    /// Nearly every sync finds nothing new, and a whole page of 200 to
+    /// learn that is a quarter of a megabyte each time the app comes to
+    /// the front.
+    private let firstLook: Int
+
+    public init(database: LibraryDatabase, pageSize: Int = 200, firstLook: Int = 20, now: @escaping @Sendable () -> Date = Date.init) {
+        self.firstLook = firstLook
         self.database = database
         self.pageSize = pageSize
         self.now = now
@@ -63,9 +70,15 @@ public actor LibrarySync {
     /// Syncs every book library. `onProgress` reports the share of a first
     /// full load done, from 0 to 1; incremental syncs report nothing.
     ///
-    /// - Parameter full: read every book again, not only new ones: what
-    ///   a refresh the listener asked for does.
-    public func sync(service: LibraryService, full: Bool = false, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
+    /// - Parameters:
+    ///   - full: read every book again, not only new ones: what a
+    ///     refresh the listener asked for does.
+    ///   - changed: books the server has said were changed. Each is read
+    ///     by itself and stored, which the quick pass, looking only for
+    ///     new books, would not do. One the server no longer has, or
+    ///     will not show this user, is passed over.
+    public func sync(service: LibraryService, full: Bool = false, changed: Set<String> = [],
+                     onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> Report {
         let signpost = Self.signposter.beginInterval("Library sync")
         defer { Self.signposter.endInterval("Library sync", signpost) }
 
@@ -73,9 +86,28 @@ public actor LibrarySync {
         let libraries = try await service.libraries()
         try database.replaceLibraries(libraries)
 
+        var changedBooks: [LibraryItem] = []
+        if !full {
+            for id in changed.sorted() {
+                try Task.checkCancellation()
+                do {
+                    changedBooks.append(try await service.item(id: id))
+                } catch APIError.http(let status, _) where status == 404 || status == 403 {
+                    continue
+                }
+            }
+        }
+
         for library in libraries where !library.isPodcast {
             try Task.checkCancellation()
             let readAll = try await syncBooks(libraryID: library.id, service: service, full: full, report: &report, onProgress: onProgress)
+            if !readAll {
+                // Before the series are built, so they are built from
+                // the books as they now are.
+                let here = changedBooks.filter { $0.libraryId == library.id && $0.mediaType == "book" }
+                try database.upsertBooks(here)
+                report.booksUpserted += here.count
+            }
             var misfit = try await syncGroups(libraryID: library.id, service: service)
             let key = database.url.path + "|" + library.id
             if !readAll, misfit != Self.settledMisfits.value(for: key) {
@@ -115,7 +147,25 @@ public actor LibrarySync {
         var page = 0
         var total = 0
         var quickUpserts = 0
-        pages: while true {
+        var settledByFirstLook = false
+        if state.isComplete, !needsFullPass, firstLook < pageSize {
+            let response = try await service.itemsPage(libraryId: libraryID, limit: firstLook, page: 0)
+            let items = response.results.filter { $0.mediaType == "book" }
+            let fresh = items.filter { $0.addedAt > state.cursor }
+            // Settled when a book already here is among them, or the
+            // library has no more than these. With every one of them
+            // new there may be more behind: read on in full pages
+            // below, which take these again.
+            if fresh.count < items.count || response.results.count < firstLook {
+                total = response.total
+                newestSeen = max(newestSeen, items.map(\.addedAt).max() ?? 0)
+                try database.upsertBooks(fresh)
+                report.booksUpserted += fresh.count
+                quickUpserts += fresh.count
+                settledByFirstLook = true
+            }
+        }
+        pages: while !settledByFirstLook {
             try Task.checkCancellation()
             let response = try await service.itemsPage(libraryId: libraryID, limit: pageSize, page: page)
             total = response.total

@@ -444,6 +444,82 @@ final class LiveServerTests: XCTestCase {
         XCTAssertNil(auth.token)
     }
 
+    /// Marked played while loaded, moved about in, then played: on a
+    /// real server the mark comes back as "finished, at the end", and
+    /// the book must end up in progress where the listener played it.
+    func test_playAfterMarkingTheLoadedBookPlayedIsInProgressOnTheServerFromThere() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let books = try await allBooks(service)
+        let book = try XCTUnwrap(books.max { $0.duration < $1.duration })
+        let original = try await service.me().progressByItem[book.id]
+        let engine = PlayerEngine(
+            service: { LibraryService(client: auth.client) },
+            tokenProvider: { auth.token },
+            deviceID: "spokenshelf-live-tests"
+        )
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+
+        do {
+            await engine.load(item: book)
+            XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+            engine.play()
+            try await wait("playback to start", timeout: 30) { engine.isPlaying && engine.currentTime > 1 }
+
+            // As the app marks a book played: the player is told, and the
+            // server is, by a request of its own that here arrives after
+            // the player's last save, so the server's copy is the later.
+            engine.loadedBookWasMarkedPlayed()
+            engine.seek(to: 40)
+            await engine.waitForPendingServerCalls()
+            try await service.updateProgress(itemId: book.id, update: MediaProgressUpdate(
+                duration: engine.duration, currentTime: engine.duration, progress: 1, isFinished: true))
+            let markedOnServer = try await service.me().progressByItem[book.id]
+            let marked = try XCTUnwrap(markedOnServer)
+            XCTAssertTrue(marked.isFinished, "moving about in a book marked played leaves it played")
+            let saved = try XCTUnwrap(engine.progressStore.record(for: book.id))
+            XCTAssertGreaterThan(marked.lastUpdate ?? 0, saved.updatedAt, "the case being tested: the server's copy is the later")
+
+            // The mark as the server now has it, pushed back to the app.
+            engine.adopt(serverProgress: marked)
+            await engine.syncPendingProgress()
+            XCTAssertEqual(engine.currentTime, 40, accuracy: 1, "the player is not taken to the end")
+
+            engine.play()
+            try await wait("playback to carry on from there", timeout: 30) { engine.currentTime > 42 }
+            XCTAssertLessThan(engine.currentTime, 60)
+            engine.pause()
+            await engine.waitForPendingServerCalls()
+            let afterOnServer = try await service.me().progressByItem[book.id]
+            let after = try XCTUnwrap(afterOnServer)
+            XCTAssertFalse(after.isFinished, "played again, it is a book in progress")
+            XCTAssertEqual(after.currentTime, engine.currentTime, accuracy: 3)
+
+            // The same said with no session to carry it, as after
+            // listening offline: a place sent for a book the server has
+            // as finished must leave it in progress at that place. Sent
+            // with "not finished" beside it, the server put it at nought.
+            try await service.updateProgress(itemId: book.id, update: MediaProgressUpdate(
+                duration: engine.duration, currentTime: engine.duration, progress: 1, isFinished: true))
+            let heardOffline = PlaybackProgressRecord(itemId: book.id, duration: engine.duration, currentTime: 45, progress: 45 / engine.duration,
+                                                      isFinished: false, updatedAt: PlaybackProgressStore.nowMillis(), pendingSync: true)
+            try await service.updateProgress(itemId: book.id, update: heardOffline.update)
+            let offlineOnServer = try await service.me().progressByItem[book.id]
+            let offline = try XCTUnwrap(offlineOnServer)
+            XCTAssertFalse(offline.isFinished)
+            XCTAssertEqual(offline.currentTime, 45, accuracy: 0.5)
+        } catch {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+            await restore(original, for: book, service: service, client: auth.client)
+            throw error
+        }
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        await restore(original, for: book, service: service, client: auth.client)
+        auth.signOut()
+    }
+
     func test_seekAndTransportStormAcrossFilesEndsAtTheRightPositionStillPlaying() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

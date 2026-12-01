@@ -81,7 +81,11 @@ public final class SleepTimer {
     @ObservationIgnored private var lastMinutes = 30
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored public var fadeEnabled = true
-    @ObservationIgnored public var shakeEnabled = true
+    @ObservationIgnored public var shakeEnabled = true {
+        // Turned on in the two minutes after a stop, nothing ticks to
+        // notice it.
+        didSet { if shakeEnabled != oldValue { listenForShakeOnlyWhileItCounts() } }
+    }
     @ObservationIgnored public var onExtended: (() -> Void)?
     /// A chime as playback stops, so the silence is not taken for a fault.
     @ObservationIgnored public var chimeEnabled = false
@@ -183,7 +187,7 @@ public final class SleepTimer {
         trackedChapterEnd = nil
         ticker?.cancel()
         ticker = nil
-        if !inAfterStopWindow { shake.stop() }
+        listenForShakeOnlyWhileItCounts()
     }
 
     private func begin(_ newMode: Mode) {
@@ -196,7 +200,7 @@ public final class SleepTimer {
         stoppedAt = nil
         mode = newMode
         startTicker()
-        if shakeEnabled { shake.start() }
+        listenForShakeOnlyWhileItCounts()
     }
 
     /// Arms the default timer when playback starts inside the nightly
@@ -233,6 +237,7 @@ public final class SleepTimer {
     /// suspension.
     public func tick() {
         guard let host else { return }
+        listenForShakeOnlyWhileItCounts()
         if countOffChapter(host) { return }
         guard let remaining else { return }
         tickCount &+= 1
@@ -310,7 +315,7 @@ public final class SleepTimer {
         stoppedAt = now()
         ticker?.cancel()
         ticker = nil
-        if !shakeEnabled { shake.stop() }
+        listenForShakeOnlyWhileItCounts()
         scheduleShakeWindowClose()
     }
 
@@ -319,6 +324,19 @@ public final class SleepTimer {
     }
 
     // MARK: Shake
+
+    @ObservationIgnored private var isListeningForShake = false
+
+    /// A shake counts in the last minute before the timer stops and for
+    /// two minutes after. The accelerometer, thirty readings a second,
+    /// used to run for the whole of the timer: half an hour of it for
+    /// the three minutes in which it could matter.
+    private func listenForShakeOnlyWhileItCounts() {
+        let counts = shakeEnabled && (inBeforeEndWindow || inAfterStopWindow)
+        guard counts != isListeningForShake else { return }
+        isListeningForShake = counts
+        if counts { shake.start() } else { shake.stop() }
+    }
 
     private var inAfterStopWindow: Bool {
         guard let stoppedAt else { return false }
@@ -362,7 +380,7 @@ public final class SleepTimer {
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.shakeWindowAfterStop + 1))
             guard let self, self.mode == .off else { return }
-            self.shake.stop()
+            self.listenForShakeOnlyWhileItCounts()
         }
     }
 

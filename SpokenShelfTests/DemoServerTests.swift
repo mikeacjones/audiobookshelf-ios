@@ -272,7 +272,7 @@ final class DemoServerTests: XCTestCase {
 
         // The token-free track URL the app builds for 2.22+ servers maps too.
         let publicURL = try XCTUnwrap(service.publicTrackURL(for: session.audioTracks[1], in: session))
-        XCTAssertEqual(DemoServer.localFileURL(for: publicURL)?.lastPathComponent, "demo-audio-scandal-in-bohemia-2.m4a")
+        XCTAssertEqual(DemoServer.localFileURL(for: publicURL)?.lastPathComponent, "demo-audio-pride-and-prejudice.m4a")
 
         try await service.syncSession(sessionId: session.id, body: SessionSyncBody(currentTime: 200, timeListened: 48, duration: session.duration))
         var me = try await service.me()
@@ -379,11 +379,11 @@ final class DemoServerTests: XCTestCase {
         let files = DemoServer.catalog.files(of: book)
         XCTAssertEqual(
             DemoServer.localFileURL(for: URL(string: "\(base)/api/items/\(book.id)/file/\(files[0].ino)")!)?.lastPathComponent,
-            "demo-audio-scandal-in-bohemia-1.m4a"
+            "demo-audio-pride-and-prejudice.m4a"
         )
         XCTAssertEqual(
             DemoServer.localFileURL(for: URL(string: "\(base)/api/items/\(book.id)/file/\(files[1].ino)/download")!)?.lastPathComponent,
-            "demo-audio-scandal-in-bohemia-2.m4a"
+            "demo-audio-pride-and-prejudice.m4a"
         )
         XCTAssertNil(DemoServer.localFileURL(for: URL(string: "\(base)/api/items/\(book.id)/file/999999")!))
         XCTAssertNil(DemoServer.localFileURL(for: URL(string: "\(base)/api/items/\(book.id)/cover")!))
@@ -424,10 +424,17 @@ final class DemoServerTests: XCTestCase {
     }
 
     func test_everyBookHasACover() async throws {
+        // Drawn, not bundled: every book's is a real picture, the same
+        // each time, and no two books' are the same.
+        var seen = Set<Data>()
         for book in DemoServer.catalog.books {
-            let url = try XCTUnwrap(DemoServer.catalog.coverURL(bookID: book.id), book.id)
-            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), book.id)
+            let data = DemoCovers.jpeg(for: book)
+            XCTAssertNotNil(UIImage(data: data), book.id)
+            XCTAssertEqual(data, DemoCovers.jpeg(for: book), book.id)
+            XCTAssertTrue(seen.insert(data).inserted, book.id)
         }
+        XCTAssertNil(DemoCatalog.bundle.urls(forResourcesWithExtension: "jpg", subdirectory: nil)?.first { $0.lastPathComponent.hasPrefix("demo-cover-") },
+                     "no cover files in the bundle")
         let coverURL = try XCTUnwrap(service.coverURL(itemId: "li-emile"))
         var request = URLRequest(url: coverURL.appending(queryItems: [URLQueryItem(name: "width", value: "400"), URLQueryItem(name: "format", value: "jpeg")]))
         request.setValue(nil, forHTTPHeaderField: "Authorization")
@@ -436,17 +443,20 @@ final class DemoServerTests: XCTestCase {
         XCTAssertEqual((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type"), "image/jpeg")
         let image = try XCTUnwrap(UIImage(data: data))
         XCTAssertEqual(image.size.width * image.scale, 600)
-        XCTAssertEqual(image.size.height * image.scale, 900)
+        XCTAssertEqual(image.size.height * image.scale, 600, "square, as covers are shown")
     }
 
     func test_fixturesStayUnderTheSizeBudget() throws {
         let bundle = DemoCatalog.bundle
         let urls = try FileManager.default.contentsOfDirectory(at: bundle.bundleURL, includingPropertiesForKeys: [.fileSizeKey])
-        let demoFiles = urls.filter { $0.lastPathComponent.hasPrefix("demo-") || $0.lastPathComponent == "SOURCES.md" }
-        XCTAssertEqual(demoFiles.filter { $0.lastPathComponent.hasPrefix("demo-cover-") }.count, 40)
+        let demoFiles = urls.filter { $0.lastPathComponent.hasPrefix("demo-") }
+        // One clip and the catalogue. The demo is there to try the app
+        // with, and should cost the people who never open it very little.
+        XCTAssertEqual(Set(demoFiles.map(\.lastPathComponent)), ["demo-audio-pride-and-prejudice.m4a", "demo-catalog.json"])
+        XCTAssertFalse(urls.contains { $0.pathExtension == "md" }, "notes for readers of the repository stay out of the bundle")
         let total = try demoFiles.reduce(0) { $0 + (try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
         XCTAssertGreaterThan(total, 0)
-        XCTAssertLessThan(total, 15 * 1024 * 1024, "demo fixtures add \(total) bytes")
+        XCTAssertLessThan(total, 600 * 1024, "demo fixtures add \(total) bytes")
     }
 
     func test_catalogCoversTheRequiredVariety() {

@@ -205,6 +205,72 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertNil(store.resumeData(recordID: "book", partIndex: 1), "resume data is cleaned up after success")
     }
 
+    /// Signed out and in again between the pause and the resume: the
+    /// transfer goes on with the new sign-in's token, not the one it
+    /// began with.
+    func test_resumeCarriesTheTokenItIsGivenNotTheOneItBeganWith() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2, token: "before-sign-out")
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer before-sign-out")
+        manager.pause(id: "book")
+        await waitUntil("paused") { manager.activeTransferCount == 0 }
+        let startedBefore = transport.started.count
+
+        manager.resume(id: "book", token: "after-sign-in")
+        await waitUntil("resumed") { self.transport.started.count == startedBefore + 2 }
+        for started in transport.started.suffix(2) {
+            XCTAssertEqual(started.request.value(forHTTPHeaderField: "Authorization"), "Bearer after-sign-in")
+        }
+
+        // With none given, as before: the one it has.
+        manager.pause(id: "book")
+        await waitUntil("paused again") { manager.activeTransferCount == 0 }
+        manager.resume(id: "book")
+        await waitUntil("resumed again") { self.transport.started.count == startedBefore + 4 }
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer after-sign-in")
+    }
+
+    /// Paused because the sign-in is ending: nothing that holds its
+    /// token is kept, and the file that was part-way starts again.
+    func test_pausedForASignOutKeepsNoResumeDataAndStartsThePartAgain() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2, token: "before-sign-out")
+        let first = try onlyTask("book", part: 1)
+        transport.finish(first, bytes: 100)
+        let second = try onlyTask("book", part: 2)
+        transport.progress(second, written: 40, expected: 100)
+
+        manager.pause(id: "book", keepingResumeData: false)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(store.resumeData(recordID: "book", partIndex: 2))
+        XCTAssertEqual(store.record(for: "book")?.status, .paused)
+        XCTAssertEqual(store.record(for: "book")?.resolvedParts.map(\.state), [.complete, .queued], "the finished file stays")
+        XCTAssertEqual(store.record(for: "book")?.downloadedBytes, 100, "the part-way file counts for nothing now")
+
+        manager.resume(id: "book", token: "after-sign-in")
+        let again = try XCTUnwrap(transport.started.last)
+        XCTAssertNil(again.resumeData)
+        XCTAssertEqual(again.request.value(forHTTPHeaderField: "Authorization"), "Bearer after-sign-in")
+        XCTAssertEqual(again.tag.partIndex, 2)
+    }
+
+    /// A download the listener paused, with the sign-in ending later.
+    func test_aPausedDownloadForgetsItsSignIn() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, token: "before-sign-out")
+        let task = try onlyTask("book")
+        transport.progress(task, written: 40, expected: 100)
+        manager.pause(id: "book")
+        await waitUntil("resume data saved") { self.store.resumeData(recordID: "book", partIndex: 1) != nil }
+
+        manager.forgetSignIn(id: "book")
+        XCTAssertNil(store.resumeData(recordID: "book", partIndex: 1))
+        XCTAssertEqual(store.record(for: "book")?.downloadedBytes, 0)
+        manager.resume(id: "book", token: "after-sign-in")
+        XCTAssertNil(transport.started.last?.resumeData)
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer after-sign-in")
+    }
+
     func test_failureResumeDataIsUsedForTheRetry() async throws {
         let manager = await makeManager()
         try start(manager, "book", parts: 1)

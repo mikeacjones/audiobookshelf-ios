@@ -97,6 +97,12 @@ struct DemoState: Sendable {
             libraryItemId: itemID, duration: bookDuration, currentTime: 0, progress: 0,
             isFinished: false, hideFromContinueListening: false, startedAt: now, lastUpdate: now, finishedAt: nil
         )
+        // As the real server (2.38): a place sent for a finished book,
+        // with nothing said of finished, puts the book in progress
+        // there; "not finished" said outright of a finished book starts
+        // it over, at nought, whatever place came with it.
+        let wasFinished = p.isFinished
+        let moved = currentTime.map { abs($0 - p.currentTime) > 0.001 } ?? false
         if let duration, duration > 0 { p.duration = duration }
         if let currentTime { p.currentTime = max(0, currentTime) }
         if let newProgress {
@@ -108,6 +114,13 @@ struct DemoState: Sendable {
             if isFinished, !p.isFinished { p.finishedAt = now }
             if !isFinished { p.finishedAt = nil }
             p.isFinished = isFinished
+            if wasFinished, !isFinished {
+                p.currentTime = 0
+                p.progress = 0
+            }
+        } else if wasFinished, moved, p.currentTime < p.duration - 10 {
+            p.isFinished = false
+            p.finishedAt = nil
         }
         if p.isFinished { p.progress = 1 }
         if let hideFromContinueListening { p.hideFromContinueListening = hideFromContinueListening }
