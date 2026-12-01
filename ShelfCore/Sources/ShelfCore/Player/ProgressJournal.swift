@@ -135,6 +135,30 @@ public final class ProgressJournal: Sendable {
         ))?.first) ?? 0
     }
 
+    /// Of a session's entries the server has not acknowledged, in the
+    /// order they were made, those it has counted all the same: a
+    /// report can arrive and its answer be lost. `held` is the listening
+    /// time the server has for the session and `acknowledged` what it
+    /// has confirmed taking; what it holds beyond that came from reports
+    /// whose answers this device never saw. A report carries every
+    /// entry waiting at the time, so what arrived is the entries from
+    /// the first up to some point, and the point is found by their
+    /// listening adding up to the difference, within a second. Where it
+    /// matches no such run, nothing is taken as counted.
+    public static func alreadyCounted(_ entries: [JournalEntry], held: Double, acknowledged: Double) -> [JournalEntry] {
+        let beyond = held - acknowledged
+        let total = entries.reduce(0) { $0 + $1.listened }
+        if beyond >= total - 1 { return entries }
+        guard beyond >= 1 else { return [] }
+        var sum = 0.0
+        var counted = 0
+        for (index, entry) in entries.enumerated() {
+            sum += entry.listened
+            if abs(sum - beyond) <= 1 { counted = index + 1 }
+        }
+        return Array(entries.prefix(counted))
+    }
+
     private static func entry(from row: SQLRow) -> JournalEntry {
         JournalEntry(
             seq: row.int(0), itemID: row.text(1), position: row.double(2), duration: row.double(3),
