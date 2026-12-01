@@ -158,8 +158,11 @@ extension AppModel: PlaybackIntentHandling {
     }
 
     /// Keeps the widget's snapshot current: on load, play/pause and each
-    /// position save. Timelines reload at most once a minute, and on
-    /// every change of book or of playing and paused.
+    /// position save. While a book plays its timeline reloads at most
+    /// once a minute; a change of book or of playing and paused reloads
+    /// at once; and a book moved while it stands paused is shown where
+    /// it now stands within a few seconds, since nothing else would
+    /// come along to correct the widget until it was played again.
     func publishWidgetSnapshot(force: Bool = false) {
         let item = player.loadedItem
         let snapshot = WidgetSnapshot(
@@ -178,9 +181,23 @@ extension AppModel: PlaybackIntentHandling {
         // are saved further apart than the old limit of 15 seconds, so
         // measured from the snapshot before, every save was a reload,
         // and each one starts the widget's process to draw it.
-        if force || changed || snapshot.updatedAt.timeIntervalSince(WidgetReloads.last) > WidgetReloads.interval {
+        let since = snapshot.updatedAt.timeIntervalSince(WidgetReloads.last)
+        let moved = abs(previous.progress - snapshot.progress) > 0.0005
+        let due = snapshot.isPlaying ? since > WidgetReloads.interval : (moved && since > WidgetReloads.pausedInterval)
+        if force || changed || due {
             WidgetReloads.last = snapshot.updatedAt
+            WidgetReloads.trailing?.cancel()
+            WidgetReloads.trailing = nil
             WidgetCenter.shared.reloadTimelines(ofKind: WidgetSnapshot.widgetKind)
+        } else if !snapshot.isPlaying, moved {
+            // Moved again too soon after the last reload (a scrub is
+            // many moves): the last of them is shown once they stop.
+            WidgetReloads.trailing?.cancel()
+            WidgetReloads.trailing = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(WidgetReloads.pausedInterval))
+                guard !Task.isCancelled else { return }
+                self?.publishWidgetSnapshot(force: true)
+            }
         }
         if changed {
             ControlCenter.shared.reloadAllControls()
@@ -192,5 +209,10 @@ extension AppModel: PlaybackIntentHandling {
 @MainActor
 enum WidgetReloads {
     static var last = Date.distantPast
+    /// While a book plays.
     static let interval: TimeInterval = 60
+    /// For a book moved while it stands paused.
+    static var pausedInterval: TimeInterval = 3
+    /// The reload owed for the last of several moves made close together.
+    static var trailing: Task<Void, Never>?
 }

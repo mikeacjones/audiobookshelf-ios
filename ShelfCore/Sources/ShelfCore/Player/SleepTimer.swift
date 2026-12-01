@@ -81,7 +81,11 @@ public final class SleepTimer {
     @ObservationIgnored private var lastMinutes = 30
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored public var fadeEnabled = true
-    @ObservationIgnored public var shakeEnabled = true
+    @ObservationIgnored public var shakeEnabled = true {
+        // Turned on in the two minutes after a stop, nothing ticks to
+        // notice it.
+        didSet { if shakeEnabled != oldValue { listenForShakeOnlyWhileItCounts() } }
+    }
     @ObservationIgnored public var onExtended: (() -> Void)?
     /// A chime as playback stops, so the silence is not taken for a fault.
     @ObservationIgnored public var chimeEnabled = false

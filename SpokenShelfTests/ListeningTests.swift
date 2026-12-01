@@ -304,6 +304,15 @@ final class SleepTimerTests: XCTestCase {
         timer.shakeEnabled = false
         timer.start(minutes: 1)
         XCTAssertFalse(shake.running)
+
+        // Turned on after the timer has stopped playback, with nothing
+        // ticking any more: a shake counts, and is listened for.
+        advance(61)
+        XCTAssertFalse(host.isPlaying)
+        timer.shakeEnabled = true
+        XCTAssertTrue(shake.running)
+        timer.shakeEnabled = false
+        XCTAssertFalse(shake.running)
     }
 
     func test_shakeAfterStopResumesWithinTwoMinutes() {
