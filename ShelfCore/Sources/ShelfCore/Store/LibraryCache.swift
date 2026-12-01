@@ -131,7 +131,7 @@ public final class LibraryCache {
         tags = LabelIndex(books: snap.books, \.shownTags)
         genres = LabelIndex(books: snap.books, \.shownGenres)
         localProgress.standOverLateWords(snap.progress.values)
-        progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
+        progress = Self.merged(server: snap.progress, local: localProgress.records)
         builtIndex = nil
     }
 
@@ -159,7 +159,7 @@ public final class LibraryCache {
     public func refreshLocalProgress() {
         let server = (try? database.progress()) ?? [:]
         localProgress.standOverLateWords(server.values)
-        let merged = ProgressMerge.merged(server: server, local: localProgress.records)
+        let merged = Self.merged(server: server, local: localProgress.records)
         if merged != progress { progress = merged }
     }
 
@@ -254,8 +254,8 @@ public final class LibraryCache {
 
     /// Progress the server reported outside a sync (a pushed event). It is
     /// stored like a sync's, and what the screens show is merged with this
-    /// device's own progress by the one rule, `ProgressMerge`: unsynced
-    /// local listening always wins. With `replacingAll`, entries the
+    /// device's own progress by `ProgressVerdict`: unsynced local
+    /// listening stands until it is sent. With `replacingAll`, entries the
     /// server no longer has are dropped.
     public func apply(serverProgress entries: [MediaProgress], replacingAll: Bool = false) {
         let books = entries.filter { $0.episodeId == nil }
@@ -347,33 +347,32 @@ public final class LibraryCache {
     }
 }
 
-/// The one rule for which progress wins, used everywhere progress from the
-/// server meets progress recorded on this device: an unsynced local entry
-/// always wins; otherwise the later update wins.
-public enum ProgressMerge {
-    public static func merged(server: [String: MediaProgress], local: [String: PlaybackProgressRecord]) -> [String: MediaProgress] {
+extension LibraryCache {
+    /// What the screens show of each book: the server's copy, or this
+    /// device's where its place stands (`ProgressVerdict`), keeping the
+    /// flags only the server's copy carries.
+    private static func merged(server: [String: MediaProgress], local: [String: PlaybackProgressRecord]) -> [String: MediaProgress] {
         var result = server
         for record in local.values {
-            let serverUpdatedAt = server[record.itemId]?.lastUpdate ?? 0
-            if record.pendingSync || record.updatedAt > serverUpdatedAt {
-                var merged = record.mediaProgress
-                if let s = server[record.itemId] {
-                    // Keep server-only flags the local record doesn't carry.
-                    merged = MediaProgress(
-                        id: s.id, libraryItemId: merged.libraryItemId, episodeId: nil,
-                        duration: merged.duration > 0 ? merged.duration : s.duration,
-                        progress: merged.progress, currentTime: merged.currentTime, isFinished: merged.isFinished,
-                        hideFromContinueListening: s.hideFromContinueListening,
-                        lastUpdate: merged.lastUpdate, startedAt: s.startedAt ?? merged.startedAt,
-                        finishedAt: merged.isFinished ? (s.finishedAt ?? merged.finishedAt) : nil
-                    )
-                }
-                result[record.itemId] = merged
+            guard case .ours = ProgressVerdict(ours: record, theirs: server[record.itemId]) else { continue }
+            var merged = record.mediaProgress
+            if let s = server[record.itemId] {
+                merged = MediaProgress(
+                    id: s.id, libraryItemId: merged.libraryItemId, episodeId: nil,
+                    duration: merged.duration > 0 ? merged.duration : s.duration,
+                    progress: merged.progress, currentTime: merged.currentTime, isFinished: merged.isFinished,
+                    hideFromContinueListening: s.hideFromContinueListening,
+                    lastUpdate: merged.lastUpdate, startedAt: s.startedAt ?? merged.startedAt,
+                    finishedAt: merged.isFinished ? (s.finishedAt ?? merged.finishedAt) : nil
+                )
             }
+            result[record.itemId] = merged
         }
         return result
     }
+}
 
+public enum ProgressMerge {
     /// True when `server` should replace `local`.
     public static func serverWins(server: MediaProgress, local: PlaybackProgressRecord?) -> Bool {
         guard let local else { return true }

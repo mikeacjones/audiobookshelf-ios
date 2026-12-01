@@ -684,29 +684,6 @@ final class PlaybackProgressStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.record(for: "book-1")?.currentTime, 40)
         XCTAssertEqual(reloaded.pendingRecords.map(\.itemId), ["book-1"])
     }
-
-    func test_mergeServerProgressDoesNotReplaceNewerPendingLocalProgress() {
-        let store = PlaybackProgressStore(directory: tempDir)
-        store.save(itemId: "book-1", duration: 100, currentTime: 80, isFinished: false, pendingSync: true, updatedAt: 20)
-        let olderServer = MediaProgress(
-            id: "server",
-            libraryItemId: "book-1",
-            episodeId: nil,
-            duration: 100,
-            progress: 0.4,
-            currentTime: 40,
-            isFinished: false,
-            hideFromContinueListening: nil,
-            lastUpdate: 10,
-            startedAt: nil,
-            finishedAt: nil
-        )
-
-        store.merge(serverProgress: ["book-1": olderServer])
-
-        XCTAssertEqual(store.record(for: "book-1")?.currentTime, 80)
-        XCTAssertEqual(store.record(for: "book-1")?.pendingSync, true)
-    }
 }
 
 @MainActor

@@ -114,29 +114,6 @@ public final class PlaybackProgressStore {
         persist()
     }
 
-    public func merge(serverProgress: [String: MediaProgress]) {
-        var changed = false
-        for progress in serverProgress.values {
-            let serverUpdatedAt = progress.lastUpdate ?? PlaybackProgressStore.nowMillis()
-            if let local = records[progress.libraryItemId],
-               local.pendingSync || local.updatedAt > serverUpdatedAt {
-                continue
-            }
-            setOwn(progress.libraryItemId, false)
-            records[progress.libraryItemId] = PlaybackProgressRecord(
-                itemId: progress.libraryItemId,
-                duration: progress.duration,
-                currentTime: progress.currentTime,
-                progress: progress.effectiveProgress,
-                isFinished: progress.isFinished,
-                updatedAt: serverUpdatedAt,
-                pendingSync: false
-            )
-            changed = true
-        }
-        if changed { persist() }
-    }
-
     // MARK: A late word of this device's own
 
     /// A place this device sent to the server, and when.
@@ -221,18 +198,19 @@ public final class PlaybackProgressStore {
         var changed = false
         for copy in server {
             guard var record = records[copy.libraryItemId] else { continue }
-            if isLateWord(copy) {
-                guard !record.pendingSync else { continue }
+            switch ProgressVerdict(ours: record, theirs: copy, isLateWord: isLateWord(copy)) {
+            case .ours(send: true) where !record.pendingSync:
                 record.pendingSync = true
                 records[copy.libraryItemId] = record
                 changed = true
-            } else if !record.pendingSync, let stamp = copy.lastUpdate, stamp > record.updatedAt,
-                      abs(copy.currentTime - record.currentTime) > 0.01 || copy.isFinished != record.isFinished {
+            case .theirs where abs(copy.currentTime - record.currentTime) > 0.01 || copy.isFinished != record.isFinished:
                 // Another device has moved the book on since. What is
                 // saved here is no longer the last word on it, and a
                 // later copy at a place this device once sent is the
                 // other device's doing, not an echo.
                 setOwn(copy.libraryItemId, false)
+            default:
+                break
             }
         }
         if changed { persist() }
