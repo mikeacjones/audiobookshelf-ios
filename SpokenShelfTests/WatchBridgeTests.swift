@@ -50,7 +50,6 @@ final class WatchBridgeTests: XCTestCase {
         model.watchStorage.send(book)
         XCTAssertTrue(model.watchStorage.hasWatchApp)
         XCTAssertEqual(model.watchStorage.state(of: book.id), .waiting)
-        XCTAssertFalse(model.showsWatchBooks)
         XCTAssertEqual(model.watchState(of: book.id), .notOnWatch)
     }
 

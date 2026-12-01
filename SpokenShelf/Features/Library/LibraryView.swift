@@ -79,7 +79,7 @@ enum LibraryQuery {
     @MainActor
     static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter,
                       progress: [String: MediaProgress], isDownloaded: (String) -> Bool,
-                      isOnWatch: (String) -> Bool) -> [LibraryItem] {
+                      watch: (String) -> WatchStorageOnPhone.BookState) -> [LibraryItem] {
         let filtered: [LibraryItem]
         switch filter {
         case .all: filtered = books
@@ -93,7 +93,8 @@ enum LibraryQuery {
         }
         case .finished: filtered = books.filter { progress[$0.id]?.isFinished == true }
         case .downloaded: filtered = books.filter { isDownloaded($0.id) }
-        case .onWatch: filtered = books.filter { isOnWatch($0.id) }
+        // What the watch holds or is fetching.
+        case .onWatch: filtered = books.filter { [.onWatch, .downloading].contains(watch($0.id)) }
         }
         return sorted(filtered, by: sort, progress: progress)
     }
@@ -203,7 +204,7 @@ struct LibraryView: View {
         switch filter {
         case .all: "No books in this library yet."
         // "No on Apple Watch books." reads badly.
-        case .onWatch: "No books on your Apple Watch."
+        case .onWatch: "No books on your watch."
         default: "No \(filter.label.lowercased()) books."
         }
     }
@@ -213,7 +214,7 @@ struct LibraryView: View {
         case .books:
             BooksCollection(
                 books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, progress: cache.progress,
-                                          isDownloaded: { downloads.isComplete($0) }, isOnWatch: model.isOnWatch),
+                                          isDownloaded: { downloads.isComplete($0) }, watch: model.watchState),
                 grid: options.grid,
                 emptyMessage: emptyMessage
             )

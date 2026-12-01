@@ -101,11 +101,6 @@ final class AppModel {
     func watchState(of id: String) -> WatchStorageOnPhone.BookState {
         showsWatchBooks ? watchStorage.state(of: id) : .notOnWatch
     }
-    /// Held by the watch or being fetched by it: the Library's "On Apple
-    /// Watch" filter.
-    func isOnWatch(_ id: String) -> Bool {
-        [.onWatch, .downloading].contains(watchStorage.state(of: id))
-    }
     /// The lists kept on the watch, and how much of each.
     var watchLists = WatchListSync() {
         didSet {
@@ -994,7 +989,7 @@ final class AppModel {
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
-                                 progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, isOnWatch: isOnWatch)
+                                 progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
             : []
         let home = homeSections()
         CoverImageCache.shared.preload(CoverPreloader.requests(

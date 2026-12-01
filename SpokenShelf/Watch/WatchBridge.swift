@@ -19,7 +19,7 @@ import UIKit
 @Observable
 @MainActor
 final class WatchStorageOnPhone {
-    private(set) var report: WatchStorageReport? { didSet { states = Self.states(report: report, requests: requests) } }
+    private(set) var report: WatchStorageReport?
     private(set) var heardAt: Date?
     private(set) var isWatchReachable = false
     /// Whether there is a paired watch with the app on it.
@@ -34,10 +34,7 @@ final class WatchStorageOnPhone {
     static let installSteps = "Open the Watch app on this iPhone, find SpokenShelf under Available Apps and tap Install. Then open SpokenShelf on the watch once."
     /// What the phone has asked for. Kept across launches, and carried to
     /// the watch in the link's context.
-    private(set) var requests: WatchRequests { didSet { states = Self.states(report: report, requests: requests) } }
-    /// Every book's state, worked out once each time the report or the
-    /// requests change: covers in a long grid each look theirs up.
-    private var states: [String: BookState] = [:]
+    private(set) var requests: WatchRequests
     @ObservationIgnored fileprivate var ask: () -> Void = {}
     @ObservationIgnored fileprivate var askToRemove: (String) -> Void = { _ in }
     @ObservationIgnored var publish: (WatchRequests) -> Void = { _ in }
@@ -71,7 +68,6 @@ final class WatchStorageOnPhone {
         requests = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode(WatchRequests.self, from: $0) } ?? WatchRequests()
         fromLists = Set(defaults.stringArray(forKey: Self.fromListsKey) ?? [])
         skipped = Set(defaults.stringArray(forKey: Self.skippedKey) ?? [])
-        states = Self.states(report: nil, requests: requests)
     }
 
     private func saveListMarks() {
@@ -126,24 +122,15 @@ final class WatchStorageOnPhone {
         case refused(String)
     }
 
-    func state(of id: String) -> BookState { states[id] ?? .notOnWatch }
-
-    private static func states(report: WatchStorageReport?, requests: WatchRequests) -> [String: BookState] {
-        var states: [String: BookState] = [:]
-        for wanted in requests.wanted {
-            // Refused, if that is the watch's answer to this asking and
-            // not to an earlier one.
-            if let refusal = report?.refused[wanted.id], refusal.asked == wanted.asked {
-                states[wanted.id] = .refused(refusal.reason)
-            } else {
-                states[wanted.id] = .waiting
-            }
+    func state(of id: String) -> BookState {
+        if let book = report?.books.first(where: { $0.id == id }), !requests.unwanted.contains(id) {
+            return book.isComplete ? .onWatch : .downloading
         }
-        let unwanted = Set(requests.unwanted)
-        for book in report?.books ?? [] where !unwanted.contains(book.id) {
-            states[book.id] = book.isComplete ? .onWatch : .downloading
-        }
-        return states
+        guard let wanted = requests.wanted.first(where: { $0.id == id }) else { return .notOnWatch }
+        // Refused, if that is the watch's answer to this asking and not
+        // to an earlier one.
+        if let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
+        return .waiting
     }
 
     /// Books asked for that the watch does not hold yet, oldest first.

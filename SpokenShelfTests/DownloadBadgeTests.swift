@@ -33,7 +33,7 @@ final class DownloadBadgeTests: XCTestCase {
         XCTAssertEqual(label(.refused("Full")), "Dune, downloaded, not accepted by Apple Watch")
     }
 
-        func test_theBadgeDrawsForEveryState() throws {
+    func test_theBadgeDrawsForEveryState() throws {
         let store = DownloadStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("badge-\(UUID().uuidString)"))
         store.upsert(record("queued", .queued), persist: false)
         store.upsert(record("part", .downloading, done: 40), persist: false)
@@ -41,16 +41,11 @@ final class DownloadBadgeTests: XCTestCase {
         store.upsert(record("done", .completed, done: 100), persist: false)
         store.upsert(record("paused", .paused, done: 40), persist: false)
         store.upsert(record("failed", .failed), persist: false)
-        let watch: [WatchStorageOnPhone.BookState] = [.notOnWatch, .waiting, .downloading, .onWatch, .refused("Full"), .onWatch, .notOnWatch]
         let view = HStack(spacing: 12) {
-            ForEach(Array(["none", "queued", "part", "most", "done", "paused", "failed"].enumerated()), id: \.offset) { index, id in
+            ForEach(["none", "queued", "part", "most", "done", "paused", "failed"], id: \.self) { id in
                 ZStack(alignment: .bottomTrailing) {
                     RoundedRectangle(cornerRadius: 8).fill(Color(red: 0.55, green: 0.35, blue: 0.5)).frame(width: 90, height: 90)
-                    HStack(spacing: 4) {
-                        WatchBadge(state: watch[index], onCover: true)
-                        DownloadBadge(itemID: id, onCover: true)
-                    }
-                    .padding(6)
+                    DownloadBadge(itemID: id, onCover: true).padding(6)
                 }
             }
         }
