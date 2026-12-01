@@ -24,13 +24,13 @@ final class PassageTranscriberTests: XCTestCase {
         var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
 
         func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
-                        installing: @escaping @Sendable (Double) -> Void) async throws -> String {
+                        installing: AsyncStream<Double>.Continuation?) async throws -> String {
             lock.withLock {
                 _calls.append(Call(file: file.lastPathComponent, start: start, end: end, locale: locale.identifier))
                 _running += 1
                 _mostAtOnce = max(_mostAtOnce, _running)
             }
-            if let fetchingModel { installing(fetchingModel) }
+            if let fetchingModel { installing?.yield(fetchingModel) }
             try? await Task.sleep(for: .milliseconds(30))
             while fetchingModel != nil { try? await Task.sleep(for: .milliseconds(20)) }
             lock.withLock { _running -= 1 }
@@ -167,7 +167,7 @@ final class PassageTranscriberTests: XCTestCase {
         try XCTSkipUnless(SystemSpeechEngine.isAvailable, "this device cannot transcribe")
         let text: String
         do {
-            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US")) { _ in }
+            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US"), installing: nil)
         } catch let failure as TranscriptionFailure {
             throw XCTSkip("no speech model here: \(failure)")
         }

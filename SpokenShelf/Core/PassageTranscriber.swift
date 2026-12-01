@@ -32,10 +32,11 @@ enum TranscriptionFailure: Error, Equatable {
 /// are tested without a speech model.
 protocol SpeechEngine: Sendable {
     /// The words spoken in `file` between two times, in seconds. When the
-    /// language's model has to be fetched first, `installing` hears how
-    /// far that has got, from 0 to 1.
+    /// language's model has to be fetched first, `installing` is given how
+    /// far that has got, from 0 to 1, and is finished when the fetch
+    /// returns: a stream, so that a figure cannot arrive after its end.
     func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
-                    installing: @escaping @Sendable (Double) -> Void) async throws -> String
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String
 }
 
 /// Turns the audio around a moment in a downloaded book into text, on the
@@ -69,14 +70,16 @@ actor PassageTranscriber {
         self.engine = engine
     }
 
-    /// The passage around `time` in the book, as text. `installing` hears
-    /// how far fetching the speech model has got, when it has to be.
+    /// The passage around `time` in the book, as text. `installing` is
+    /// given how far fetching the speech model has got, when it has to
+    /// be, and is finished when the fetch is over or the request is.
     func transcribe(itemID: String, around time: Double,
-                    installing: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> String {
+                    installing: AsyncStream<Double>.Continuation? = nil) async throws -> String {
         // One at a time: recognition is heavy, and two at once are slower
         // than one after the other.
         let previous = running
         let work = Task { [tracks, language, engine] () throws -> String in
+            defer { installing?.finish() }
             await previous?.value
             guard let files = await tracks(itemID), let window = Self.window(around: time, in: files) else {
                 throw TranscriptionFailure.notDownloaded
@@ -179,7 +182,7 @@ struct SystemSpeechEngine: SpeechEngine {
     static var isAvailable: Bool { SpeechTranscriber.isAvailable }
 
     func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
-                    installing: @escaping @Sendable (Double) -> Void) async throws -> String {
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String {
         guard SpeechTranscriber.isAvailable else { throw TranscriptionFailure.unavailable }
         guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw TranscriptionFailure.languageUnsupported }
         let transcriber = SpeechTranscriber(locale: supported, preset: .transcription)
@@ -191,7 +194,7 @@ struct SystemSpeechEngine: SpeechEngine {
         default:
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                    let watching = request.progress.observe(\.fractionCompleted) { progress, _ in installing(progress.fractionCompleted) }
+                    let watching = request.progress.observe(\.fractionCompleted) { progress, _ in installing?.yield(progress.fractionCompleted) }
                     defer { watching.invalidate() }
                     try await request.downloadAndInstall()
                 }
@@ -199,6 +202,7 @@ struct SystemSpeechEngine: SpeechEngine {
                 throw TranscriptionFailure.modelUnavailable
             }
         }
+        installing?.finish()
         let passage = try Self.excerpt(of: file, from: start, to: end)
         defer { try? FileManager.default.removeItem(at: passage) }
         let audio = try AVAudioFile(forReading: passage)
@@ -244,7 +248,7 @@ struct ScriptedSpeechEngine: SpeechEngine {
     static let sentence = "It is a truth universally acknowledged."
 
     func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
-                    installing: @escaping @Sendable (Double) -> Void) async throws -> String {
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String {
         try? await Task.sleep(for: .milliseconds(400))
         return Self.sentence
     }

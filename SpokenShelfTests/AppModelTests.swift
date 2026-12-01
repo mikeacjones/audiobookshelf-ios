@@ -1119,14 +1119,27 @@ final class BookmarkActionTests: XCTestCase {
 
     // MARK: Transcribing a bookmark
 
+    /// A recogniser that does as a test says with the model fetch, and
+    /// then answers.
+    private struct Recogniser: SpeechEngine {
+        let script: @Sendable (AsyncStream<Double>.Continuation?) async throws -> String
+
+        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                        installing: AsyncStream<Double>.Continuation?) async throws -> String {
+            try await script(installing)
+        }
+    }
+
     /// A bookmark in a book whose audio is on the device as far as the
     /// transcriber is told; `engine` is what hears it.
-    private func bookmark(heardBy engine: PassageTranscriberTests.ScriptedEngine) async throws -> Bookmark {
+    private func bookmark(heardBy engine: any SpeechEngine, at time: Double = 40) async throws -> Bookmark {
         let book = try XCTUnwrap(model.cache.books.first)
         let file = PassageTranscriber.Track(url: URL(fileURLWithPath: "/books/one.m4b"), startOffset: 0, duration: 600)
         model.transcriber = PassageTranscriber(tracks: { _ in [file] }, language: { _ in "en" }, engine: engine)
-        return await model.bookmarks.add(itemID: book.id, time: 40, title: TimeFormat.clock(40))
+        return await model.bookmarks.add(itemID: book.id, time: time, title: TimeFormat.clock(time))
     }
+
+    private func state(of bookmark: Bookmark) -> TranscriptionState? { model.transcriptions[bookmark.id] }
 
     private func wait(for what: String, until done: () -> Bool) async {
         let deadline = Date().addingTimeInterval(5)
@@ -1140,7 +1153,7 @@ final class BookmarkActionTests: XCTestCase {
         let bookmark = try await bookmark(heardBy: engine)
         model.transcribe(bookmark)
         let why = TranscriptionFailure.noSpeech.message
-        await wait(for: "the row says why") { model.transcriptions[bookmark.id] == .failed(why) }
+        await wait(for: "the row says why") { state(of: bookmark) == .failed(why) }
         XCTAssertNil(model.toast, "in place, not in a toast that goes away")
     }
 
@@ -1149,9 +1162,62 @@ final class BookmarkActionTests: XCTestCase {
         engine.fetchingModel = 0.25
         let bookmark = try await bookmark(heardBy: engine)
         model.transcribe(bookmark)
-        await wait(for: "the row has the figure") { model.transcriptions[bookmark.id] == .running(model: 0.25) }
+        await wait(for: "the row has the figure") { state(of: bookmark) == .running(model: 0.25) }
         engine.fetchingModel = nil
-        await wait(for: "and nothing once the note is written") { model.transcriptions[bookmark.id] == nil }
+        await wait(for: "and nothing once the note is written") { state(of: bookmark) == nil }
+    }
+
+    /// The system's last figure need not be 1. The bar used to stay for
+    /// the whole of the listening unless it was.
+    func test_theSpeechModelsBarGoesWhenTheFetchReturns() async throws {
+        let (steps, step) = AsyncStream<Void>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { installing in
+            var steps = steps.makeAsyncIterator()
+            installing?.yield(0.97)
+            await steps.next()
+            installing?.finish()
+            await steps.next()
+            return "Heard."
+        })
+        model.transcribe(bookmark)
+        await wait(for: "the fetch shows") { state(of: bookmark) == .running(model: 0.97) }
+        step.yield()
+        await wait(for: "then it listens, with no bar") { state(of: bookmark) == .running() }
+        step.yield()
+        await wait(for: "and the note is written") { state(of: bookmark) == nil }
+    }
+
+    func test_aFigureFromARunThatFailedDoesNotReachItsRetry() async throws {
+        let (fetches, fetch) = AsyncStream<AsyncStream<Double>.Continuation>.makeStream()
+        let (answers, answer) = AsyncStream<Bool>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { installing in
+            if let installing { fetch.yield(installing) }
+            var answers = answers.makeAsyncIterator()
+            guard await answers.next() == true else { throw TranscriptionFailure.modelUnavailable }
+            return "Heard."
+        })
+        var runs = fetches.makeAsyncIterator()
+        answer.yield(false)
+        model.transcribe(bookmark)
+        let failed = await runs.next()
+        await wait(for: "the first run fails") { state(of: bookmark) == .failed(TranscriptionFailure.modelUnavailable.message) }
+        model.transcribe(bookmark)
+        _ = await runs.next()
+        failed?.yield(0.4)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(state(of: bookmark), .running(), "the retry has no figure of its own yet")
+        answer.yield(true)
+        await wait(for: "the retry ends") { state(of: bookmark) == nil }
+    }
+
+    func test_aFigureOutsideNoughtToOneIsShownInsideIt() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        engine.fetchingModel = -0.5
+        let bookmark = try await bookmark(heardBy: engine)
+        model.transcribe(bookmark)
+        await wait(for: "the bar is given nought") { state(of: bookmark) == .running(model: 0) }
+        engine.fetchingModel = nil
+        await wait(for: "the note is written") { state(of: bookmark) == nil }
     }
 
     func test_playingADeletedBookmarkSaysSoAndPlaysNothing() async throws {

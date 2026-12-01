@@ -55,16 +55,17 @@ extension AppModel {
         if case .running = transcriptions[bookmark.id] { return }
         transcriptions[bookmark.id] = .running()
         UIAccessibility.post(notification: .announcement, argument: "Transcribing")
-        Task {
+        let (figures, installing) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
+        Task { [transcriber] in
+            async let heard = transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing)
+            // The figures end when the fetch does, whatever the last one
+            // was: from there the row is listening, with no bar.
+            for await figure in figures where !figure.isNaN {
+                transcriptions[bookmark.id] = .running(model: min(max(figure, 0), 1))
+            }
+            transcriptions[bookmark.id] = .running()
             do {
-                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time) { [weak self] fraction in
-                    Task { @MainActor in
-                        // A figure can arrive after the end, and must not
-                        // set the row running again.
-                        guard let self, case .running = self.transcriptions[bookmark.id] else { return }
-                        self.transcriptions[bookmark.id] = .running(model: fraction < 1 ? fraction : nil)
-                    }
-                }
+                let text = try await heard
                 defer { transcriptions[bookmark.id] = nil }
                 // The note as it is now: it may have been edited meanwhile.
                 guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
