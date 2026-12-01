@@ -1255,6 +1255,12 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertNil(state(of: bookmark))
     }
 
+    func test_aBookmarkOfABookNoLongerInTheLibrarySaysSoOnItsRow() async {
+        let bookmark = await model.bookmarks.add(itemID: "a-book-in-another-library", time: 5, title: "elsewhere")
+        model.transcribeWhenDownloaded(bookmark)
+        XCTAssertEqual(state(of: bookmark), .failed("That book is no longer in your library."))
+    }
+
     /// A note used to be taken for the app's own, and replaced, whenever
     /// it ended with the bookmark's time.
     func test_onlyTheNoteTheAppWritesIsReplacedByTheTranscript() async throws {

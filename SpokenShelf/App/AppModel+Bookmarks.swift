@@ -101,7 +101,10 @@ extension AppModel {
     /// on its way (asking again would start it over).
     func transcribeWhenDownloaded(_ bookmark: Bookmark) {
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
-        guard let item = knownBook(id: bookmark.libraryItemId) else { return }
+        guard let item = knownBook(id: bookmark.libraryItemId) else {
+            transcriptions[bookmark.id] = (bookmark, .failed("That book is no longer in your library."))
+            return
+        }
         let underWay = downloads.active.contains { $0.id == item.id }
         transcriptions[bookmark.id] = (bookmark, .awaitingDownload(underWay: underWay))
         if !underWay { download(item) }
