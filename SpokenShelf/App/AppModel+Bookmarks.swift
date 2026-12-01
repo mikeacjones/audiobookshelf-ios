@@ -127,7 +127,8 @@ extension AppModel {
     /// bookmark. A wait ends with the passage when the book arrives, with
     /// the reason when its download fails, and without a word when the
     /// download is paused or removed. A failure lasts while its bookmark
-    /// has the note it had.
+    /// has the note it had, and one about the download until the book is
+    /// here.
     func settleTranscriptions() {
         for (id, entry) in transcriptions {
             guard let now = bookmarks.bookmarks(for: entry.bookmark.libraryItemId).first(where: { $0.time == entry.bookmark.time }) else {
@@ -137,9 +138,12 @@ extension AppModel {
             switch entry.state {
             case .running:
                 break
-            case .failed:
+            case .failed(let why):
                 // By its note: a sync gives a bookmark the server's date.
-                if now.title != entry.bookmark.title { transcriptions[id] = nil }
+                // And a book that has arrived since, by a retry, was
+                // downloaded after all.
+                let arrived = why == Self.bookNotDownloaded && downloads.record(for: now.libraryItemId)?.status == .completed
+                if now.title != entry.bookmark.title || arrived { transcriptions[id] = nil }
             case .awaitingDownload(let underWay):
                 switch downloads.record(for: now.libraryItemId)?.status {
                 case .completed: transcribe(now)

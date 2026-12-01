@@ -1245,6 +1245,16 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertEqual(state(of: bookmark), .failed("The book couldn't be downloaded."))
     }
 
+    /// The line stayed on the row after a retry had brought the book.
+    func test_theLineAboutAFailedDownloadGoesWhenTheBookArrives() async throws {
+        let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        download(of: bookmark, is: .downloading)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .failed)
+        download(of: bookmark, is: .completed)
+        XCTAssertNil(state(of: bookmark))
+    }
+
     /// A note used to be taken for the app's own, and replaced, whenever
     /// it ended with the bookmark's time.
     func test_onlyTheNoteTheAppWritesIsReplacedByTheTranscript() async throws {
