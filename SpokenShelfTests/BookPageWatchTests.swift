@@ -129,4 +129,19 @@ final class BookPageWatchTests: XCTestCase {
         let underThePlayer = try await asks(in: 5)
         XCTAssertEqual(underThePlayer, 0, "not under the player")
     }
+
+    func test_aPageStopsAskingWhenTheWatchsDownloadStops() async throws {
+        let item = try books()[0]
+        try await downloadingOnTheWatch(item.id)
+        model.homePath.append(item.id)
+        let running = try await asks(in: 3)
+        XCTAssertGreaterThan(running, 0)
+
+        model.watchStorage.send(item)
+        let asked = try XCTUnwrap(model.watchStorage.requests.wanted.first?.asked)
+        report = WatchStorageReport(books: report.books, policy: report.policy, refused: [item.id: .init(asked: asked, reason: "The download failed")])
+        watch.send(storage: report)
+        let stopped = try await asks(in: 5)
+        XCTAssertEqual(stopped, 0)
+    }
 }

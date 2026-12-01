@@ -118,19 +118,21 @@ final class WatchStorageOnPhone {
         case waiting
         case downloading
         case onWatch
-        /// Asked for and turned down, with the watch's reason.
+        /// Asked for and turned down, or its download there stopped, with
+        /// the watch's reason.
         case refused(String)
     }
 
     func state(of id: String) -> BookState {
-        if let book = report?.books.first(where: { $0.id == id }), !requests.unwanted.contains(id) {
-            return book.isComplete ? .onWatch : .downloading
-        }
-        guard let wanted = requests.wanted.first(where: { $0.id == id }) else { return .notOnWatch }
+        let book = requests.unwanted.contains(id) ? nil : report?.books.first { $0.id == id }
+        if book?.isComplete == true { return .onWatch }
+        let wanted = requests.wanted.first { $0.id == id }
         // Refused, if that is the watch's answer to this asking and not
-        // to an earlier one.
-        if let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
-        return .waiting
+        // to an earlier one: it could not take the book, or its download
+        // there stopped.
+        if let wanted, let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
+        if book != nil { return .downloading }
+        return wanted == nil ? .notOnWatch : .waiting
     }
 
     /// How far the watch has got with downloading a book, 0 to 1, if it

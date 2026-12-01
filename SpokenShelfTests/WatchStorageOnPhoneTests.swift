@@ -68,6 +68,14 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertNil(storage.progress(of: "a", now: Date().addingTimeInterval(11)), "the watch has gone quiet: no figure, not an old one")
     }
 
+    func test_aDownloadThatStoppedOnTheWatchShowsAsRefusedWithWhy() {
+        storage.send(item("a"))
+        storage.heard(report([("a", false)], refused: ["a": .init(asked: asked("a"), reason: "The download failed")]))
+        XCTAssertEqual(storage.state(of: "a"), .refused("The download failed"))
+        storage.send(item("a"))
+        XCTAssertEqual(storage.state(of: "a"), .downloading, "Retry: the refusal was of the earlier asking")
+    }
+
     func test_whatWasAskedForIsKeptAcrossLaunches() {
         storage.send(item("a"))
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil, removesFinished: false))

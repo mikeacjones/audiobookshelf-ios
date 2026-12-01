@@ -179,10 +179,8 @@ final class WatchModel {
         // time it is back, so the next report goes whatever it says.
         guard link.isPhoneReachable else { lastStorageReport = nil; return }
         let report = listening.storageReport
-        var withoutProgress = report
-        withoutProgress.books = report.books.map { var book = $0; book.progress = nil; return book }
-        guard evenIfUnchanged || withoutProgress != lastStorageReport else { return }
-        lastStorageReport = withoutProgress
+        guard evenIfUnchanged || report.withoutFigures != lastStorageReport else { return }
+        lastStorageReport = report.withoutFigures
         link.send(storage: report)
     }
 

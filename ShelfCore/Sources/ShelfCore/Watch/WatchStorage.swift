@@ -105,6 +105,15 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         self.carriedOut = carriedOut
     }
 
+    /// The report without the figures of downloads under way, which
+    /// change many times a second: what decides whether a report is
+    /// news.
+    public var withoutFigures: WatchStorageReport {
+        var report = self
+        report.books = books.map { var book = $0; book.progress = nil; return book }
+        return report
+    }
+
     public var usedBytes: Int64 { books.reduce(0) { $0 + $1.bytes } }
 
     /// "1.2 GB of 2 GB" or, with no limit, "1.2 GB".

@@ -64,6 +64,27 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(progress["paused"], .some(nil))
     }
 
+    /// A download the phone asked for that fails or is paused here: the
+    /// phone is told why, against the asking it was, which also makes the
+    /// report news to send; asked anew, the watch resumes it.
+    func test_aStoppedDownloadIsAnsweredAsARefusalAndResumedWhenAskedAnew() async throws {
+        let id = try await firstBookID()
+        listening.downloads.upsert(record(id, .downloading))
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))
+        let running = listening.storageReport
+        XCTAssertNil(running.refused[id])
+
+        listening.downloads.upsert(record(id, .failed, lastError: "The network connection was lost."))
+        XCTAssertEqual(listening.storageReport.refused[id], .init(asked: 1, reason: "The network connection was lost."))
+        XCTAssertNotEqual(listening.storageReport.withoutFigures, running.withoutFigures, "a report the watch sends by itself")
+        listening.downloads.upsert(record(id, .paused))
+        XCTAssertEqual(listening.storageReport.refused[id]?.reason, "Paused on your watch")
+
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 2)], revision: 2))
+        XCTAssertTrue(logContains("Download resumed"), "the phone's Retry")
+        XCTAssertNil(listening.storageReport.refused[id])
+    }
+
     // MARK: What the phone asked for
 
     private func book(_ id: String, asked: Int = 1) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author", asked: asked) }
