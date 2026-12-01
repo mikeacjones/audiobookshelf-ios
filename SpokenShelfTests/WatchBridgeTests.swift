@@ -43,6 +43,33 @@ final class WatchBridgeTests: XCTestCase {
         return Array(books.prefix(count))
     }
 
+    /// A watch is paired and the app is not on it: the phone says so,
+    /// where everything about the watch used to be hidden without a word.
+    func test_aPairedWatchWithoutTheAppIsSaidToNeedIt() async throws {
+        let (phoneWire, _) = InMemoryWatchLinkTransport.pair()
+        phoneWire.hasCounterpartApp = false
+        let other = AppModel(isDemo: true)
+        let bridge = WatchBridge(model: other, link: PhoneSideLink(transport: phoneWire))
+        bridge.start()
+        XCTAssertTrue(other.watchStorage.hasPairedWatch)
+        XCTAssertFalse(other.watchStorage.hasWatchApp)
+        XCTAssertTrue(other.watchStorage.needsWatchApp)
+
+        // Installed while the phone app is open: noticed when the
+        // system says the watch's state changed.
+        phoneWire.hasCounterpartApp = true
+        phoneWire.onReachabilityChange?()
+        XCTAssertTrue(other.watchStorage.hasWatchApp)
+        XCTAssertFalse(other.watchStorage.needsWatchApp)
+
+        // No watch at all: nothing is offered and nothing is asked for.
+        phoneWire.hasCounterpartApp = false
+        phoneWire.isCounterpartPaired = false
+        phoneWire.onReachabilityChange?()
+        XCTAssertFalse(other.watchStorage.needsWatchApp)
+        other.player.teardown()
+    }
+
     // MARK: What the watch sees
 
     func test_theShelfListsTheLoadedBookThenUpNextThenBooksInProgress() async throws {

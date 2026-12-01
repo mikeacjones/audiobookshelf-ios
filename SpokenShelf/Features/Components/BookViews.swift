@@ -144,6 +144,10 @@ struct WatchMenuItem: View {
 
     var body: some View {
         let watch = model.watchStorage
+        if watch.needsWatchApp, !model.isDemo {
+            // Offered all the same, and it says what is missing.
+            Button("Send to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
+        }
         // Not in the demo library: a watch cannot sign in to it.
         if watch.hasWatchApp, !model.isDemo || WatchMenuItem.pretending {
             switch watch.state(of: item.id) {

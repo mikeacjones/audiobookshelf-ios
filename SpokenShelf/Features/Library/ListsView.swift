@@ -156,6 +156,8 @@ struct BookListView: View {
                         Toggle("Keep on Apple Watch", systemImage: "applewatch", isOn: Binding(
                             get: { model.isKeptOnWatch(list) }, set: { model.keepOnWatch(list, $0) }
                         ))
+                    } else if model.watchStorage.needsWatchApp {
+                        Button("Keep on Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
                     }
                     if editable {
                         Section {

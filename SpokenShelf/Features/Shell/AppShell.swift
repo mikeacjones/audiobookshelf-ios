@@ -52,6 +52,11 @@ struct AppShell: View {
             SettingsView()
                 .themed()
         }
+        .alert(WatchStorageOnPhone.installTitle, isPresented: $model.isExplainingWatchInstall) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(WatchStorageOnPhone.installSteps)
+        }
         .sheet(item: $model.fixingMatch) { item in
             FixMatchSheet(item: item)
                 .themed()

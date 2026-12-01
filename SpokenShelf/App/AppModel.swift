@@ -69,6 +69,8 @@ final class AppModel {
     var addingToList: LibraryItem?
     /// The book whose match is being fixed, while that sheet is up.
     var fixingMatch: LibraryItem?
+    /// Showing how to put the app on a paired watch that lacks it.
+    var isExplainingWatchInstall = false
     /// Whether the account may add files to the server, covers among
     /// them. Known offline too, from the last time the server said.
     private(set) var canUploadCovers = false

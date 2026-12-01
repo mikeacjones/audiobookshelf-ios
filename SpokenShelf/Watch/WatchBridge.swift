@@ -24,6 +24,14 @@ final class WatchStorageOnPhone {
     private(set) var isWatchReachable = false
     /// Whether there is a paired watch with the app on it.
     private(set) var hasWatchApp = false
+    /// Whether a watch is paired at all.
+    private(set) var hasPairedWatch = false
+    /// A watch is paired and SpokenShelf is not on it. Everything about
+    /// the watch used to be hidden then, with nothing to say why; the
+    /// listener is told how to put the app on it.
+    var needsWatchApp: Bool { hasPairedWatch && !hasWatchApp && report == nil }
+    static let installTitle = "SpokenShelf Isn't on Your Apple Watch"
+    static let installSteps = "Open the Watch app on this iPhone, find SpokenShelf under Available Apps and tap Install. Then open SpokenShelf on the watch once."
     /// What the phone has asked for. Kept across launches, and carried to
     /// the watch in the link's context.
     private(set) var requests: WatchRequests
@@ -245,7 +253,10 @@ final class WatchStorageOnPhone {
     }
 
     fileprivate func reachable(_ value: Bool) { isWatchReachable = value }
-    func watchApp(_ present: Bool) { hasWatchApp = present }
+    func watchApp(_ present: Bool, paired: Bool) {
+        if hasWatchApp != present { hasWatchApp = present }
+        if hasPairedWatch != paired { hasPairedWatch = paired }
+    }
 }
 
 @MainActor
@@ -265,12 +276,12 @@ final class WatchBridge {
         link.onStorage = { [weak storage] report in storage?.heard(report) }
         link.onReachabilityChange = { [weak storage, weak link] reachable in
             storage?.reachable(reachable)
-            storage?.watchApp(link?.hasWatchApp ?? false)
+            storage?.watchApp(link?.hasWatchApp ?? false, paired: link?.isWatchPaired ?? false)
             if reachable { link?.requestStorage() }
         }
         storage.ask = { [weak link, weak storage] in
             storage?.reachable(link?.isWatchReachable ?? false)
-            storage?.watchApp(link?.hasWatchApp ?? false)
+            storage?.watchApp(link?.hasWatchApp ?? false, paired: link?.isWatchPaired ?? false)
             link?.requestStorage()
         }
         storage.askToRemove = { [weak link] id in link?.removeWatchDownload(id: id) }
@@ -291,7 +302,8 @@ final class WatchBridge {
         link.start()
         if let storage = model?.watchStorage {
             link.publish(requests: storage.requests)
-            storage.watchApp(link.hasWatchApp)
+            storage.watchApp(link.hasWatchApp, paired: link.isWatchPaired)
+            DiagnosticsLog.shared.record("Watch: paired \(link.isWatchPaired), app on it \(link.hasWatchApp)")
         }
         publishShelf()
         publishPlayer()

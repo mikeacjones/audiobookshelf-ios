@@ -49,6 +49,8 @@ public final class PhoneSideLink {
     public var isWatchReachable: Bool { transport.isReachable }
     /// Whether there is a paired watch with the app on it.
     public var hasWatchApp: Bool { transport.hasCounterpartApp }
+    /// Whether a watch is paired at all, with the app on it or not.
+    public var isWatchPaired: Bool { transport.isCounterpartPaired }
 
     /// Says what the phone wants on the watch and off it. Kept in the
     /// context: a watch that is away hears of it when it is back.
