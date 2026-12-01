@@ -75,17 +75,7 @@ public struct RemoteNowPlaying: Equatable, Sendable {
 
     /// "Sleep in 12 min", "Sleep at end of chapter", or nil when off.
     public func sleepTimerLabel(at now: Date) -> String? {
-        switch state.sleepTimer {
-        case .off: return nil
-        case .until(let deadline):
-            let left = deadline.timeIntervalSince(now)
-            guard left > 0 else { return nil }
-            return left < 60 ? "Sleep in under a minute" : "Sleep in \(Int((left / 60).rounded(.up))) min"
-        case .endOfChapter:
-            guard let left = state.sleepChaptersLeft, left > 1 else { return "Sleep at end of chapter" }
-            return "Sleep after \(left) chapters"
-        case .endOfBook: return "Sleep at end of book"
-        }
+        state.sleepTimer.label(at: now, chaptersLeft: state.sleepChaptersLeft)
     }
 
     public var isSleepTimerOn: Bool { state.sleepTimer != .off }
@@ -94,5 +84,33 @@ public struct RemoteNowPlaying: Equatable, Sendable {
     public func undo(at now: Date) -> PhonePlayerState.Undo? {
         guard let undo = state.undo, undo.expires > now else { return nil }
         return undo
+    }
+}
+
+extension PhonePlayerState.SleepTimer {
+    /// A player's own timer as the watch shows one: the phone's, sent
+    /// over the link, or that of the watch's own player.
+    public init(_ mode: ShelfCore.SleepTimer.Mode) {
+        self = switch mode {
+        case .off: .off
+        case .duration(let deadline, _): .until(deadline)
+        case .chapters: .endOfChapter
+        case .endOfBook: .endOfBook
+        }
+    }
+
+    /// "Sleep in 12 min", "Sleep at end of chapter", or nil when off.
+    public func label(at now: Date, chaptersLeft: Int?) -> String? {
+        switch self {
+        case .off: return nil
+        case .until(let deadline):
+            let left = deadline.timeIntervalSince(now)
+            guard left > 0 else { return nil }
+            return left < 60 ? "Sleep in under a minute" : "Sleep in \(Int((left / 60).rounded(.up))) min"
+        case .endOfChapter:
+            guard let chaptersLeft, chaptersLeft > 1 else { return "Sleep at end of chapter" }
+            return "Sleep after \(chaptersLeft) chapters"
+        case .endOfBook: return "Sleep at end of book"
+        }
     }
 }

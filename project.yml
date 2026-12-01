@@ -140,6 +140,11 @@ targets:
     deploymentTarget: "26.1"
     sources:
       - path: SpokenShelfWatch
+      # The Now Playing publishers are the iPhone app's, compiled in, so
+      # the watch's own player meets the system and headphones the same
+      # way. They sit in the app, not ShelfCore, for their UIImage.
+      - path: SpokenShelf/Core/Player/NowPlayingController.swift
+      - path: SpokenShelf/Core/Player/NowPlayingFrameworkPublisher.swift
     info:
       path: SpokenShelfWatch/Info.plist
       properties:

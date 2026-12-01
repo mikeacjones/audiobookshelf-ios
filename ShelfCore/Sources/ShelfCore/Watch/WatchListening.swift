@@ -18,6 +18,8 @@ public final class WatchListening {
     public let downloads: DownloadStore
     public let downloadManager: DownloadManager
     public let player: PlayerEngine
+    /// The sleep timer of the watch's own player.
+    public let sleepTimer = SleepTimer()
     public let log: DeviceLog
     /// Why the last download or play request did not happen, for the
     /// screen that asked.
@@ -85,6 +87,8 @@ public final class WatchListening {
         journal = database.map(ProgressJournal.init(database:))
         player.journal = journal
         player.history = database.map { PositionHistory(database: $0) }
+        player.speeds = SpeedStore(defaults: defaults)
+        player.sleepTimer = sleepTimer
         player.extraHeaders = { auth.serverStore.customHeaders }
         downloadManager.extraHeaders = { auth.serverStore.customHeaders }
         downloadManager.refreshToken = { rejected in await auth.recoverToken(rejected: rejected) }
@@ -348,8 +352,12 @@ public final class WatchListening {
     /// Plays a downloaded book on this watch. Returns false, with
     /// `lastError` set, when it cannot: the book is not here, or the
     /// listener cancelled when asked where to play.
+    ///
+    /// - Parameter speed: The speed the phone plays the book at. The
+    ///   book starts at it until a speed is chosen for it on the watch,
+    ///   which is then the one remembered here.
     @discardableResult
-    public func play(bookID: String) async -> Bool {
+    public func play(bookID: String, speed: Double? = nil) async -> Bool {
         lastError = nil
         guard downloads.isComplete(bookID), let item = downloads.cachedItem(for: bookID) else {
             lastError = "This book isn't on the watch"
@@ -360,7 +368,10 @@ public final class WatchListening {
             log.record("Playback not started: the audio session did not activate")
             return false
         }
-        if player.loadedItem?.id != bookID { await player.load(item: item) }
+        if player.loadedItem?.id != bookID {
+            player.defaultSpeed = Float(PlaybackSpeed.clamp(speed ?? 1))
+            await player.load(item: item)
+        }
         player.play()
         log.record("Playing \(item.title) at \(TimeFormat.clock(player.currentTime)) through \(Self.route())")
         return true

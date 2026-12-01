@@ -355,6 +355,12 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(RemoteNowPlaying(player: state, shelf: shelf)?.sleepTimerLabel(at: t0), "Sleep at end of chapter")
     }
 
+    /// Version 1.1.2's phone app sends a shelf book without its speed.
+    func test_aShelfBookSentWithoutASpeedIsStillRead() throws {
+        let sent = #"{"id":"1","title":"T","author":"A","duration":10,"position":1,"isFinished":false,"place":"inProgress","chapters":[]}"#
+        XCTAssertNil(try JSONDecoder().decode(WatchShelfBook.self, from: Data(sent.utf8)).speed)
+    }
+
     /// The phone decides whether time left is shown at the playback speed
     /// and sends the speed to use; the watch only divides.
     func test_timeLeftFollowsTheRateThePhoneGives() {

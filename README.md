@@ -84,7 +84,7 @@ TEST_RUNNER_WATCH_LIVE_PHONE=1 xcodebuild -project SpokenShelf.xcodeproj -scheme
 
 The watch signs in for itself: when the iPhone app is signed in with a password, it tells the watch which account it is on and hands over the address, user name and password, and the watch signs in with its own session (its line at the bottom of the Shelf says "Signed in as …"). To sign a phone simulator in to a test server without typing, `SpokenShelfUITests/LiveSignInUITests` does it when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS`.
 
-Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
+Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. That player has its own speed (the button between Chapters and the sleep timer steps through the speeds; a book starts at the speed the phone plays it at), its own sleep timer, and is published to the system's Now Playing, which is how headphone presses reach it. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
 
 "Device Log", at the foot of the Shelf, lists what the watch did while downloading and playing (transfer times and speeds, audio route changes, interruptions) and has a "Check Server" button that records how the watch reaches the server right now. The same lines reach the iPhone's diagnostics export when it is in reach. It is how the questions only a real watch can answer get answered.
 
@@ -177,7 +177,7 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 - `SpokenShelf/` — app source
   - `App/` — app entry, `AppModel` (composition root) and root view
   - `Core/` — settings, single sign-on, MetricKit
-    - `Core/Player/` — the iPhone sides of the player: Now Playing publishers (MediaPlayer and the NowPlaying framework) and shake detection
+    - `Core/Player/` — the iPhone sides of the player: Now Playing publishers (MediaPlayer and the NowPlaying framework; the watch app compiles them in too) and shake detection
   - `Features/` — one folder per screen: Shell, Home, Library, Search, BookDetail, Player, Settings, Login
   - `DesignSystem/` — spacing, cover sizes, time formatting, colour themes, the font override (`AppFonts.swift`), cover images and their preloading
   - `Resources/Fonts/` — the bundled font subsets and their licences
@@ -198,8 +198,8 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 | What the package asks for | iPhone implementation |
 | --- | --- |
 | `AppLifecycle`: the notifications for active, background and terminate, passed to `PlayerEngine` | `App/AppLifecycle+iPhone.swift` (`UIApplication`'s) |
-| `NowPlayingPublishing`: publish the book and route remote commands, under a `RemoteControlPolicy` | `Core/Player/NowPlayingController.swift`, `NowPlayingFrameworkPublisher.swift` (artwork as `UIImage`) |
-| `ShakeDetecting`: shake to extend the sleep timer | `Core/Player/MotionShakeDetector.swift` (CoreMotion); the haptic is played by `AppModel` |
+| `NowPlayingPublishing`: publish the book and route remote commands, under a `RemoteControlPolicy` | `Core/Player/NowPlayingController.swift`, `NowPlayingFrameworkPublisher.swift` (artwork as `UIImage`). The watch app compiles in the same two files and gives them the covers the phone sent |
+| `ShakeDetecting`: shake to extend the sleep timer (the watch gives none) | `Core/Player/MotionShakeDetector.swift` (CoreMotion); the haptic is played by `AppModel` |
 | `BackgroundDownloadEvents`: the system's "background downloads finished" callback | `App/AppDelegate.swift` (`UIApplicationDelegate`) |
 | `DownloadManager.prefetchCover`: cache a book's cover when its download starts | `AppModel` (`CoverImageCache`) |
 | `AuthStore.completeExternalSignIn`: finish a sign-in done elsewhere | `Core/OpenIDSignIn.swift` (`ASWebAuthenticationSession` from a window scene) |

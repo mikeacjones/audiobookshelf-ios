@@ -27,6 +27,10 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
     /// means book time. The phone decides, so the watch needs neither
     /// the setting nor the per-book speeds.
     public var timeRate: Double?
+    /// The speed the phone plays this book at, when it is not 1: the
+    /// watch starts the book at it too. Whatever the phone's time
+    /// setting, unlike `timeRate`.
+    public var speed: Double?
 
     public init(
         id: String,
@@ -37,9 +41,11 @@ public struct WatchShelfBook: Codable, Hashable, Identifiable, Sendable {
         isFinished: Bool,
         place: Place,
         chapters: [BookChapter],
-        timeRate: Double? = nil
+        timeRate: Double? = nil,
+        speed: Double? = nil
     ) {
         self.timeRate = timeRate
+        self.speed = speed
         self.id = id
         self.title = title
         self.author = author

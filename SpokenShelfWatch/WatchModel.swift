@@ -42,6 +42,7 @@ final class WatchModel {
             listening = WatchListening(auth: auth, directory: directory, deviceID: DeviceID.current, lifecycle: .watch,
                                        sessionIdentifier: DownloadManager.sessionIdentifier + ".uitest")
             testServer = (server, auth, phone)
+            wirePlayer()
             return
         }
         #endif
@@ -63,16 +64,34 @@ final class WatchModel {
                                        deviceID: DeviceID.current, lifecycle: .watch, log: log)
             // The phone's diagnostics export gets the watch's log too.
             log.onLine = { [link] line in link.forward(deviceLog: line) }
+            wirePlayer()
         }
+    }
+
+    /// Gives the watch's own player what only the app has: the system's
+    /// Now Playing, through which headphone presses arrive, and what the
+    /// shelf says of each book.
+    private func wirePlayer() {
+        guard let player = listening?.player else { return }
+        // To the minute, as the shelf has it; the server's own word is
+        // taken when it can be reached.
+        player.knownPlace = { [link] id in link.shelf.books.first { $0.id == id && !$0.isFinished }?.position }
+        // The cover the phone sent for the shelf, found by the book's id
+        // in the server's address for it (".../items/<id>/cover");
+        // nothing is fetched.
+        let artwork = NowPlayingArtworkLoader(
+            cached: { [link] address in
+                link.coverURL(for: address.deletingLastPathComponent().lastPathComponent).flatMap { UIImage(contentsOfFile: $0.path) }
+            },
+            fetch: { _ in nil })
+        artwork.retryDelays = []
+        player.attach(nowPlaying: NowPlayingPublisherFactory.make(artwork: artwork))
     }
 
     func start() async {
         link.start()
         demoPhone?.start()
         keepWidget()
-        // To the minute, as the shelf has it; the server's own word is
-        // taken when it can be reached.
-        listening?.player.knownPlace = { [link] id in link.shelf.books.first { $0.id == id && !$0.isFinished }?.position }
         #if DEBUG
         if let (server, auth, phone) = testServer {
             await auth.signIn(url: server.url, username: server.user, password: server.password)
@@ -173,7 +192,7 @@ final class WatchModel {
     /// Plays a downloaded book on this watch and turns Now Playing to it.
     func playOnWatch(_ bookID: String) async {
         guard let listening else { return }
-        if await listening.play(bookID: bookID) {
+        if await listening.play(bookID: bookID, speed: link.shelf.books.first(where: { $0.id == bookID })?.speed) {
             notice = nil
             source = .watch
         } else {
@@ -238,6 +257,18 @@ final class WatchModel {
         } else {
             send(.play)
         }
+    }
+
+    /// Starts, changes or turns off the sleep timer of the player Now
+    /// Playing is on.
+    func setSleepTimer(_ command: WatchCommand) {
+        guard source == .watch, let timer = listening?.sleepTimer else { return send(command) }
+        switch command {
+        case .startSleepTimer(let minutes): timer.start(minutes: minutes)
+        case .sleepAtEndOfChapter: timer.startEndOfChapter()
+        default: timer.cancel()
+        }
+        WKInterfaceDevice.current().play(.click)
     }
 
     /// Now Playing goes back to the phone's player.

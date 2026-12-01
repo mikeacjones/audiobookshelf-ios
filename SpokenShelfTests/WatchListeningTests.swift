@@ -308,13 +308,41 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertNil(listening.player.loadedItem)
     }
 
+    private func downloadedBook() async throws -> String {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        return id
+    }
+
+    func test_aBookStartsAtTheSpeedThePhonePlaysItAt() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        XCTAssertEqual(listening.player.rate, 1.5)
+    }
+
+    func test_aSpeedChosenOnTheWatchIsKeptForTheBookOverThePhones() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        listening.player.cycleRate()
+        listening.player.teardown()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        XCTAssertEqual(listening.player.rate, 1.75)
+    }
+
+    func test_theSleepTimerStopsTheWatchsOwnPlayer() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        listening.sleepTimer.start(minutes: 15)
+        listening.sleepTimer.fire()
+        XCTAssertFalse(listening.player.isPlaying)
+    }
+
     /// Puts the first book on the watch, which has never played it, with
     /// the server holding the place another device reached in it.
     private func bookHeardElsewhere() async throws -> (id: String, place: Double) {
         addTeardownBlock { DemoServer.reset() }
-        let id = try await firstBookID()
-        await listening.download(bookID: id)
-        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        let id = try await downloadedBook()
         let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
         let place = (length / 2).rounded(.down)
         try await LibraryService(client: auth.client).updateProgress(
