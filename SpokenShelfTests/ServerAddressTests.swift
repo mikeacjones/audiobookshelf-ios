@@ -2,6 +2,50 @@ import XCTest
 @testable import SpokenShelf
 @testable import ShelfCore
 
+/// A listener on this machine that keeps what it is sent and answers 404:
+/// for requests no `URLProtocol` sees, the player's for audio among them.
+/// Plain sockets: in the simulator an `NWListener` took the connection
+/// and reset it before anything was read.
+private final class LoopbackRecorder: @unchecked Sendable {
+    private let listening: Int32
+    let port: UInt16
+    private let lock = NSLock()
+    private var received: [String] = []
+
+    init() throws {
+        let listening = socket(AF_INET, SOCK_STREAM, 0)
+        self.listening = listening
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        // Port nought: whichever is free, read back once bound.
+        let bound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listening, $0, length) == 0 && getsockname(listening, $0, &length) == 0 }
+        }
+        guard bound, listen(listening, 8) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        port = UInt16(bigEndian: address.sin_port)
+        Thread.detachNewThread { [weak self] in
+            while true {
+                let client = accept(listening, nil, nil)
+                guard client >= 0 else { return }
+                var buffer = [UInt8](repeating: 0, count: 65_536)
+                let count = recv(client, &buffer, buffer.count, 0)
+                if count > 0, let self { self.lock.withLock { self.received.append(String(decoding: buffer[..<count], as: UTF8.self)) } }
+                let answer = Array("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+                _ = send(client, answer, answer.count, 0)
+                close(client)
+            }
+        }
+    }
+
+    deinit { close(listening) }
+
+    /// Each request's first line and headers.
+    var requests: [String] { lock.withLock { received } }
+}
+
 @MainActor
 final class ServerAddressTests: XCTestCase {
     override func tearDown() async throws { OfflineURLProtocol.reset() }
@@ -55,6 +99,44 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Proxy-Key"), "secret-value")
         XCTAssertFalse(request.url!.absoluteString.contains("secret-value"))
         XCTAssertFalse(request.url!.absoluteString.contains("token"))
+    }
+
+    /// The headers as the listener entered them in Settings.
+    func test_customHeadersFromSettingsGoOnCoverRequestsAndToThePlayer() async throws {
+        let environment = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        defer { environment.eraseEverything() }
+        let model = AppModel(environment: environment)
+        defer { model.player.teardown() }
+        model.auth.serverStore.setCustomHeaders(["X-Proxy-Key": "secret-value"])
+        CoverImageCache.shared.session = stubSession()
+        defer { CoverImageCache.shared.session = .shared }
+
+        let cover = URL(string: "https://covers-\(UUID().uuidString.lowercased()).test/api/items/book-1/cover")!
+        _ = await CoverImageCache.shared.load(cover)
+        let request = try XCTUnwrap(OfflineURLProtocol.receivedRequests.last { $0.url == cover })
+        XCTAssertEqual(request.value(forHTTPHeaderField: "X-Proxy-Key"), "secret-value")
+        XCTAssertEqual(model.player.extraHeaders(), ["X-Proxy-Key": "secret-value"], "which puts them on its requests for audio")
+    }
+
+    /// The player's own request for the audio, made to a listener on this
+    /// machine: the stream is addressed by its session, with no token.
+    func test_customHeadersGoOnStreamRequestsAndNothingSecretIsInTheURL() async throws {
+        let server = try LoopbackRecorder()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = try StubbedStream.engine(progress: directory, address: "http://127.0.0.1:\(server.port)")
+        engine.localURLResolver = nil
+        engine.extraHeaders = { ["X-Proxy-Key": "secret-value"] }
+
+        await engine.load(item: StubbedStream.book())
+        for _ in 0..<200 where server.requests.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        engine.teardown()
+        let request = try XCTUnwrap(server.requests.first, "the player asked for nothing")
+        let line = String(request.prefix { !$0.isNewline })
+        XCTAssertTrue(line.contains("/public/session/s1/track/1"), line)
+        XCTAssertTrue(request.lowercased().contains("x-proxy-key: secret-value"), "the header is on the request")
+        XCTAssertFalse(line.contains("secret-value"))
+        XCTAssertFalse(line.contains("access-token-value"))
     }
 
     func test_headerNamesAreValidatedAndReservedOnesRefused() {
