@@ -104,7 +104,7 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertEqual(storage.waiting.map(\.id), ["big"], "still listed, with its reason")
 
         let before = published.count
-        storage.send(item("big"))              // Retry Download to Apple Watch
+        storage.send(item("big"))              // Try Sending Again
         XCTAssertEqual(published.count, before + 1, "something new is sent to the watch")
         XCTAssertGreaterThan(asked("big"), first)
         XCTAssertEqual(storage.state(of: "big"), .waiting, "the old refusal is not the answer to the new asking")
