@@ -617,6 +617,56 @@ final class AppModelTests: XCTestCase {
     }
 }
 
+/// A book downloaded to this phone and never played on it, which another
+/// device has been heard on since.
+@MainActor
+final class FirstPlayOfADownloadedBookTests: XCTestCase {
+    private let reach = DemoReach()
+    private var model: AppModel!
+    private var book: ShelfCore.LibraryItem!
+    private var place = 0.0
+
+    override func setUp() async throws {
+        let demo = AccountEnvironment.demo
+        model = AppModel(environment: AccountEnvironment(
+            id: demo.id, kind: demo.kind, keychain: demo.keychain, defaults: demo.defaults, settingsDefaults: demo.settingsDefaults,
+            databaseURL: demo.databaseURL, progressDirectory: demo.progressDirectory, downloadsDirectory: demo.downloadsDirectory,
+            downloadSessionIdentifier: demo.downloadSessionIdentifier, clientFactory: reach.clientFactory, localMedia: demo.localMedia,
+            coverSession: demo.coverSession))
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+        book = try XCTUnwrap(model.cache.books.first { model.cache.progress(for: $0.id) == nil })
+        model.download(book)
+        await eventually("the book downloads") { model.downloads.isComplete(book.id) }
+        place = (book.duration / 2).rounded(.down)
+        try await model.service.updateProgress(
+            itemId: book.id, update: MediaProgressUpdate(duration: book.duration, currentTime: place, progress: place / book.duration))
+    }
+
+    override func tearDown() async throws {
+        model.removeDownload(book)
+        model.player.teardown()
+        model = nil
+        DemoServer.reset()
+    }
+
+    private func eventually(_ what: String, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(20)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(condition(), what)
+    }
+
+    func test_withTheServerOutOfReachItIsPlayedFromWhereTheLibraryLastHadIt() async {
+        await model.syncNow()
+        reach.isOffline = true
+        model.play(book)
+        await eventually("it plays from its files") { model.player.isPlaying && !model.player.isStreaming }
+        await model.player.waitForPendingServerCalls()
+        XCTAssertEqual(model.player.currentTime, place, accuracy: 5)
+    }
+}
+
 @MainActor
 final class PlayerRestoreAndHistoryTests: XCTestCase {
     private var tempDir: URL!

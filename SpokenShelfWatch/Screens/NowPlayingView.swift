@@ -12,8 +12,8 @@ struct NowPlayingView: View {
 
     var body: some View {
         Group {
-            if model.source == .watch, let player = model.listening?.player, let item = player.loadedItem {
-                local(player, title: item.title)
+            if model.source == .watch, let listening = model.listening, let item = listening.player.loadedItem {
+                local(listening, title: item.title)
             } else if let playing = model.nowPlaying {
                 remote(playing)
             } else {
@@ -26,8 +26,10 @@ struct NowPlayingView: View {
             }
         }
         .sheet(isPresented: $showsSleepTimer) {
-            SleepTimerView(isOn: model.nowPlaying?.isSleepTimerOn ?? false) { command in
-                model.send(command)
+            let own = model.source == .watch ? model.listening : nil
+            SleepTimerView(isOn: own?.sleepTimer.isActive ?? model.nowPlaying?.isSleepTimerOn ?? false,
+                           hasChapters: own.map { !$0.player.chapters.isEmpty } ?? true) { command in
+                model.setSleepTimer(command)
                 showsSleepTimer = false
             }
         }
@@ -62,12 +64,7 @@ struct NowPlayingView: View {
             ToolbarItemGroup(placement: .bottomBar) {
                 chaptersButton(enabled: !playing.chapters.isEmpty)
                 Spacer()
-                Button { showsSleepTimer = true } label: {
-                    Image(systemName: playing.isSleepTimerOn ? "moon.zzz.fill" : "moon.zzz")
-                }
-                .accessibilityLabel("Sleep timer")
-                .accessibilityValue(playing.sleepTimerLabel(at: .now) ?? "Off")
-                .accessibilityIdentifier("watch.sleepTimer")
+                sleepTimerButton(isOn: playing.isSleepTimerOn, line: playing.sleepTimerLabel(at: .now))
             }
         }
         .sheet(isPresented: $showsChapters) {
@@ -103,7 +100,10 @@ struct NowPlayingView: View {
 
     // MARK: The watch's own player
 
-    private func local(_ player: PlayerEngine, title: String) -> some View {
+    private func local(_ listening: WatchListening, title: String) -> some View {
+        let player = listening.player
+        let timer = listening.sleepTimer
+        let sleep = PhonePlayerState.SleepTimer(timer.mode).label(at: .now, chaptersLeft: timer.chaptersLeft)
         let chapter = player.currentChapter
         // The same rule and setting as the phone's bar, as last heard.
         let range = ScrubberRange.make(scope: RemoteNowPlaying.RememberedScope.current(), chapter: chapter, duration: player.duration)
@@ -128,6 +128,8 @@ struct NowPlayingView: View {
         ) {
             if let notice = model.notice {
                 Text(notice).font(.caption2).foregroundStyle(.orange).accessibilityIdentifier("watch.notice")
+            } else if let sleep {
+                Text(sleep).font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("watch.sleepStatus")
             } else {
                 Text("Playing on this watch").font(.caption2).foregroundStyle(.secondary).accessibilityIdentifier("watch.local")
             }
@@ -135,12 +137,14 @@ struct NowPlayingView: View {
         .toolbar {
             ToolbarItemGroup(placement: .bottomBar) {
                 chaptersButton(enabled: !player.chapters.isEmpty)
-                Spacer()
-                // The watch's own sleep timer comes with storage and
-                // settings; until then the slot shows where audio is going.
-                Image(systemName: "applewatch.radiowaves.left.and.right")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Playing on this watch")
+                // Smaller rather than cut short on a narrow watch.
+                Button { player.cycleRate() } label: {
+                    Text(TimeFormat.speed(player.rate)).font(.caption2.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.5)
+                }
+                .accessibilityLabel("Speed")
+                .accessibilityValue(TimeFormat.speed(player.rate))
+                .accessibilityIdentifier("watch.speed")
+                sleepTimerButton(isOn: timer.isActive, line: sleep)
             }
         }
         .sheet(isPresented: $showsChapters) {
@@ -149,6 +153,13 @@ struct NowPlayingView: View {
                 showsChapters = false
             }
         }
+    }
+
+    private func sleepTimerButton(isOn: Bool, line: String?) -> some View {
+        Button { showsSleepTimer = true } label: { Image(systemName: isOn ? "moon.zzz.fill" : "moon.zzz") }
+            .accessibilityLabel("Sleep timer")
+            .accessibilityValue(line ?? "Off")
+            .accessibilityIdentifier("watch.sleepTimer")
     }
 
     private func chaptersButton(enabled: Bool) -> some View {
@@ -277,9 +288,12 @@ struct ChapterListView: View {
     }
 }
 
-/// Start, change or turn off the phone's sleep timer.
+/// Start, change or turn off the sleep timer of the player Now Playing
+/// is on.
 struct SleepTimerView: View {
     let isOn: Bool
+    /// False for a book with none, which has no chapter to stop at.
+    let hasChapters: Bool
     let onPick: (WatchCommand) -> Void
 
     private static let minutes = [15, 30, 45, 60]
@@ -296,6 +310,7 @@ struct SleepTimerView: View {
                         .accessibilityIdentifier("watch.sleep.\(minutes)")
                 }
                 Button("End of Chapter") { onPick(.sleepAtEndOfChapter) }
+                    .disabled(!hasChapters)
                     .accessibilityIdentifier("watch.sleep.chapter")
             }
             .navigationTitle("Sleep Timer")

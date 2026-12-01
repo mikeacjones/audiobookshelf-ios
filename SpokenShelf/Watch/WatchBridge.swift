@@ -321,7 +321,8 @@ final class WatchBridge {
                 loadedChapters: model.player.chapters,
                 progress: model.cache.progress,
                 chapters: { [cache = model.cache] id in cache.details(for: id)?.chapters ?? [] },
-                timeRate: { model.watchTimeRate(for: $0) }
+                timeRate: { model.watchTimeRate(for: $0) },
+                speed: { Double(model.speed(for: $0)) }
             )
         } onChange: { [weak self] in
             Task { @MainActor in self?.publishShelf() }
@@ -436,7 +437,8 @@ extension WatchShelf {
         loadedChapters: [BookChapter],
         progress: [String: MediaProgress],
         chapters: (String) -> [BookChapter],
-        timeRate: (String) -> Double? = { _ in nil }
+        timeRate: (String) -> Double? = { _ in nil },
+        speed: (String) -> Double?
     ) -> WatchShelf {
         var seen = Set<String>()
         var books: [WatchShelfBook] = []
@@ -452,7 +454,8 @@ extension WatchShelf {
                 isFinished: saved?.isFinished ?? false,
                 place: place,
                 chapters: place == .current && !loadedChapters.isEmpty ? loadedChapters : chapters(item.id),
-                timeRate: timeRate(item.id)
+                timeRate: timeRate(item.id),
+                speed: speed(item.id)
             ))
         }
         if let loaded { add(loaded, .current) }
@@ -468,12 +471,6 @@ extension PhonePlayerState {
     static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory,
                      scope: ScrubberScope = .chapter, timeRate: Double? = nil, now: Date) -> PhonePlayerState {
         guard let item = player.loadedItem else { return PhonePlayerState(asOf: now) }
-        let timer: PhonePlayerState.SleepTimer = switch sleepTimer.mode {
-        case .off: .off
-        case .duration(let deadline, _): .until(deadline)
-        case .chapters: .endOfChapter
-        case .endOfBook: .endOfBook
-        }
         let chaptersLeft = sleepTimer.chaptersLeft.flatMap { $0 > 1 ? $0 : nil }
         // An offer for another book is not this book's to undo.
         let undo = history.undoOffer.flatMap { offer in
@@ -492,7 +489,7 @@ extension PhonePlayerState {
             asOf: now,
             skipBack: player.skipBackInterval,
             skipForward: player.skipForwardInterval,
-            sleepTimer: timer,
+            sleepTimer: PhonePlayerState.SleepTimer(sleepTimer.mode),
             sleepChaptersLeft: chaptersLeft,
             progressScope: scope,
             timeRate: timeRate,

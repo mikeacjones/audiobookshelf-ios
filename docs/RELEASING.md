@@ -27,8 +27,34 @@ Store Connect.
 
 ## One-time setup
 
-1. **App record.** Create the app in App Store Connect with bundle ID
-   `tv.cruzjones.spokenshelf` (team `WN5AK2E86G`, see `fastlane/Appfile`).
+1. **App record and identifiers.** Create the app in App Store Connect with
+   bundle ID `tv.cruzjones.spokenshelf` (team `WN5AK2E86G`, see
+   `fastlane/Appfile`). It is the only app record: the watch app and both
+   widget extensions ship inside it. Each target still needs its own
+   identifier under Certificates, Identifiers & Profiles:
+
+   | Target | Bundle ID | Capabilities |
+   | --- | --- | --- |
+   | `SpokenShelf` (iPhone app) | `tv.cruzjones.spokenshelf` | App Groups; iCloud, key-value storage only |
+   | `SpokenShelfWidgets` (iPhone widgets) | `tv.cruzjones.spokenshelf.widgets` | App Groups |
+   | `SpokenShelfWatch` (watch app) | `tv.cruzjones.spokenshelf.watchkitapp` | App Groups |
+   | `SpokenShelfWatchWidgets` (watch widgets) | `tv.cruzjones.spokenshelf.watchkitapp.widgets` | App Groups |
+
+   - Register the app group `group.tv.cruzjones.spokenshelf` and assign it
+     to all four.
+   - There is no iCloud container to create: the key-value store is the
+     iPhone app's own (`$(TeamIdentifierPrefix)$(CFBundleIdentifier)`).
+   - Each extension's identifier must begin with its app's, and the watch
+     app names the iPhone app in `WKCompanionAppBundleIdentifier`. Renaming
+     one means changing the others, the app group, and
+     `WidgetSnapshot.appGroup` / `WatchWidgetSnapshot.appGroup`.
+   - Device builds use `SpokenShelf/SpokenShelf.entitlements`, without
+     CarPlay, until Apple grants `com.apple.developer.carplay-audio`.
+
+   `project.yml` and the `.entitlements` files are the source of truth;
+   signing is automatic, so Xcode and Xcode Cloud make the profiles. A
+   profile that "doesn't include the application-groups entitlement" (or
+   the iCloud one) means an identifier lacks that capability.
 2. **API key.** In App Store Connect, Users and Access, Integrations, App Store
    Connect API, create a key with the App Manager role. Save it as a JSON file
    **outside the repo**, for example `~/keys/spokenshelf_asc_key.json`:
@@ -88,7 +114,8 @@ Store Connect.
      default branch start condition, or every push to `main` uploads a
      build.
    - Action: Archive, scheme SpokenShelf, platform iOS, distribution
-     preparation "App Store Connect".
+     preparation "App Store Connect". This one archive carries the watch
+     app; there is no watchOS action.
    - Post-action: TestFlight Internal Testing (or External, with a group).
    - Optional, to upload the listing from the same build: environment
      variable `UPLOAD_LISTING` = `true` and a secret environment variable

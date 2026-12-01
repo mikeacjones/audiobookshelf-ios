@@ -18,6 +18,7 @@ public final class WatchListening {
     public let downloads: DownloadStore
     public let downloadManager: DownloadManager
     public let player: PlayerEngine
+    public let sleepTimer = SleepTimer()
     public let log: DeviceLog
     /// Why the last download or play request did not happen, for the
     /// screen that asked.
@@ -85,6 +86,8 @@ public final class WatchListening {
         journal = database.map(ProgressJournal.init(database:))
         player.journal = journal
         player.history = database.map { PositionHistory(database: $0) }
+        player.speeds = SpeedStore(defaults: defaults)
+        player.sleepTimer = sleepTimer
         player.extraHeaders = { auth.serverStore.customHeaders }
         downloadManager.extraHeaders = { auth.serverStore.customHeaders }
         downloadManager.refreshToken = { rejected in await auth.recoverToken(rejected: rejected) }
@@ -257,14 +260,14 @@ public final class WatchListening {
         }
     }
 
-    /// Downloads a shelf book to this watch. Needs the watch's own
-    /// sign-in; the phone is not involved.
-    public func download(bookID: String, allowsCellular: Bool = false) async {
+    /// Downloads a shelf book to this watch, over Wi-Fi only. Needs the
+    /// watch's own sign-in; the phone is not involved.
+    public func download(bookID: String) async {
         lastError = nil
         if let record = downloads.record(for: bookID), record.status == .paused || record.status == .failed {
             log.record("Download resumed: \(record.title)")
             transfers[bookID] = (Date(), 0)
-            downloadManager.resume(id: bookID, allowsCellular: allowsCellular)
+            downloadManager.resume(id: bookID)
             return
         }
         guard downloads.record(for: bookID) == nil else { return }
@@ -291,7 +294,7 @@ public final class WatchListening {
             defer { reserved[bookID] = nil }
             log.record("Download started: \(item.title), \(size > 0 ? Self.megabytes(size) : "size unknown")")
             transfers[bookID] = (Date(), 0)
-            try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: allowsCellular)
+            try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: false)
         } catch {
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             log.record("Download could not start: \(lastError ?? "")")
@@ -348,8 +351,11 @@ public final class WatchListening {
     /// Plays a downloaded book on this watch. Returns false, with
     /// `lastError` set, when it cannot: the book is not here, or the
     /// listener cancelled when asked where to play.
+    ///
+    /// - Parameter speed: The phone's speed for the book, used until
+    ///   one is chosen for it on the watch.
     @discardableResult
-    public func play(bookID: String) async -> Bool {
+    public func play(bookID: String, speed: Double? = nil) async -> Bool {
         lastError = nil
         guard downloads.isComplete(bookID), let item = downloads.cachedItem(for: bookID) else {
             lastError = "This book isn't on the watch"
@@ -360,7 +366,10 @@ public final class WatchListening {
             log.record("Playback not started: the audio session did not activate")
             return false
         }
-        if player.loadedItem?.id != bookID { await player.load(item: item) }
+        if player.loadedItem?.id != bookID {
+            player.defaultSpeed = Float(speed ?? 1)
+            await player.load(item: item)
+        }
         player.play()
         log.record("Playing \(item.title) at \(TimeFormat.clock(player.currentTime)) through \(Self.route())")
         return true

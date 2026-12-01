@@ -15,7 +15,7 @@ final class WatchListeningTests: XCTestCase {
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("watch-listening-\(UUID().uuidString)")
         keychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
-        auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: DemoMode.clientFactory)
+        auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: reach.clientFactory)
         await auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
         listening = WatchListening(
             auth: auth, directory: tempDir, deviceID: "test-watch",
@@ -26,6 +26,7 @@ final class WatchListeningTests: XCTestCase {
     }
 
     private let defaults = UserDefaults(suiteName: "watch-listening-tests-\(UUID().uuidString)")!
+    private let reach = DemoReach()
 
     // MARK: Storage
 
@@ -305,6 +306,71 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertFalse(started)
         XCTAssertEqual(listening.lastError, "This book isn't on the watch")
         XCTAssertNil(listening.player.loadedItem)
+    }
+
+    private func downloadedBook() async throws -> String {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        return id
+    }
+
+    func test_aBookStartsAtTheSpeedThePhonePlaysItAt() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        XCTAssertEqual(listening.player.rate, 1.5)
+    }
+
+    func test_aSpeedChosenOnTheWatchIsKeptForTheBookOverThePhones() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        listening.player.cycleRate()
+        listening.player.teardown()
+        _ = await listening.play(bookID: id, speed: 1.5)
+        XCTAssertEqual(listening.player.rate, 1.75)
+    }
+
+    func test_theSleepTimerStopsTheWatchsOwnPlayer() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        listening.sleepTimer.start(minutes: 15)
+        listening.sleepTimer.fire()
+        XCTAssertFalse(listening.player.isPlaying)
+    }
+
+    /// Puts the first book on the watch, which has never played it, with
+    /// the server holding the place another device reached in it.
+    private func bookHeardElsewhere() async throws -> (id: String, place: Double) {
+        addTeardownBlock { DemoServer.reset() }
+        let id = try await downloadedBook()
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        let place = (length / 2).rounded(.down)
+        try await LibraryService(client: auth.client).updateProgress(
+            itemId: id, update: MediaProgressUpdate(duration: length, currentTime: place, progress: place / length))
+        // A rewind after a long pause is not what is being looked at.
+        listening.player.smartRewindEnabled = false
+        return (id, place)
+    }
+
+    /// The shelf's place for a book is to the minute and may be older
+    /// than the server's.
+    func test_theServersPlaceIsTakenOverTheOneTheWatchWasTold() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        listening.player.knownPlace = { _ in place - 40 }
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
+    }
+
+    /// The phone left behind and no network: all the watch has is what
+    /// the shelf said.
+    func test_withTheServerOutOfReachTheBookIsPlayedFromWhereTheWatchWasToldItStands() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        listening.player.knownPlace = { _ in place - 40 }
+        reach.isOffline = true
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place - 40, accuracy: 5)
     }
 
     func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {

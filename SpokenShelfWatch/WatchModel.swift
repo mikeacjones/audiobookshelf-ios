@@ -42,6 +42,7 @@ final class WatchModel {
             listening = WatchListening(auth: auth, directory: directory, deviceID: DeviceID.current, lifecycle: .watch,
                                        sessionIdentifier: DownloadManager.sessionIdentifier + ".uitest")
             testServer = (server, auth, phone)
+            wirePlayer()
             return
         }
         #endif
@@ -63,7 +64,23 @@ final class WatchModel {
                                        deviceID: DeviceID.current, lifecycle: .watch, log: log)
             // The phone's diagnostics export gets the watch's log too.
             log.onLine = { [link] line in link.forward(deviceLog: line) }
+            wirePlayer()
         }
+    }
+
+    /// Gives the watch's own player the shelf's places and the system's
+    /// Now Playing, through which headphone presses arrive.
+    private func wirePlayer() {
+        guard let player = listening?.player else { return }
+        player.knownPlace = { [link] id in link.shelf.books.first { $0.id == id && !$0.isFinished }?.position }
+        // The cover the phone sent, by the book id in the server's
+        // address for it (".../items/<id>/cover"); nothing is fetched.
+        let artwork = NowPlayingArtworkLoader(
+            cached: { [link] address in
+                link.coverURL(for: address.deletingLastPathComponent().lastPathComponent).flatMap { UIImage(contentsOfFile: $0.path) }
+            },
+            fetch: { _ in nil })
+        player.attach(nowPlaying: NowPlayingPublisherFactory.make(artwork: artwork))
     }
 
     func start() async {
@@ -170,7 +187,7 @@ final class WatchModel {
     /// Plays a downloaded book on this watch and turns Now Playing to it.
     func playOnWatch(_ bookID: String) async {
         guard let listening else { return }
-        if await listening.play(bookID: bookID) {
+        if await listening.play(bookID: bookID, speed: link.shelf.books.first(where: { $0.id == bookID })?.speed) {
             notice = nil
             source = .watch
         } else {
@@ -235,6 +252,18 @@ final class WatchModel {
         } else {
             send(.play)
         }
+    }
+
+    /// Starts, changes or turns off the sleep timer of the player Now
+    /// Playing is on.
+    func setSleepTimer(_ command: WatchCommand) {
+        guard source == .watch, let timer = listening?.sleepTimer else { return send(command) }
+        switch command {
+        case .startSleepTimer(let minutes): timer.start(minutes: minutes)
+        case .sleepAtEndOfChapter: timer.startEndOfChapter()
+        default: timer.cancel()
+        }
+        WKInterfaceDevice.current().play(.click)
     }
 
     /// Now Playing goes back to the phone's player.

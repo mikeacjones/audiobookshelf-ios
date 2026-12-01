@@ -4,26 +4,28 @@ import ShelfCore
 import UIKit
 
 enum NowPlayingPublisherFactory {
-    /// The NowPlaying framework on iOS 27 and later, MediaPlayer before.
+    /// The NowPlaying framework on iOS 27 and watchOS 27 and later,
+    /// MediaPlayer before.
     /// `nowplaying.forceMediaPlayer` in UserDefaults forces MediaPlayer, as
     /// an escape hatch while the new framework is young.
     @MainActor
-    static func make(defaults: UserDefaults = .standard) -> NowPlayingPublishing {
-        if #available(iOS 27, *), !defaults.bool(forKey: "nowplaying.forceMediaPlayer") {
-            return NowPlayingFrameworkPublisher()
+    static func make(artwork: NowPlayingArtworkLoader, defaults: UserDefaults = .standard) -> NowPlayingPublishing {
+        if #available(iOS 27, watchOS 27, *), !defaults.bool(forKey: "nowplaying.forceMediaPlayer") {
+            return NowPlayingFrameworkPublisher(artwork: artwork)
         }
-        return MediaPlayerPublisher()
+        return MediaPlayerPublisher(artwork: artwork)
     }
 }
 
-/// MediaPlayer-based publisher for iOS 26.
+/// MediaPlayer-based publisher for iOS 26 and watchOS 26.
 @MainActor
 final class MediaPlayerPublisher: NowPlayingPublishing {
     private weak var player: PlayerEngine?
     private var policy = RemoteControlPolicy()
-    private let artwork = NowPlayingArtworkLoader()
+    private let artwork: NowPlayingArtworkLoader
 
-    init() {
+    init(artwork: NowPlayingArtworkLoader) {
+        self.artwork = artwork
         setupCommands()
         apply(policy)
     }
@@ -130,7 +132,15 @@ final class MediaPlayerPublisher: NowPlayingPublishing {
             info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { @Sendable _ in image }
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
+        publish(playing: player.isPlaying)
+    }
+
+    /// watchOS has no playback state to set: there the audio session
+    /// says whether the app is playing.
+    private func publish(playing: Bool?) {
+        #if !os(watchOS)
+        MPNowPlayingInfoCenter.default().playbackState = playing.map { $0 ? .playing : .paused } ?? .stopped
+        #endif
     }
 
     func refreshElapsed() {
@@ -144,18 +154,19 @@ final class MediaPlayerPublisher: NowPlayingPublishing {
             info[MPNowPlayingInfoPropertyChapterNumber] = index
         }
         MPNowPlayingInfoCenter.default().nowPlayingInfo = info
-        MPNowPlayingInfoCenter.default().playbackState = player.isPlaying ? .playing : .paused
+        publish(playing: player.isPlaying)
     }
 
     func clear() {
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-        MPNowPlayingInfoCenter.default().playbackState = .stopped
+        publish(playing: nil)
         artwork.reset()
     }
 }
 
-/// The cover for the Now Playing surfaces: one per book, from the cover
-/// cache when it is there (offline included).
+/// The cover for the Now Playing surfaces: one per book, from where the
+/// app keeps covers when it is there (offline included): the cover cache
+/// on the phone, the covers the phone sent for the shelf on the watch.
 ///
 /// A cover belongs to the book, not to the address it was fetched from:
 /// when the server's address changes (home network to away) the cover in
@@ -173,8 +184,7 @@ final class NowPlayingArtworkLoader {
     /// The waits between tries of one fetch that keeps failing.
     var retryDelays: [Duration] = [.seconds(3), .seconds(10), .seconds(30), .seconds(120)]
 
-    init(cached: @escaping @MainActor (URL) -> UIImage? = { CoverImageCache.shared.cached($0) },
-         fetch: @escaping @MainActor (URL) async -> UIImage? = { await CoverImageCache.shared.load($0) }) {
+    init(cached: @escaping @MainActor (URL) -> UIImage?, fetch: @escaping @MainActor (URL) async -> UIImage?) {
         self.cached = cached
         self.fetch = fetch
     }

@@ -163,7 +163,8 @@ final class AppModel {
         self.outbox = outbox
         self.journal = journal
         self.sleepTimer = sleepTimer
-        self.nowPlaying = NowPlayingPublisherFactory.make()
+        self.nowPlaying = NowPlayingPublisherFactory.make(artwork: NowPlayingArtworkLoader(
+            cached: { CoverImageCache.shared.cached($0) }, fetch: { await CoverImageCache.shared.load($0) }))
         self.bookmarks = BookmarkStore(database: database, outbox: outbox)
         self.bookLists = BookLists(database: database, outbox: outbox)
         // Known offline too, from the last time the server said.
@@ -175,6 +176,7 @@ final class AppModel {
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
+        engine.knownPlace = { [cache] id in cache.progress(for: id).flatMap { $0.isFinished ? nil : $0.currentTime } }
         // With the settings, not the account: each book's speed and voice
         // boost are the listener's, and settings sync carries them.
         engine.speeds = SpeedStore(defaults: environment.settingsDefaults)
@@ -218,13 +220,16 @@ final class AppModel {
     /// player's rate for the loaded book, the remembered speed for another.
     @ObservationIgnored private(set) lazy var listeningTime = ListeningTime(
         isOn: { [settings] in settings.speedAdjustedTime },
-        speed: { [weak self] itemID in
-            guard let self else { return 1 }
-            if let itemID, itemID == self.player.loadedItem?.id { return self.player.rate }
-            if self.settings.rememberSpeedPerBook, let itemID, let remembered = self.player.speeds?.speed(for: itemID) { return remembered }
-            return Float(self.settings.defaultSpeed)
-        }
+        speed: { [weak self] in self?.speed(for: $0) ?? 1 }
     )
+
+    /// The speed a book is played at here: the player's rate for the
+    /// loaded book, the remembered speed for another, else the default.
+    func speed(for itemID: String?) -> Float {
+        if let itemID, itemID == player.loadedItem?.id { return player.rate }
+        if settings.rememberSpeedPerBook, let itemID, let remembered = player.speeds?.speed(for: itemID) { return remembered }
+        return Float(settings.defaultSpeed)
+    }
 
     /// Defaults for UI preferences: the demo keeps its own, reset each
     /// launch.

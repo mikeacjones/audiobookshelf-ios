@@ -140,6 +140,9 @@ targets:
     deploymentTarget: "26.1"
     sources:
       - path: SpokenShelfWatch
+      # The iPhone's Now Playing publishers (in the app, not ShelfCore, for UIImage).
+      - path: SpokenShelf/Core/Player/NowPlayingController.swift
+      - path: SpokenShelf/Core/Player/NowPlayingFrameworkPublisher.swift
     info:
       path: SpokenShelfWatch/Info.plist
       properties:

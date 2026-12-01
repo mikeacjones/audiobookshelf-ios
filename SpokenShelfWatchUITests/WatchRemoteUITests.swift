@@ -221,8 +221,26 @@ final class WatchLiveServerUITests: XCTestCase {
             XCTAssertEqual(XCTWaiter().wait(for: [expectation], timeout: 20), .completed, "\(message) (label is \"\(playPause.label)\")")
         }
         wait(for: "Pause", "the book is playing on the watch")
-        // Let a few seconds of audio go by, then stop.
-        Thread.sleep(forTimeInterval: 5)
+
+        // The watch player's own speed and sleep timer.
+        let speed = app.buttons["watch.speed"].firstMatch
+        let before = speed.value as? String
+        speed.tap()
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: speed)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 10), .completed, "a tap is the next speed (it stays \(before ?? "unset"))")
+        app.buttons["watch.sleepTimer"].firstMatch.tap()
+        let thirty = app.buttons["watch.sleep.30"]
+        XCTAssertTrue(thirty.waitForExistence(timeout: 10))
+        thirty.tap()
+        let status = app.staticTexts["watch.sleepStatus"]
+        XCTAssertTrue(status.waitForExistence(timeout: 10), "the watch's own timer is running")
+        XCTAssertEqual(status.label, "Sleep in 30 min")
+        app.buttons["watch.sleepTimer"].firstMatch.tap()
+        let off = app.buttons["watch.sleep.off"]
+        XCTAssertTrue(off.waitForExistence(timeout: 10))
+        off.tap()
+        XCTAssertTrue(local.waitForExistence(timeout: 10), "and turned off again")
+
         playPause.tap()
         wait(for: "Play", "pause stops it")
     }

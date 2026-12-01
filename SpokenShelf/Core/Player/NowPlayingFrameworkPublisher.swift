@@ -4,11 +4,11 @@ import Observation
 import ShelfCore
 import UIKit
 
-/// iOS 27 publisher built on the NowPlaying framework: a `MediaSession`
+/// iOS and watchOS 27 publisher built on the NowPlaying framework: a `MediaSession`
 /// whose model returns `BookContent` (with the chapter) and the list of
 /// allowed commands. Leaving `.seekToPosition` out of the list is the
 /// documented way to make the progress bar read-only.
-@available(iOS 27, *)
+@available(iOS 27, watchOS 27, *)
 @MainActor
 final class NowPlayingFrameworkPublisher: NowPlayingPublishing {
     @Observable
@@ -24,10 +24,12 @@ final class NowPlayingFrameworkPublisher: NowPlayingPublishing {
     private var policy = RemoteControlPolicy()
     private let model = Model()
     private var session: MediaSession<Model>?
-    private let artwork = NowPlayingArtworkLoader()
+    private let artwork: NowPlayingArtworkLoader
     private var contentKey: String?
 
-    init() {}
+    init(artwork: NowPlayingArtworkLoader) {
+        self.artwork = artwork
+    }
 
     func bind(to player: PlayerEngine) {
         self.player = player

@@ -102,6 +102,13 @@ final class WatchBridgeTests: XCTestCase {
         }
     }
 
+    func test_theShelfSaysTheSpeedABookIsPlayedAtOnThePhone() async throws {
+        let book = try untouchedBooks(1)[0]
+        model.player.speeds?.setSpeed(1.5, for: book.id)
+        await model.player.load(item: book)
+        await eventually("the watch has the book's speed") { watch.shelf.books.first { $0.id == book.id }?.speed == 1.5 }
+    }
+
     func test_theWatchSeesPlayPauseAndAJumpOnThePhone() async throws {
         let book = try untouchedBooks(1)[0]
         await model.player.load(item: book)

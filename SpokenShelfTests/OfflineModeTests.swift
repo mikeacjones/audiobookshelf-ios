@@ -108,6 +108,16 @@ func offlineClient(config: ServerConfig, token: String?) -> APIClient {
     )
 }
 
+/// The demo server, which a test can take out of reach: an account built
+/// on `clientFactory` talks to it until `isOffline` is set, and then
+/// finds no network.
+final class DemoReach: @unchecked Sendable {
+    var isOffline = false
+    var clientFactory: @Sendable (ServerConfig, String?) -> APIClient {
+        { [self] config, token in isOffline ? offlineClient(config: config, token: token) : DemoMode.clientFactory(config, token) }
+    }
+}
+
 @MainActor
 final class OfflineAuthTests: XCTestCase {
     override func tearDown() {

@@ -78,6 +78,10 @@ public final class PlayerEngine {
     /// Chapters from the library cache, for a downloaded book whose record
     /// predates chapter caching.
     @ObservationIgnored public var cachedChapters: (@MainActor (String) -> [BookChapter]?)?
+    /// Where a book never played here last stood as this device heard
+    /// (the library on the phone, the shelf on the watch), so that with
+    /// the server out of reach it does not start, and then sync, at 0:00.
+    @ObservationIgnored public var knownPlace: (@MainActor (String) -> Double?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
     /// When the listener (or the sleep timer they set) last paused. Nil
     /// after a pause the system made: an interruption, or headphones or a
@@ -374,13 +378,22 @@ public final class PlayerEngine {
     /// if another device moved it on (offering the local one back).
     private func openSessionInBackground(for item: LibraryItem) async {
         let hadPending = progressStore.record(for: item.id)?.pendingSync == true
+        let loadedAt = currentTime
         await syncPendingProgress()
         let svc = service()
         guard let sess = try? await svc.startPlaybackSession(itemId: item.id, deviceId: deviceID),
               loadedItem?.id == item.id else { return }
         adopt(session: sess)
         if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
-        if !hadPending, let server = sess.currentTime, let local = progressStore.record(for: item.id),
+        guard let local = progressStore.record(for: item.id) else {
+            // No place of its own here: the server's wins even while
+            // playing, or the place it was loaded at would be sent as
+            // newer. Compared with that place, not the current one, so
+            // what played while the session opened is not taken back.
+            if let server = sess.currentTime, abs(server - loadedAt) > 1 { seek(to: server, cause: .reload) }
+            return
+        }
+        if !hadPending, let server = sess.currentTime,
            ProgressMerge.serverWins(server: MediaProgress(id: "", libraryItemId: item.id, episodeId: nil, duration: duration,
                                                          progress: 0, currentTime: server, isFinished: false,
                                                          hideFromContinueListening: nil, lastUpdate: sess.startedAt,
@@ -391,7 +404,7 @@ public final class PlayerEngine {
     }
 
     private func localPosition(for itemID: String) -> Double? {
-        progressStore.record(for: itemID)?.currentTime
+        progressStore.record(for: itemID)?.currentTime ?? knownPlace?(itemID)
     }
 
     private func startTime(serverTime: Double?, local: PlaybackProgressRecord?, preferLocal: Bool) -> Double {

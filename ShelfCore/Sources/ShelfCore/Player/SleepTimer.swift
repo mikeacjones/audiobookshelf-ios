@@ -65,7 +65,7 @@ public final class SleepTimer {
     public private(set) var tickCount = 0
 
     @ObservationIgnored public weak var host: SleepTimerHost?
-    @ObservationIgnored private let shake: ShakeDetecting
+    @ObservationIgnored private let shake: ShakeDetecting?
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var fadeStartPosition: Double?
     /// The end of the chapter playback was last seen in, while counting
@@ -98,10 +98,11 @@ public final class SleepTimer {
     /// goes back here.
     @ObservationIgnored private var positionBeforeRewind: Double?
 
-    public init(shake: ShakeDetecting, now: @escaping () -> Date = Date.init) {
+    /// - Parameter shake: Nil where no shake is listened for (the watch).
+    public init(shake: ShakeDetecting? = nil, now: @escaping () -> Date = Date.init) {
         self.shake = shake
         self.now = now
-        shake.onShake = { [weak self] in self?.handleShake() }
+        shake?.onShake = { [weak self] in self?.handleShake() }
     }
 
     public var isActive: Bool { mode != .off }
@@ -335,7 +336,7 @@ public final class SleepTimer {
         let counts = shakeEnabled && (inBeforeEndWindow || inAfterStopWindow)
         guard counts != isListeningForShake else { return }
         isListeningForShake = counts
-        if counts { shake.start() } else { shake.stop() }
+        if counts { shake?.start() } else { shake?.stop() }
     }
 
     private var inAfterStopWindow: Bool {
