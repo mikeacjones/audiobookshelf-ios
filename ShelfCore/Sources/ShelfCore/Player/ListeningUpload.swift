@@ -239,7 +239,10 @@ public struct ListeningUpload {
         let loaded = loadedItem()
         for record in pending {
             guard mayContinue() else { return }
-            if let server = serverProgress[record.itemId], let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > record.updatedAt {
+            // (Not where the server's copy is this device's own word
+            // arriving late: then this place is sent over it.)
+            if let server = serverProgress[record.itemId], let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > record.updatedAt,
+               !progress.isLateWord(server) {
                 history?.record(itemID: record.itemId, from: record.currentTime, to: server.currentTime, cause: .sync,
                                 offerUndo: record.itemId == loaded?.id)
                 progress.save(serverProgress: server)
@@ -248,6 +251,7 @@ public struct ListeningUpload {
                 continue
             }
             do {
+                progress.noteSent(itemId: record.itemId, place: record.currentTime)
                 try await service.updateProgress(itemId: record.itemId, update: record.update)
                 guard mayContinue() else { return }
                 progress.markSynced(itemId: record.itemId)

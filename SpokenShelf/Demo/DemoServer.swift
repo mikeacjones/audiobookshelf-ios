@@ -861,7 +861,11 @@ enum DemoServer {
     }
 
     private static func double(_ v: Any?) -> Double? {
-        if let n = v as? NSNumber, !(v is Bool) { return n.doubleValue }
+        // A JSON true or false, and not a number that happens to be 0
+        // or 1: to Swift every such number "is Bool", and with that
+        // test a place of 0 was dropped, so a book marked unplayed
+        // stayed where it was on the demo server.
+        if let n = v as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() { return n.doubleValue }
         if let s = v as? String { return Double(s) }
         return nil
     }

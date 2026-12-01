@@ -1057,6 +1057,7 @@ public final class PlayerEngine {
             // library's thresholds, so reaching the end is also sent
             // explicitly.
             if !sessionSynced || finished {
+                progressStore.noteSent(itemId: item.id, place: record.currentTime)
                 try await svc.updateProgress(itemId: item.id, update: record.update)
             }
             if progressStore.record(for: item.id)?.updatedAt == record.updatedAt {
