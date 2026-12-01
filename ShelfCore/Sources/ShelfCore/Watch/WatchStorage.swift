@@ -107,10 +107,16 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
 
     /// The report without the figures of downloads under way, which
     /// change many times a second: what decides whether a report is
-    /// news.
+    /// news. Their size goes too, which follows the bytes received while
+    /// the total is not yet known.
     public var withoutFigures: WatchStorageReport {
         var report = self
-        report.books = books.map { var book = $0; book.progress = nil; return book }
+        report.books = books.map { book in
+            var book = book
+            book.progress = nil
+            if !book.isComplete { book.bytes = 0 }
+            return book
+        }
         return report
     }
 

@@ -423,6 +423,16 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(removed, ["1"])
     }
 
+    /// A download's figure and, while its total is unknown, its size
+    /// change with every byte: neither makes a report news by itself.
+    func test_aDownloadMovingOnIsNotNewsButOneFinishingIs() {
+        func report(_ bytes: Int64, progress: Double?, complete: Bool = false) -> WatchStorageReport {
+            WatchStorageReport(books: [.init(id: "1", title: "T", bytes: bytes, isComplete: complete, progress: progress)], policy: WatchStoragePolicy())
+        }
+        XCTAssertEqual(report(100, progress: 0.1).withoutFigures, report(900, progress: 0.9).withoutFigures)
+        XCTAssertNotEqual(report(900, progress: 0.9).withoutFigures, report(900, progress: nil, complete: true).withoutFigures)
+    }
+
     /// Version 1.1.2's watch app says nothing of how far a download has
     /// got: its books are still read, with no figure.
     func test_aReportFromAWatchThatSendsNoProgressIsStillRead() throws {
