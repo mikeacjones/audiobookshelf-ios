@@ -30,7 +30,7 @@ extension AppModel {
             showToast("Already bookmarked here")
             return true
         }
-        let automatic = [player.currentChapter?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
+        let automatic = Self.automaticNote(at: time, in: player.chapters)
         // Said at once: the bookmark is made on this device now, and is
         // sent when the server can take it. Waiting for the send held the
         // confirmation for as long as a slow server took.
@@ -38,6 +38,12 @@ extension AppModel {
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         showToast("Bookmark added")
         return true
+    }
+
+    /// The note the app gives a bookmark: the chapter it is in, when the
+    /// book has chapters, and its time.
+    static func automaticNote(at time: Double, in chapters: [BookChapter]) -> String {
+        [PlayerEngine.chapter(at: time, in: chapters)?.title, TimeFormat.clock(time)].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// A downloaded book's files as the transcriber wants them.
@@ -72,7 +78,12 @@ extension AppModel {
             guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
             switch outcome {
             case .success(let text):
-                let automatic = current.displayTitle != current.title || current.title.isEmpty
+                // The app's own note is exactly what it writes for this
+                // bookmark, with the chapter or, made before the chapters
+                // were known, without. One that only ends with the time
+                // is the listener's.
+                let chapters = downloads.chapters(for: current.libraryItemId).nonEmpty ?? cache.details(for: current.libraryItemId)?.chapters ?? []
+                let automatic = ["", Self.automaticNote(at: current.time, in: chapters), TimeFormat.clock(current.time)].contains(current.title)
                 await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
                 transcriptions[bookmark.id] = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)

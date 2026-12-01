@@ -1140,10 +1140,10 @@ final class BookmarkActionTests: XCTestCase {
 
     /// The download of a bookmark's book as the store has it, and the
     /// model told, as the app tells it.
-    private func download(of bookmark: Bookmark, is status: DownloadRecord.Status) {
+    private func download(of bookmark: Bookmark, is status: DownloadRecord.Status, chapters: [BookChapter]? = nil) {
         model.downloads.upsert(DownloadRecord(
             id: bookmark.libraryItemId, title: "", author: "", duration: 600, fileName: "book.m4a", remoteURL: "",
-            totalBytes: 1000, downloadedBytes: 400, status: status, lastError: nil, startedAt: Date(), completedAt: nil))
+            totalBytes: 1000, downloadedBytes: 400, status: status, lastError: nil, startedAt: Date(), completedAt: nil, chapters: chapters))
         model.downloadsChanged()
     }
 
@@ -1243,6 +1243,22 @@ final class BookmarkActionTests: XCTestCase {
         model.transcribeWhenDownloaded(bookmark)
         download(of: bookmark, is: .failed)
         XCTAssertEqual(state(of: bookmark), .failed("The book couldn't be downloaded."))
+    }
+
+    /// A note used to be taken for the app's own, and replaced, whenever
+    /// it ended with the bookmark's time.
+    func test_onlyTheNoteTheAppWritesIsReplacedByTheTranscript() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        let book = try await bookmark(heardBy: engine).libraryItemId
+        let apps = await model.bookmarks.add(itemID: book, time: 40, title: "Chapter 2 · 0:40")
+        let listeners = await model.bookmarks.add(itemID: book, time: 90, title: "Call Bob · 1:30")
+        download(of: apps, is: .completed, chapters: [BookChapter(id: 0, start: 0, end: 600, title: "Chapter 2")])
+        model.transcribe(apps)
+        model.transcribe(listeners)
+        await wait(for: "both are heard") { engine.calls.count == 2 && model.transcriptions.isEmpty }
+        func note(at time: Double) -> String? { model.bookmarks.bookmarks(for: book).first { $0.time == time }?.title }
+        XCTAssertEqual(note(at: 40), "“It is a truth universally acknowledged.”")
+        XCTAssertEqual(note(at: 90), "Call Bob · 1:30\n“It is a truth universally acknowledged.”", "the listener's own words were thrown away")
     }
 
     /// A download that cannot begin said so only in a toast.
