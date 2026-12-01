@@ -11,9 +11,11 @@ final class FakeDownloadTransport: DownloadTransport {
         let request: URLRequest
         let resumeData: Data?
         let tag: TaskTag
+        let notBefore: Date
     }
 
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+    var authorization: (@MainActor (_ taskID: Int, _ tag: String) async -> String?)?
     private(set) var started: [Started] = []
     private(set) var active: [Int: TaskTag] = [:]
     private(set) var maxActive = 0
@@ -27,10 +29,10 @@ final class FakeDownloadTransport: DownloadTransport {
         self.nextID = firstID
     }
 
-    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+    func start(_ request: URLRequest, resumeData: Data?, tag: String, notBefore: Date) -> Int {
         nextID += 1
         let parsed = TaskTag(tag)!
-        started.append(Started(id: nextID, request: request, resumeData: resumeData, tag: parsed))
+        started.append(Started(id: nextID, request: request, resumeData: resumeData, tag: parsed, notBefore: notBefore))
         active[nextID] = parsed
         maxActive = max(maxActive, active.count)
         return nextID
@@ -290,6 +292,40 @@ final class DownloadManagerTests: XCTestCase {
     }
 
     // MARK: Retry
+
+    /// A timer in the app stops with the app, and a transfer made when
+    /// it fires is more likely made from the background, where the
+    /// system lets it wait for Wi-Fi.
+    func test_aRetryIsHandedOverAtOnceToBeginAfterItsBackoff() async throws {
+        let manager = await makeManager()
+        manager.retryDelay = { _ in 30 }
+        try start(manager, "book", parts: 1)
+        transport.finish(try onlyTask("book"), bytes: 20, status: 503)
+        XCTAssertEqual(transport.started.count, 2)
+        XCTAssertEqual(try XCTUnwrap(transport.started.last).notBefore.timeIntervalSinceNow, 30, accuracy: 10)
+    }
+
+    /// The token a request was made with is not always good when the
+    /// transfer goes: a retry has waited, a resumed transfer holds the
+    /// request it was stopped with, and one restarted after a relaunch
+    /// was made with none.
+    func test_aTransferLetGoCarriesTheTokenAsItIsThen() async throws {
+        let manager = await makeManager(refreshToken: { _ in "token-2" })
+        try start(manager, "book", parts: 1, token: "token-1")
+        let header = await transport.authorization?(try onlyTask("book"), TaskTag(recordID: "book", partIndex: 1).encoded)
+        XCTAssertEqual(header, "Bearer token-2")
+    }
+
+    func test_aTransferThatWasStoppedIsGivenNoToken() async throws {
+        let manager = await makeManager(refreshToken: { _ in "token-2" })
+        try start(manager, "book", parts: 1, token: "token-1")
+        let task = try onlyTask("book")
+        let before = await transport.authorization?(task, TaskTag(recordID: "book", partIndex: 1).encoded)
+        XCTAssertNotNil(before)
+        manager.pause(id: "book", keepingResumeData: false)
+        let after = await transport.authorization?(task, TaskTag(recordID: "book", partIndex: 1).encoded)
+        XCTAssertNil(after)
+    }
 
     func test_serverErrorTwiceThenSuccessCompletes() async throws {
         let manager = await makeManager()

@@ -16,10 +16,14 @@ import Foundation
 ///
 /// Failures are sorted by kind. Network trouble, 5xx, 429 and short files
 /// are retried with exponential backoff, from resume data when the
-/// transfer left some, up to `maxRetries` times per file. A 401 asks
-/// `refreshToken` for a new token and retries once. A 404 or any other
-/// refusal fails the whole book, because one missing file makes it
-/// unplayable, and removes what was downloaded.
+/// transfer left some, up to `maxRetries` times per file. The retry is
+/// handed over at once, to begin when its backoff is over: a timer here
+/// would stop with the app. A 401 asks `refreshToken` for a new token and
+/// retries once. A 404 or any other refusal fails the whole book, because
+/// one missing file makes it unplayable, and removes what was downloaded.
+///
+/// A transfer is given its token again as the transport lets it go
+/// (`authorization`), since that is not always when its request was made.
 ///
 /// Each transfer carries its record id and part index as a `TaskTag`,
 /// which the background session persists, so after a relaunch the
@@ -41,8 +45,9 @@ public final class DownloadManager {
     /// Seconds to wait before retry number `attempt` (1-based).
     public var retryDelay: @MainActor (Int) -> TimeInterval
     /// Returns a fresh token after the server rejected `rejected` with a
-    /// 401, or nil when there is none. The app wires this to
-    /// `AuthStore.recoverToken(rejected:)`. Without it a 401 fails the book.
+    /// 401, or nil when there is none; with nothing rejected, the token as
+    /// it is now. The app wires this to `AuthStore.recoverToken(rejected:)`.
+    /// Without it a 401 fails the book.
     public var refreshToken: (@MainActor (_ rejected: String?) async -> String?)?
     /// When it returns a file URL for a part's remote URL, that file is
     /// copied into place instead of fetched (demo mode; background
@@ -58,14 +63,14 @@ public final class DownloadManager {
 
     /// Transfers in flight, by part. Local copies use negative ids.
     private var running: [PartKey: Int] = [:]
-    /// Parts waiting out a retry's backoff or a token refresh.
+    /// Parts waiting for a token refresh.
     private var waitingToRetry: Set<PartKey> = []
     /// Parts whose paused transfer hasn't handed over its resume data yet.
     private var awaitingResumeData: Set<PartKey> = []
     /// Parts that already had their one token refresh.
     private var refreshedAfter401: Set<PartKey> = []
     /// Access tokens by record, in memory only. After a relaunch there is
-    /// none, and the first 401 fetches one through `refreshToken`.
+    /// none until a transfer is let go and asks for one.
     private var tokens: [String: String] = [:]
     private var localTaskIDs: Set<Int> = []
     private var nextLocalTaskID = -1
@@ -105,6 +110,7 @@ public final class DownloadManager {
         self.retryDelay = retryDelay
         self.relaunchGrace = relaunchGrace
         self.transport.onEvent = { [weak self] event in self?.handle(event) }
+        self.transport.authorization = { [weak self] taskID, tag in await self?.authorization(taskID: taskID, tag: tag) }
         adoptExistingTasks()
     }
 
@@ -398,7 +404,7 @@ public final class DownloadManager {
         }
     }
 
-    private func startTransfer(_ key: PartKey) {
+    private func startTransfer(_ key: PartKey, notBefore: Date = .now) {
         guard var record = store.record(for: key.recordID), record.isActive else { return }
         if record.parts == nil { record.parts = record.resolvedParts }
         guard let position = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
@@ -432,7 +438,7 @@ public final class DownloadManager {
             // fails again.
             store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
         }
-        running[key] = transport.start(request, resumeData: resumeData, tag: tag)
+        running[key] = transport.start(request, resumeData: resumeData, tag: tag, notBefore: notBefore)
     }
 
     private func copyLocalSource(_ source: URL, key: PartKey, tag: String) {
@@ -568,6 +574,18 @@ public final class DownloadManager {
         return (key, localTaskIDs.remove(taskID) != nil)
     }
 
+    /// The header for a transfer the transport is letting go: the token
+    /// as it is now. The one in its request may be an hour old or more
+    /// by then, and a transfer restarted after a relaunch has none.
+    private func authorization(taskID: Int, tag: String) async -> String? {
+        guard let (key, _) = accept(taskID: taskID, tag: tag) else { return nil }
+        let token = await refreshToken?(nil) ?? tokens[key.recordID]
+        // Stopped while the token was fetched: it gets nothing.
+        guard let token, !token.isEmpty, running[key] == taskID else { return nil }
+        tokens[key.recordID] = token
+        return "Bearer \(token)"
+    }
+
     private func updateProgress(_ key: PartKey, written: Int64, expected: Int64?) {
         guard var record = store.record(for: key.recordID) else { return }
         if record.parts == nil { record.parts = record.resolvedParts }
@@ -690,8 +708,8 @@ public final class DownloadManager {
         }
     }
 
-    /// Requeues the part after a backoff, or fails the book once the part
-    /// has used its retries.
+    /// Starts the part again, to begin after a backoff, or fails the book
+    /// once the part has used its retries.
     private func retry(_ key: PartKey, reason: String) {
         guard var record = store.record(for: key.recordID),
               let position = record.parts?.firstIndex(where: { $0.index == key.partIndex })
@@ -708,13 +726,7 @@ public final class DownloadManager {
         record.parts?[position].state = .queued
         record.lastError = "\(reason); retrying"
         store.upsert(record)
-        waitingToRetry.insert(key)
-        let delay = max(retryDelay(attempt), 0)
-        Task { @MainActor [weak self] in
-            if delay > 0 { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
-            guard let self, self.waitingToRetry.remove(key) != nil else { return }
-            self.pump()
-        }
+        startTransfer(key, notBefore: Date.now.addingTimeInterval(max(retryDelay(attempt), 0)))
     }
 
     private func setPartState(_ key: PartKey, _ state: DownloadPart.State) {
