@@ -354,6 +354,32 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(update(at: 600, finished: true).isFinished, true)
     }
 
+    /// Leaving the app with a book standing paused saved its place
+    /// again each time: a newer stamp on an old place, and a request
+    /// to the server at the next sync.
+    func test_savingAPlaceThatHasNotChangedSavesNothing() async throws {
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        await model.player.load(item: book)
+        model.player.seek(to: 50)
+        await model.player.waitForPendingServerCalls()
+        let saved = try XCTUnwrap(model.player.progressStore.record(for: book.id))
+        XCTAssertFalse(saved.pendingSync, "sent")
+
+        try await Task.sleep(for: .milliseconds(20))
+        model.player.saveNow()
+        model.didEnterBackground()
+        let after = try XCTUnwrap(model.player.progressStore.record(for: book.id))
+        XCTAssertEqual(after.updatedAt, saved.updatedAt)
+        XCTAssertFalse(after.pendingSync, "nothing is owed to the server")
+
+        // Moved, it is saved.
+        model.player.seek(to: 60)
+        XCTAssertEqual(model.player.progressStore.record(for: book.id)?.currentTime ?? 0, 60, accuracy: 0.01)
+        XCTAssertGreaterThan(model.player.progressStore.record(for: book.id)?.updatedAt ?? 0, saved.updatedAt)
+        await model.player.waitForPendingServerCalls()
+    }
+
     /// Paused, then moved: the pause reloaded the widget, and nothing
     /// reloaded it again, so it showed the old place until the book
     /// was next played.

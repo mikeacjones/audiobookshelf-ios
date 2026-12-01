@@ -399,6 +399,12 @@ final class AppModel {
         // first frame.
         liveUpdates.start()
         settingsSync?.start()
+        // Both addresses a downloaded book's cover is kept under: the one
+        // the screens ask for, and the plain one a download fetches.
+        let service = service
+        CoverImageCache.shared.trimDisk(keeping: downloads.records.keys.flatMap { id in
+            [knownBook(id: id).flatMap(LibraryService.coverURL(for:)), service.coverURL(itemId: id)].compactMap { $0 }
+        })
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
@@ -460,7 +466,7 @@ final class AppModel {
         showLoadedBookAsTheLibraryHasIt()
         preloadCovers()
         guard !cache.isOffline else { return }
-        if let me = try? await svc.me() { apply(user: me) }
+        if let me = cache.lastSyncedUser { apply(user: me) }
         await player.syncPendingProgress()
         cache.refreshLocalProgress()
         bookLists.refresh()

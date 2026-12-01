@@ -52,6 +52,8 @@ public final class LibraryCache {
     @ObservationIgnored private var builtIndex: SearchIndex?
     @ObservationIgnored public let database: LibraryDatabase
     @ObservationIgnored private let sync: LibrarySync
+    /// The user as the last sync read them; nil when it did not finish.
+    @ObservationIgnored public private(set) var lastSyncedUser: MeResponse?
     @ObservationIgnored public let localProgress: PlaybackProgressStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var syncTask: Task<Void, Never>?
@@ -170,6 +172,7 @@ public final class LibraryCache {
         let task = Task { [weak self] in
             guard let self else { return }
             self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
+            self.lastSyncedUser = nil
             do {
                 let report = try await self.sync.sync(service: service, full: full, changed: changed) { fraction in
                     Task { @MainActor in
@@ -181,6 +184,7 @@ public final class LibraryCache {
                 self.isOffline = false
                 self.lastSyncError = nil
                 self.lastSyncAt = Date()
+                self.lastSyncedUser = report.user
                 self.reload()
             } catch is CancellationError {
             } catch {

@@ -956,6 +956,15 @@ public final class PlayerEngine {
     private func saveLocal(finished: Bool = false) -> PlaybackProgressRecord? {
         guard let item = loadedItem, duration > 0 else { return nil }
         let finished = finished || loadedIsMarkedPlayed
+        // Nothing heard and nothing moved since what is saved: saving it
+        // again says nothing new, and used to cost a write of three
+        // files, a newer stamp on an old place, and a request to the
+        // server at the next sync, each time the app left the screen
+        // with a book standing paused.
+        if listenedSinceEntry == 0, let saved = progressStore.record(for: item.id), saved.isFinished == finished,
+           abs(saved.currentTime - (finished ? duration : currentTime)) < 0.01, abs(saved.duration - duration) < 0.01 {
+            return saved
+        }
         let record = progressStore.save(
             itemId: item.id,
             duration: duration,
