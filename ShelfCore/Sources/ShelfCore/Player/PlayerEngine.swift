@@ -383,18 +383,13 @@ public final class PlayerEngine {
               loadedItem?.id == item.id else { return }
         adopt(session: sess)
         if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
-        guard let server = sess.copy, serverStands(server) else { return }
-        guard progressStore.record(for: item.id) != nil else {
-            // No place of its own here: the server's wins even while
-            // playing, or the place it was loaded at would be sent as
-            // newer. Compared with that place, not the current one, so
-            // what played while the session opened is not taken back.
-            if abs(server.currentTime - loadedAt) > 1 { seek(to: server.currentTime, cause: .reload) }
-            return
-        }
-        if abs(server.currentTime - currentTime) > PositionHistory.threshold, !isPlaying {
-            seek(to: server.currentTime, cause: .sync)
-        }
+        // Where the server's place stands it wins even while playing, or
+        // the place the book was loaded at (an older one of this
+        // device's, or none) would be sent as newer. Compared with that
+        // place, not the current one, so that what played while the
+        // session opened is not taken back.
+        guard let server = sess.copy, serverStands(server), abs(server.currentTime - loadedAt) > 1 else { return }
+        seek(to: server.currentTime, cause: progressStore.record(for: item.id) == nil ? .reload : .sync)
     }
 
     /// Whether the server's copy of the loaded book stands over what is

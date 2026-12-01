@@ -425,6 +425,28 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, place - 40, accuracy: 5)
     }
 
+    private func serverPlace(_ id: String) async throws -> Double {
+        let progress = try await LibraryService(client: auth.client).me().progressByItem[id]
+        return try XCTUnwrap(progress).currentTime
+    }
+
+    /// Played here before, to a place that was sent; another device has
+    /// moved the book on since. It started at the old place, and that
+    /// went back to the server as the newer one.
+    func test_aBookWithAnOlderPlaceSentFromHereStartsAtTheServersAndDoesNotPutItBack() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        listening.player.progressStore.save(itemId: id, duration: length, currentTime: 20, isFinished: false, pendingSync: false,
+                                            updatedAt: PlaybackProgressStore.nowMillis() - 3_600_000)
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let onServer = try await serverPlace(id)
+        XCTAssertGreaterThanOrEqual(onServer, place)
+    }
+
     func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {
         let id = try await firstBookID()
         await listening.download(bookID: id)
