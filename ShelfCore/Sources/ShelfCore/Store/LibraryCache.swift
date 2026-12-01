@@ -114,6 +114,7 @@ public final class LibraryCache {
                             bookIDs: $0.bookIDs.filter { known.contains($0) })
         }
         narrators = Self.narrators(from: snap.books)
+        localProgress.standOverLateWords(snap.progress.values)
         progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
         builtIndex = nil
     }
@@ -140,7 +141,9 @@ public final class LibraryCache {
     /// Re-reads local progress after the player saved a position, so
     /// every screen shows it without waiting for a sync.
     public func refreshLocalProgress() {
-        let merged = ProgressMerge.merged(server: (try? database.progress()) ?? [:], local: localProgress.records)
+        let server = (try? database.progress()) ?? [:]
+        localProgress.standOverLateWords(server.values)
+        let merged = ProgressMerge.merged(server: server, local: localProgress.records)
         if merged != progress { progress = merged }
     }
 

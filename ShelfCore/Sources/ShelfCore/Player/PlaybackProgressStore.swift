@@ -44,7 +44,7 @@ public struct PlaybackProgressRecord: Codable, Hashable {
 @MainActor
 public final class PlaybackProgressStore {
     public private(set) var records: [String: PlaybackProgressRecord] = [:]
-    private let directory: URL
+    public let directory: URL
     private let metadataURL: URL
 
     public init(directory: URL = PlaybackProgressStore.defaultDirectory()) {
@@ -90,12 +90,18 @@ public final class PlaybackProgressStore {
             updatedAt: updatedAt,
             pendingSync: pendingSync
         )
+        // This device's own word, unless it only says again what the
+        // server said: following another device saves the place it
+        // was given, and that is still the other device's word.
+        let saysAgain = records[itemId].map { abs($0.currentTime - safeTime) < 0.01 && $0.isFinished == isFinished } ?? false
+        if !(saysAgain && !ownPlaces.contains(itemId)) { setOwn(itemId, true) }
         records[itemId] = record
         persist()
         return record
     }
 
     public func save(serverProgress: MediaProgress) {
+        setOwn(serverProgress.libraryItemId, false)
         records[serverProgress.libraryItemId] = PlaybackProgressRecord(
             itemId: serverProgress.libraryItemId,
             duration: serverProgress.duration,
@@ -116,6 +122,7 @@ public final class PlaybackProgressStore {
                local.pendingSync || local.updatedAt > serverUpdatedAt {
                 continue
             }
+            setOwn(progress.libraryItemId, false)
             records[progress.libraryItemId] = PlaybackProgressRecord(
                 itemId: progress.libraryItemId,
                 duration: progress.duration,
@@ -126,6 +133,107 @@ public final class PlaybackProgressStore {
                 pendingSync: false
             )
             changed = true
+        }
+        if changed { persist() }
+    }
+
+    // MARK: A late word of this device's own
+
+    /// A place this device sent to the server, and when.
+    private struct SentPlace: Codable {
+        let itemId: String
+        let place: Double
+        let at: Int64
+    }
+
+    /// What is kept beside the records, so that another store on the
+    /// same folder (the account coming back on screen, the app after a
+    /// relaunch) knows it too.
+    private struct Notes: Codable {
+        /// The places sent lately.
+        var sent: [SentPlace] = []
+        /// The books whose saved place is this device's own word: where
+        /// its player or its listener put the book, and not a place it
+        /// took from the server.
+        var own: Set<String> = []
+    }
+
+    private var notes = Notes()
+    private var ownPlaces: Set<String> { notes.own }
+    private var notesURL: URL { directory.appendingPathComponent("sent-places.json") }
+
+    private func persistNotes() {
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(notes).write(to: notesURL, options: .atomic)
+    }
+
+    private func setOwn(_ itemId: String, _ own: Bool) {
+        guard notes.own.contains(itemId) != own else { return }
+        if own { notes.own.insert(itemId) } else { notes.own.remove(itemId) }
+        persistNotes()
+    }
+
+    /// How far the server's stamp on a place may be from when this
+    /// device sent it for the copy to be taken for this device's own.
+    /// A request held up on the way arrives within its time-outs; the
+    /// rest allows for the two clocks not being one clock.
+    static let lateWordWindow: Int64 = 5 * 60_000
+    /// The most places remembered: a scrub is many sends.
+    static let sentPlacesKept = 40
+
+    /// This device is about to tell the server that the book stands at
+    /// `place`. Noted before the request goes, because what happens to
+    /// the request cannot be known from here: given up on after its
+    /// time-out, or called off because the listener came back to the
+    /// account, it may reach the server all the same, later, after the
+    /// player has moved on and said so. The server then stands at the
+    /// old place with the newer stamp, and the app would take that for
+    /// another device's move and go back to it.
+    public func noteSent(itemId: String, place: Double, now: Int64 = PlaybackProgressStore.nowMillis()) {
+        notes.sent.removeAll { now - $0.at > Self.lateWordWindow || ($0.itemId == itemId && abs($0.place - place) < 0.01) }
+        notes.sent.append(SentPlace(itemId: itemId, place: place, at: now))
+        if notes.sent.count > Self.sentPlacesKept { notes.sent.removeFirst(notes.sent.count - Self.sentPlacesKept) }
+        persistNotes()
+    }
+
+    /// Whether the server's copy is this device's own earlier word,
+    /// arrived late: a place it sent, stamped about when it sent it,
+    /// while the book has since moved on here by this device's own
+    /// doing. A book this device has since followed to where another
+    /// device put it is the other device's now, and whatever the server
+    /// says of it next is news.
+    ///
+    /// It cannot be told from another device putting the book at that
+    /// very place within those minutes, unseen in between; this
+    /// device's place then wins.
+    public func isLateWord(_ server: MediaProgress) -> Bool {
+        guard let stamp = server.lastUpdate, let local = records[server.libraryItemId], notes.own.contains(server.libraryItemId) else { return false }
+        return notes.sent.contains { sent in
+            sent.itemId == server.libraryItemId && abs(server.currentTime - sent.place) < 0.01
+                && abs(stamp - sent.at) <= Self.lateWordWindow && abs(local.currentTime - sent.place) > 1
+        }
+    }
+
+    /// Marks this device's place as still to be sent wherever the
+    /// server's copy is such a late word, so that it is shown, kept and
+    /// sent again over it.
+    public func standOverLateWords(_ server: some Sequence<MediaProgress>) {
+        var changed = false
+        for copy in server {
+            guard var record = records[copy.libraryItemId] else { continue }
+            if isLateWord(copy) {
+                guard !record.pendingSync else { continue }
+                record.pendingSync = true
+                records[copy.libraryItemId] = record
+                changed = true
+            } else if !record.pendingSync, let stamp = copy.lastUpdate, stamp > record.updatedAt,
+                      abs(copy.currentTime - record.currentTime) > 0.01 || copy.isFinished != record.isFinished {
+                // Another device has moved the book on since. What is
+                // saved here is no longer the last word on it, and a
+                // later copy at a place this device once sent is the
+                // other device's doing, not an echo.
+                setOwn(copy.libraryItemId, false)
+            }
         }
         if changed { persist() }
     }
@@ -159,6 +267,7 @@ public final class PlaybackProgressStore {
         do {
             let list = try JSONDecoder().decode([PlaybackProgressRecord].self, from: data)
             records = Dictionary(uniqueKeysWithValues: list.map { ($0.itemId, $0) })
+            if let kept = try? JSONDecoder().decode(Notes.self, from: Data(contentsOf: notesURL)) { notes = kept }
         } catch {
             #if DEBUG
             print("[PlaybackProgressStore] load failed: \(error)")

@@ -754,6 +754,139 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(mine.id, again.id, "and a retry is still the same session")
     }
 
+    /// An upload made while another account was on screen was called
+    /// off when the listener came back, but its request arrived all the
+    /// same, after the player had moved on and said so: the server
+    /// stands at the old place with the newer stamp.
+    func test_thisDevicesOwnWordArrivingLateIsNotTakenForAnotherDevices() async {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: true, updatedAt: now - 30_000)
+        progress.noteSent(itemId: "b", place: 120, now: now - 20_000)
+        // The listener is back and plays on.
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: true, updatedAt: now - 5_000)
+        serve(progress: (position: 120, at: now - 1_000))
+        await upload().send()
+        let patches = OfflineURLProtocol.receivedRequests.filter { $0.httpMethod == "PATCH" && $0.url?.path == "/api/me/progress/b" }
+        XCTAssertEqual(patches.count, 1, "this device's place is sent over its own late word")
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, false)
+    }
+
+    /// The request was given up on after its time-out, so nothing was
+    /// being sent when the listener came back, and still it arrived.
+    func test_aPlaceWhoseRequestGotNoAnswerIsKnownWhenItArrivesAfterAll() async {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: true, updatedAt: now - 30_000)
+        OfflineURLProtocol.handler = { request in
+            request.httpMethod == "PATCH" ? (0, Data()) : (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+        }
+        await upload().send()
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, true, "no answer: still owed")
+
+        // The listener plays on and that place is sent and answered;
+        // then the first request lands at the server.
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: false, updatedAt: now + 5_000)
+        let late = MediaProgress(id: "p", libraryItemId: "b", episodeId: nil, duration: 600, progress: 0.2, currentTime: 120, isFinished: false,
+                                 hideFromContinueListening: nil, lastUpdate: now + 25_000, startedAt: nil, finishedAt: nil)
+        XCTAssertTrue(progress.isLateWord(late))
+        progress.standOverLateWords([late])
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, true, "this device's place is sent again over it")
+    }
+
+    private func onServer(_ position: Double, at stamp: Int64, finished: Bool = false) -> MediaProgress {
+        MediaProgress(id: "p", libraryItemId: "b", episodeId: nil, duration: 600, progress: position / 600, currentTime: position, isFinished: finished,
+                      hideFromContinueListening: nil, lastUpdate: stamp, startedAt: nil, finishedAt: finished ? stamp : nil)
+    }
+
+    /// In ordinary use: this device sent 77 and 150; another device
+    /// moved the book to 300 and this one followed; then the other
+    /// device moved it back to 77. That is news, not an echo: the place
+    /// this device stands at is the other device's, not its own.
+    func test_aBookFollowedToAnotherDevicesPlaceTakesItsNextMoveToo() {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: false, updatedAt: now - 60_000)
+        progress.noteSent(itemId: "b", place: 77, now: now - 60_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 150, isFinished: false, pendingSync: false, updatedAt: now - 50_000)
+        progress.noteSent(itemId: "b", place: 150, now: now - 50_000)
+
+        // Followed by the player, which saves the place it was given.
+        progress.save(serverProgress: onServer(300, at: now - 40_000))
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: false, updatedAt: now - 39_000)
+        XCTAssertFalse(progress.isLateWord(onServer(77, at: now - 10_000)))
+
+        // Or only seen by the library, the book not being in the player.
+        let seen = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        seen.save(itemId: "b", duration: 600, currentTime: 150, isFinished: false, pendingSync: false, updatedAt: now - 50_000)
+        seen.noteSent(itemId: "b", place: 77, now: now - 60_000)
+        seen.noteSent(itemId: "b", place: 150, now: now - 50_000)
+        seen.standOverLateWords([onServer(300, at: now - 40_000)])
+        XCTAssertFalse(seen.isLateWord(onServer(77, at: now - 10_000)))
+        seen.standOverLateWords([onServer(77, at: now - 10_000)])
+        XCTAssertEqual(seen.record(for: "b")?.pendingSync, false, "nothing of this device's is pushed back over it")
+    }
+
+    /// Finished here, marked unplayed on another device and followed,
+    /// then finished again there: the end of the book is a place this
+    /// device sent, and it is still the other device's word.
+    func test_aBookFinishedAgainElsewhereIsNotTakenForThisDevicesOwnFinish() {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 600, isFinished: true, pendingSync: false, updatedAt: now - 60_000)
+        progress.noteSent(itemId: "b", place: 600, now: now - 60_000)
+        progress.save(serverProgress: onServer(0, at: now - 40_000))
+        XCTAssertFalse(progress.isLateWord(onServer(600, at: now - 10_000, finished: true)))
+    }
+
+    func test_theNotesKeptAreFewHoweverManyPlacesAreSent() throws {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 1, isFinished: false, pendingSync: false, updatedAt: now)
+        for step in 0..<500 { progress.noteSent(itemId: "b", place: Double(step), now: now + Int64(step)) }
+        let size = try FileManager.default.attributesOfItem(atPath: progress.directory.appendingPathComponent("sent-places.json").path)[.size] as? Int
+        XCTAssertLessThan(size ?? .max, 4_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 550, isFinished: false, pendingSync: false, updatedAt: now + 700)
+        XCTAssertTrue(PlaybackProgressStore(directory: progress.directory).isLateWord(onServer(499, at: now + 800)), "the newest are the ones kept")
+        XCTAssertFalse(PlaybackProgressStore(directory: progress.directory).isLateWord(onServer(3, at: now + 800)))
+    }
+
+    func test_anotherDevicesLaterPlaceIsStillTaken() async {
+        let now = PlaybackProgressStore.nowMillis()
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: true, updatedAt: now - 30_000)
+        progress.noteSent(itemId: "b", place: 120, now: now - 20_000)
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: true, updatedAt: now - 5_000)
+        // Not a place this device sent: someone else's.
+        serve(progress: (position: 450, at: now - 1_000))
+        await upload().send()
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 450)
+        XCTAssertFalse(OfflineURLProtocol.receivedRequests.contains { $0.httpMethod == "PATCH" })
+    }
+
+    func test_whatCountsAsThisDevicesLateWord() {
+        let now = PlaybackProgressStore.nowMillis()
+        func server(_ position: Double, at stamp: Int64) -> MediaProgress {
+            MediaProgress(id: "p", libraryItemId: "b", episodeId: nil, duration: 600, progress: position / 600, currentTime: position, isFinished: false,
+                          hideFromContinueListening: nil, lastUpdate: stamp, startedAt: nil, finishedAt: nil)
+        }
+        progress.save(itemId: "b", duration: 600, currentTime: 120, isFinished: false, pendingSync: false, updatedAt: now - 30_000)
+        XCTAssertFalse(progress.isLateWord(server(120, at: now)), "nothing was sent")
+        progress.noteSent(itemId: "b", place: 120, now: now)
+        XCTAssertFalse(progress.isLateWord(server(120, at: now + 1_000)), "the book has not moved on here: nothing to protect")
+        progress.save(itemId: "b", duration: 600, currentTime: 300, isFinished: false, pendingSync: false, updatedAt: now + 500)
+        XCTAssertTrue(progress.isLateWord(server(120, at: now + 1_000)))
+        XCTAssertFalse(progress.isLateWord(server(120.2, at: now + 1_000)), "near it is not it: what was sent comes back exactly")
+        XCTAssertFalse(progress.isLateWord(server(125, at: now + 1_000)), "another place")
+        XCTAssertFalse(progress.isLateWord(server(120, at: now + 3_600_000)), "stamped an hour later: not that request")
+
+        // Known to another store on the same folder: the account coming
+        // back on screen, or the app after a relaunch.
+        let again = PlaybackProgressStore(directory: progress.directory)
+        XCTAssertTrue(again.isLateWord(server(120, at: now + 1_000)))
+
+        // Shown and kept: the place here is marked as still to be sent.
+        progress.standOverLateWords([server(120, at: now + 1_000)])
+        XCTAssertEqual(progress.record(for: "b")?.pendingSync, true)
+        XCTAssertEqual(progress.record(for: "b")?.currentTime, 300)
+    }
+
     /// A report made while the session was open arrived and its answer
     /// was lost; more was listened to, and the app was closed before it
     /// could ask. The server holds the first part and only the rest is
