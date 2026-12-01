@@ -47,6 +47,23 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(report.books[0].isComplete)
     }
 
+    private func record(_ id: String, _ status: DownloadRecord.Status, lastError: String? = nil) -> DownloadRecord {
+        DownloadRecord(id: id, title: id, author: "", duration: 60, fileName: "a.m4a", remoteURL: "https://x/a", totalBytes: 100,
+                       downloadedBytes: 37, status: status, lastError: lastError, startedAt: Date(), completedAt: nil)
+    }
+
+    /// The phone shows a figure as a download moving: one that failed or
+    /// is paused has none to show.
+    func test_onlyARunningDownloadReportsHowFarItHasGot() {
+        for (id, status) in [("running", DownloadRecord.Status.downloading), ("failed", .failed), ("paused", .paused)] {
+            listening.downloads.upsert(record(id, status))
+        }
+        let progress = Dictionary(uniqueKeysWithValues: listening.storageReport.books.map { ($0.id, $0.progress) })
+        XCTAssertEqual(progress["running"], 0.37)
+        XCTAssertEqual(progress["failed"], .some(nil))
+        XCTAssertEqual(progress["paused"], .some(nil))
+    }
+
     // MARK: What the phone asked for
 
     private func book(_ id: String, asked: Int = 1) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author", asked: asked) }

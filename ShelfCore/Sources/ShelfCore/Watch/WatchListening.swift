@@ -104,9 +104,12 @@ public final class WatchListening {
         WatchStorageReport(
             books: downloads.records.values.map { record in
                 let done = record.status == .completed
+                // A figure only while the download runs: a failed or
+                // paused one is not getting anywhere.
+                let running = record.status == .queued || record.status == .downloading
                 return .init(id: record.id, title: record.title,
                              bytes: done ? record.downloadedBytes : max(record.totalBytes ?? 0, record.downloadedBytes),
-                             isComplete: done, progress: done ? nil : record.progress)
+                             isComplete: done, progress: running ? record.progress : nil)
             },
             policy: storagePolicy,
             refused: refused,
