@@ -304,7 +304,7 @@ public final class PlayerEngine {
         sessionTask?.cancel()
         state = .loading
         loadedItem = item
-        loadedIsMarkedPlayed = false
+        loadedIsMarkedPlayed = progressStore.record(for: item.id)?.isFinished == true
         lastError = nil
         session = nil
         duration = Self.sane(item.duration) ?? 0
@@ -362,7 +362,7 @@ public final class PlayerEngine {
         guard loadedItem == nil else { return }
         unsettled = nil
         loadedItem = item
-        loadedIsMarkedPlayed = false
+        loadedIsMarkedPlayed = progressStore.record(for: item.id)?.isFinished == true
         duration = Self.sane(item.duration) ?? 0
         currentTime = Self.sane(localPosition(for: item.id) ?? 0) ?? 0
         coverURL = service().coverURL(itemId: item.id)
@@ -670,6 +670,7 @@ public final class PlayerEngine {
         let wasPlaying = isPlaying
         state = .paused
         currentTime = duration
+        loadedIsMarkedPlayed = true
         stopSaveLoop()
         nowPlaying?.refreshElapsed()
         if sleepTimer?.mode == .endOfBook || sleepTimer?.shouldStop(atBookTime: duration) == true {
@@ -1005,6 +1006,9 @@ public final class PlayerEngine {
         loadedIsMarkedPlayed = false
     }
 
+    /// Also set by a book played to its end, and by a book loaded or
+    /// restored whose record says finished: else its next save, of the
+    /// same place, said unfinished and put it back on Home.
     @ObservationIgnored private var loadedIsMarkedPlayed = false
 
     @discardableResult
