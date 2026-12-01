@@ -11,16 +11,14 @@ final class PassageTranscriberTests: XCTestCase {
         private var _calls: [Call] = []
         private var _running = 0
         private var _mostAtOnce = 0
-        private var _held = false
+        private var _fetchingModel: Double?
         var reply = "He stopped. It is a truth universally acknowledged. That a single"
         var failure: TranscriptionFailure?
-        /// How far it says fetching the speech model has got, before it
-        /// listens.
-        var modelInstall: [Double] = []
-        /// Does not answer while this is set.
-        var held: Bool {
-            get { lock.withLock { _held } }
-            set { lock.withLock { _held = newValue } }
+        /// While set, it says fetching the speech model has got this far
+        /// and does not answer.
+        var fetchingModel: Double? {
+            get { lock.withLock { _fetchingModel } }
+            set { lock.withLock { _fetchingModel = newValue } }
         }
         var calls: [Call] { lock.withLock { _calls } }
         var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
@@ -32,9 +30,9 @@ final class PassageTranscriberTests: XCTestCase {
                 _running += 1
                 _mostAtOnce = max(_mostAtOnce, _running)
             }
-            modelInstall.forEach(installing)
+            if let fetchingModel { installing(fetchingModel) }
             try? await Task.sleep(for: .milliseconds(30))
-            while held { try? await Task.sleep(for: .milliseconds(20)) }
+            while fetchingModel != nil { try? await Task.sleep(for: .milliseconds(20)) }
             lock.withLock { _running -= 1 }
             if let failure { throw failure }
             return reply

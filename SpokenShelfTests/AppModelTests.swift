@@ -1146,12 +1146,11 @@ final class BookmarkActionTests: XCTestCase {
 
     func test_fetchingTheSpeechModelShowsOnTheRowHowFarItHasGot() async throws {
         let engine = PassageTranscriberTests.ScriptedEngine()
-        engine.modelInstall = [0.25]
-        engine.held = true
+        engine.fetchingModel = 0.25
         let bookmark = try await bookmark(heardBy: engine)
         model.transcribe(bookmark)
         await wait(for: "the row has the figure") { model.transcriptions[bookmark.id] == .running(model: 0.25) }
-        engine.held = false
+        engine.fetchingModel = nil
         await wait(for: "and nothing once the note is written") { model.transcriptions[bookmark.id] == nil }
     }
 

@@ -195,9 +195,7 @@ struct SystemSpeechEngine: SpeechEngine {
         default:
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                    let watching = request.progress.observe(\.fractionCompleted, options: .initial) { progress, _ in
-                        installing(progress.fractionCompleted)
-                    }
+                    let watching = request.progress.observe(\.fractionCompleted) { progress, _ in installing(progress.fractionCompleted) }
                     defer { watching.invalidate() }
                     try await request.downloadAndInstall()
                 }
