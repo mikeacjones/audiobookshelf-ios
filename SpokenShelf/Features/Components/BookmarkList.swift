@@ -112,10 +112,11 @@ struct BookmarkList: View {
             }
             if model.canTranscribe, let bookmark = editing {
                 // Here as well as on the row's swipe and menu, so it can
-                // be found without either.
-                Button("Transcribe Passage") {
+                // be found without either. A dialog cannot follow this
+                // alert, so here the button itself offers the download.
+                Button(mustDownload(for: bookmark) ? "Download to Transcribe" : "Transcribe Passage") {
                     editing = nil
-                    transcribe(bookmark)
+                    model.transcribeWhenDownloaded(bookmark)
                 }
             }
             Button("Cancel", role: .cancel) { editing = nil }

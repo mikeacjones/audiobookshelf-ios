@@ -414,6 +414,27 @@ final class DemoUITests: XCTestCase {
                        "transcribed when the download ends, without asking again")
     }
 
+    /// The note editor's alert cannot be followed by the download dialog,
+    /// so for a book that is not on the device its button is the offer.
+    /// It used to read Transcribe Passage there, and do nothing.
+    func testTheNoteEditorOffersTheDownloadAndTranscribesWhenTheBookHasArrived() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
+        app.element("library.bookmarksButton").tap()
+        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        app.buttons["Edit Note"].firstMatch.tap()
+        let offer = app.alerts.buttons["Download to Transcribe"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 5), "nothing is downloaded on a fresh start")
+        offer.tap()
+        let transcribed = NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30), .completed)
+    }
+
     /// After a jump the mini player offers the way back as a button of its
     /// own; a tap on the rest of the bar still opens the player.
     func testMiniPlayerUndoIsItsOwnButtonAndTheBarStillOpensThePlayer() {
