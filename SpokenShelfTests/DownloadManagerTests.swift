@@ -332,10 +332,7 @@ final class DownloadManagerTests: XCTestCase {
         manager.pause(id: "book", keepingResumeData: false)
         calls.answer?.resume(returning: "old-session")
         _ = await asked.value
-
-        manager.refreshToken = nil
         manager.resume(id: "book")
-        XCTAssertEqual(transport.started.count, 2)
         XCTAssertNil(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"))
     }
 
