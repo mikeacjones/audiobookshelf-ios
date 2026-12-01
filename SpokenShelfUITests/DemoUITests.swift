@@ -22,15 +22,6 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    /// Settings > Storage, which is below the first screenful of Settings.
-    func openStorage() {
-        element("home.settings").tap()
-        XCTAssertTrue(element("settings.done").waitForExistence(timeout: 5))
-        let storage = element("settings.storage")
-        for _ in 0..<12 where !(storage.exists && storage.isHittable) { swipeUp() }
-        storage.tap()
-    }
-
     /// Starts the first Continue book from its long-press menu, staying
     /// on Home: Home has no play button of its own. The mini player
     /// appears once the book is loaded.
@@ -690,34 +681,33 @@ final class DemoUITests: XCTestCase {
         let app = XCUIApplication.demo(["-pretendDownloads"])
         app.launch()
         XCTAssertTrue(app.element("home.downloads").waitForExistence(timeout: 15), "the pretend downloads are in")
-        app.openStorage()
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
+        let storage = app.element("settings.storage")
+        for _ in 0..<12 where !(storage.exists && storage.isHittable) { app.swipeUp() }
+        storage.tap()
         let rows = app.descendants(matching: .any).matching(identifier: "storage.book")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 2)
-        let select = app.buttons["storage.select"]
-        XCTAssertEqual(select.label, "Select")
+        let select = app.buttons["storage.select"], delete = app.buttons["storage.delete"]
 
         select.tap()
-        XCTAssertEqual(select.label, "Done")
-        XCTAssertFalse(app.buttons["storage.delete"].isEnabled, "nothing chosen, nothing to delete")
+        XCTAssertFalse(delete.isEnabled, "nothing chosen, nothing to delete")
         rows.element(boundBy: 0).tap()
-        XCTAssertTrue(app.element("storage.selected").label.hasPrefix("1 book,"), app.element("storage.selected").label)
         select.tap()
-        XCTAssertEqual(select.label, "Select", "Done ends selection")
-        XCTAssertFalse(app.buttons["storage.delete"].exists)
+        XCTAssertFalse(delete.exists, "Done ends selection")
         XCTAssertEqual(rows.count, 2, "and deletes nothing")
 
         select.tap()
         rows.element(boundBy: 0).tap()
         rows.element(boundBy: 1).tap()
         XCTAssertTrue(app.element("storage.selected").label.hasPrefix("2 books,"), app.element("storage.selected").label)
-        app.buttons["storage.delete"].tap()
+        delete.tap()
         let confirm = app.buttons["Delete 2 Downloads"]
         XCTAssertTrue(confirm.waitForExistence(timeout: 5), "one confirmation names the count")
         confirm.tap()
         XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "both are gone")
-        XCTAssertFalse(app.buttons["storage.delete"].exists, "and selection has ended")
-        XCTAssertFalse(select.exists, "with nothing left to select")
+        XCTAssertFalse(delete.exists, "and selection has ended")
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {

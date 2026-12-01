@@ -340,8 +340,8 @@ public final class DownloadManager {
         for id in ids {
             stopTransfers(recordID: id)
             tokens.removeValue(forKey: id)
+            store.remove(id: id)
         }
-        store.remove(ids: ids)
         pump()
     }
 

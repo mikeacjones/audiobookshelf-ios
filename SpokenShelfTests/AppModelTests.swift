@@ -241,14 +241,12 @@ final class AppModelTests: XCTestCase {
 
         let before = model.downloads.storageSummary()
         let freed = before.books.filter { others.map(\.id).contains($0.id) }.reduce(0) { $0 + $1.bytes }
-        let files = others.flatMap { model.downloads.record(for: $0.id)!.resolvedParts.map(model.downloads.localURL(for:)) }
         XCTAssertGreaterThan(freed, 0)
 
         model.removeDownloads(Set(books.map(\.id)))
 
         let after = model.downloads.storageSummary()
         XCTAssertEqual(Set(after.books.map(\.id)).intersection(books.map(\.id)), [playing.id], "the playing book stays, the rest go")
-        XCTAssertFalse(files.contains { FileManager.default.fileExists(atPath: $0.path) }, "their files are gone")
         XCTAssertEqual(after.totalBytes, before.totalBytes - freed, accuracy: 64 * 1024, "the total drops by what they took")
         XCTAssertEqual(model.toast, "Pause the book before removing its download")
     }

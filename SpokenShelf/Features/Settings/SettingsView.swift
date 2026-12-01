@@ -540,7 +540,7 @@ struct StorageView: View {
                         .accessibilityIdentifier("storage.delete")
                         .confirmationDialog("Delete Downloads", isPresented: $confirmDelete) {
                             Button("^[Delete \(chosen.count) Download](inflect: true)", role: .destructive) {
-                                model.removeDownloads(Set(chosen.map(\.id)))
+                                model.removeDownloads(selection)
                                 setEditing(false)
                             }
                         } message: {
