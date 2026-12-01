@@ -55,6 +55,8 @@ final class FakeLibraryServer: @unchecked Sendable {
         func json(_ object: Any) -> (Int, Data) { (200, try! JSONSerialization.data(withJSONObject: object)) }
         lock.withLock { paths.append(path) }
         switch path {
+        case "/ping":
+            return json(["success": true])
         case "/api/libraries":
             return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
                                        ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]]])
@@ -222,6 +224,14 @@ final class LibrarySyncTests: XCTestCase {
         let saga = try XCTUnwrap(try database.snapshot(libraryID: "lib").series.first { $0.name == "Saga" })
         XCTAssertEqual(saga.books.map(\.bookID), ["b5"])
         XCTAssertEqual(server.pageRequests - before, 1, "no read of every book")
+    }
+
+    func test_aChangedBookTheServerFailsToReadIsPassedOver() async throws {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        let answer = OfflineURLProtocol.handler!
+        OfflineURLProtocol.handler = { $0.url!.path == "/api/items/b1" ? (500, Data()) : answer($0) }
+        let report = try await LibrarySync(database: database, pageSize: 3, now: { Date() }).sync(service: service, changed: ["b1"])
+        XCTAssertEqual(report.librariesSynced, 1)
     }
 
     func test_aChangedBookThatCannotBeFetchedFailsTheSyncAsBeingOfflineDoes() async throws {
@@ -517,6 +527,51 @@ final class LibrarySyncTests: XCTestCase {
         await cache.refresh(service: service)
         XCTAssertTrue(cache.isOffline)
         XCTAssertEqual(cache.books.count, 1)
+    }
+
+    func test_aServerAnsweringEveryRequestWithAServerErrorIsOffline() async {
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        OfflineURLProtocol.handler = { _ in (500, Data()) }
+        await cache.refresh(service: service)
+        XCTAssertTrue(cache.isOffline)
+    }
+
+    func test_oneEndpointFailingOnAServerThatAnswersIsNotOffline() async {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        let answer = OfflineURLProtocol.handler!
+        OfflineURLProtocol.handler = { $0.url!.path.hasSuffix("/filterdata") ? (500, Data()) : answer($0) }
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        await cache.refresh(service: service)
+        XCTAssertFalse(cache.isOffline, "books that are not downloaded stay playable")
+    }
+
+    func test_theServerIsAskedAtItsOwnAddressWithNoTokenSoARefusalRenewsNothing() async {
+        var client = offlineClient(config: ServerConfig(url: "https://offline.example.com/abs", username: "u"), token: "t")
+        client.extraHeaders = ["X-Proxy": "yes"]
+        client.authRecovery = { _ in "renewed" }
+        OfflineURLProtocol.handler = { ($0.url!.lastPathComponent == "ping" ? 401 : 503, Data()) }
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        await cache.refresh(service: LibraryService(client: client))
+        let asked = OfflineURLProtocol.receivedRequests.filter { $0.url!.lastPathComponent == "ping" }
+        XCTAssertEqual(asked.map(\.url?.path), ["/abs/ping"], "asked once, and not again with a renewed token")
+        XCTAssertNil(asked.first?.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(asked.first?.value(forHTTPHeaderField: "X-Proxy"), "yes")
+        XCTAssertFalse(cache.isOffline, "a refusal is an answer")
+    }
+
+    func test_aServerThatDoesNotAnswerInTheTimeItHasIsOffline() async {
+        OfflineURLProtocol.handler = { _ in (OfflineURLProtocol.hangs, Data()) }
+        let start = Date()
+        let isOffline = await LibraryCache.isConnectivityError(APIError.http(status: 503, message: nil), client: service.client, pingTimeout: 0.5)
+        XCTAssertTrue(isOffline)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10, "its own time, not the minute this session gives a request")
+    }
+
+    func test_aRefusedSessionIsNotOffline() async {
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        OfflineURLProtocol.handler = { _ in (401, Data()) }
+        await cache.refresh(service: service)
+        XCTAssertFalse(cache.isOffline, "signing in again has its own notice")
     }
 
     func test_cacheReadsEverythingBackWithoutTheNetwork() async throws {

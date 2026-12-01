@@ -188,7 +188,7 @@ public final class LibraryCache {
                 self.reload()
             } catch is CancellationError {
             } catch {
-                self.isOffline = Self.isConnectivityError(error)
+                self.isOffline = await Self.isConnectivityError(error, client: service.client)
                 self.lastSyncError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 DiagnosticsLog.shared.record("Library sync failed: \(self.lastSyncError ?? "")")
             }
@@ -205,7 +205,27 @@ public final class LibraryCache {
         if isOffline == online { isOffline = !online }
     }
 
-    public nonisolated static func isConnectivityError(_ error: Error) -> Bool {
+    /// `pingTimeout` is what the sign-in screen's server check waits
+    /// (`ServerProbe`), not the 20 seconds a request gets, which the
+    /// refresh would spin through.
+    public nonisolated static func isConnectivityError(_ error: Error, client: APIClient, pingTimeout: TimeInterval = 6) async -> Bool {
+        // A 5xx may be one endpoint failing on a server that still plays
+        // every book, so the server is asked something that depends on no
+        // library or user: offline only if that gets a 5xx or no answer
+        // either. A 4xx is an answer (a proxy that does not pass /ping).
+        // Never from the cache: it would answer for a server that is gone.
+        // Asked outside `get`, with no token: a 401 here must not start a
+        // renewal of the session.
+        if case APIError.http(let status, _) = error, status >= 500 {
+            do {
+                var ping = URLRequest(url: try client.url("/ping"), cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: pingTimeout)
+                for (name, value) in client.extraHeaders { ping.setValue(value, forHTTPHeaderField: name) }
+                let answer = try await client.session.data(for: ping).1 as? HTTPURLResponse
+                return (answer?.statusCode ?? 500) >= 500
+            } catch {
+                return true
+            }
+        }
         if case APIError.transport(let underlying) = error {
             let code = (underlying as NSError).code
             return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,
