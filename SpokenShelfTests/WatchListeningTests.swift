@@ -446,9 +446,24 @@ final class LiveWatchListeningTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(progress?.currentTime ?? 0, 3, "the server has the position reached on the watch, before the session is closed")
 
-        // Put the account back as it was.
+        // Put the account back as it was. The player first: closing its
+        // session sends the place once more, and arriving after the
+        // progress had been removed that made it again, so every run
+        // left a record and its sessions behind, and later runs found
+        // no untouched book and were skipped.
+        listening.player.teardown()
+        await listening.player.waitForPendingServerCalls()
         listening.removeDownload(bookID: book.id)
-        if let progress { try? await auth.client.delete("/api/me/progress/\(progress.id)") }
+        if let left = try? await service.me().progressByItem[book.id] { try? await auth.client.delete("/api/me/progress/\(left.id)") }
+        struct Sessions: Decodable {
+            struct Session: Decodable { let id: String; let libraryItemId: String? }
+            let sessions: [Session]
+        }
+        if let made: Sessions = try? await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")]) {
+            for session in made.sessions where session.libraryItemId == book.id { try? await auth.client.delete("/api/sessions/\(session.id)") }
+        }
+        let after = try await service.me().progressByItem[book.id]
+        XCTAssertNil(after, "nothing of this run is left on the server")
         auth.signOut()
     }
 }
