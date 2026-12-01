@@ -173,10 +173,8 @@ public struct APIClient: Sendable {
         }
     }
 
-    public func get<R: Decodable>(_ path: String, query: [URLQueryItem] = [],
-                                  cachePolicy: URLRequest.CachePolicy = .useProtocolCachePolicy) async throws -> R {
-        var req = try request("GET", path: path, query: query, body: nil)
-        req.cachePolicy = cachePolicy
+    public func get<R: Decodable>(_ path: String, query: [URLQueryItem] = []) async throws -> R {
+        let req = try request("GET", path: path, query: query, body: nil)
         return try await send(req)
     }
 

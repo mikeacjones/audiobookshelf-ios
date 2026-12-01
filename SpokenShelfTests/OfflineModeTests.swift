@@ -10,6 +10,8 @@ final class OfflineURLProtocol: URLProtocol {
     nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
     nonisolated(unsafe) static var receivedRequests: [URLRequest] = []
     nonisolated(unsafe) static var receivedBodies: [Data] = []
+    /// A status for `handler` to answer with: see `startLoading`.
+    static let hangs = Int.min
 
     override class func canInit(with request: URLRequest) -> Bool {
         true
@@ -29,6 +31,8 @@ final class OfflineURLProtocol: URLProtocol {
             let (statusCode, data) = handler(request)
             // Nought: the request arrived and no answer came back.
             if statusCode == 0 { return client?.urlProtocol(self, didFailWithError: URLError(.timedOut)) ?? () }
+            // Nor is the request ever told so: it is left to time out.
+            if statusCode == Self.hangs { return }
             send(statusCode: statusCode, data: data)
         } else if let statusCode = Self.statusCode {
             send(statusCode: statusCode, data: Self.responseBody)
