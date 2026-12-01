@@ -56,6 +56,9 @@ struct BookmarkList: View {
     @Environment(\.theme) private var theme
     /// A bookmark whose book must be downloaded before it can be heard.
     @State private var needsDownload: Bookmark?
+    /// Bookmarks to transcribe when their book has downloaded, for as long
+    /// as this list is open.
+    @State private var awaitingDownload: [Bookmark] = []
     /// Owned here and handed to both the list and its Edit button, so a
     /// row can tell whether a tap means "go there" or "edit the note".
     @State private var editMode = EditMode.inactive
@@ -97,10 +100,17 @@ struct BookmarkList: View {
         .confirmationDialog("Download to Transcribe?", isPresented: Binding(get: { needsDownload != nil }, set: { if !$0 { needsDownload = nil } }),
                             titleVisibility: .visible) {
             Button("Download Book") {
-                if let bookmark = needsDownload, let item = model.knownBook(id: bookmark.libraryItemId) { model.download(item) }
+                if let bookmark = needsDownload, let item = model.knownBook(id: bookmark.libraryItemId) {
+                    model.download(item)
+                    awaitingDownload.append(bookmark)
+                }
             }
         } message: {
             Text("Transcribing listens to the book's audio on this device, so the book has to be downloaded first.")
+        }
+        .onChange(of: awaitingDownload.filter(model.canTranscribeNow)) { _, downloaded in
+            downloaded.forEach(model.transcribe)
+            awaitingDownload.removeAll { downloaded.contains($0) }
         }
         .alert("Edit Note", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
             TextField("Note", text: $note)
@@ -133,11 +143,16 @@ struct BookmarkList: View {
                         Text(TimeFormat.clock(entry.bookmark.time))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
+                        if let status = status(of: entry.bookmark) {
+                            Group {
+                                if let progress = status.progress { ProgressView(status.line, value: progress) } else { Text(status.line) }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
-                    if model.transcribing.contains(entry.bookmark.id) {
-                        ProgressView().accessibilityLabel("Transcribing")
-                    }
+                    if model.transcriptions[entry.bookmark.id] == .running() { ProgressView() }
                 }
                 .contentShape(Rectangle())
             }
@@ -157,10 +172,15 @@ struct BookmarkList: View {
                 if model.canTranscribe {
                     Button("Transcribe", systemImage: "text.quote") { transcribe(entry.bookmark) }
                 }
+                // A long press on the row opens this menu, so the note cannot
+                // also be made selectable: `textSelection` would never be
+                // reached. Copy is what selecting it would have offered.
+                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.bookmark.displayTitle }
                 ShareLink(item: shareText(entry)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
             .accessibilityLabel("\(entry.bookmark.displayTitle), \(TimeFormat.spoken(entry.bookmark.time)) in")
+            .accessibilityValue(status(of: entry.bookmark)?.line ?? "")
             .accessibilityHint(editMode.isEditing ? "Edits the note" : "Plays from this bookmark")
             .accessibilityAction(named: "Edit note") { edit(entry.bookmark) }
             .accessibilityActions {
@@ -179,9 +199,32 @@ struct BookmarkList: View {
         editing = bookmark
     }
 
-    /// Hears the passage into the note, or offers the download it needs.
+    /// Hears the passage into the note. A book on its way is waited for
+    /// (asking for it again would start its download over); one that is
+    /// not is offered first.
     private func transcribe(_ bookmark: Bookmark) {
-        if model.canTranscribeNow(bookmark) { model.transcribe(bookmark) } else { needsDownload = bookmark }
+        if model.canTranscribeNow(bookmark) {
+            model.transcribe(bookmark)
+        } else if model.downloads.active.contains(where: { $0.id == bookmark.libraryItemId }) {
+            awaitingDownload.append(bookmark)
+        } else {
+            needsDownload = bookmark
+        }
+    }
+
+    /// The line under a row's time: what the row is waiting for, with how
+    /// far that has got where there are figures, or why its passage could
+    /// not be transcribed.
+    private func status(of bookmark: Bookmark) -> (line: String, progress: Double?)? {
+        if awaitingDownload.contains(where: { $0.id == bookmark.id }), let record = model.downloads.record(for: bookmark.libraryItemId) {
+            return record.status == .failed ? ("The book couldn't be downloaded.", nil) : ("Downloading the book", record.progress)
+        }
+        switch model.transcriptions[bookmark.id] {
+        case .running(let fraction?): return ("Downloading the speech model", fraction)
+        case .running(nil): return ("Transcribing", nil)
+        case .failed(let why): return (why, nil)
+        case nil: return nil
+        }
     }
 
     private func delete(_ bookmark: Bookmark) {

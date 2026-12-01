@@ -11,18 +11,30 @@ final class PassageTranscriberTests: XCTestCase {
         private var _calls: [Call] = []
         private var _running = 0
         private var _mostAtOnce = 0
+        private var _held = false
         var reply = "He stopped. It is a truth universally acknowledged. That a single"
         var failure: TranscriptionFailure?
+        /// How far it says fetching the speech model has got, before it
+        /// listens.
+        var modelInstall: [Double] = []
+        /// Does not answer while this is set.
+        var held: Bool {
+            get { lock.withLock { _held } }
+            set { lock.withLock { _held = newValue } }
+        }
         var calls: [Call] { lock.withLock { _calls } }
         var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
 
-        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                        installing: @escaping @Sendable (Double) -> Void) async throws -> String {
             lock.withLock {
                 _calls.append(Call(file: file.lastPathComponent, start: start, end: end, locale: locale.identifier))
                 _running += 1
                 _mostAtOnce = max(_mostAtOnce, _running)
             }
+            modelInstall.forEach(installing)
             try? await Task.sleep(for: .milliseconds(30))
+            while held { try? await Task.sleep(for: .milliseconds(20)) }
             lock.withLock { _running -= 1 }
             if let failure { throw failure }
             return reply
@@ -146,7 +158,7 @@ final class PassageTranscriberTests: XCTestCase {
         try XCTSkipUnless(SystemSpeechEngine.isAvailable, "this device cannot transcribe")
         let text: String
         do {
-            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US"))
+            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US")) { _ in }
         } catch let failure as TranscriptionFailure {
             throw XCTSkip("no speech model here: \(failure)")
         }

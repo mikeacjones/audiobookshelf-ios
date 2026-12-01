@@ -31,8 +31,11 @@ enum TranscriptionFailure: Error, Equatable {
 /// app; a scripted one in tests, so the rules about which audio to read
 /// are tested without a speech model.
 protocol SpeechEngine: Sendable {
-    /// The words spoken in `file` between two times, in seconds.
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String
+    /// The words spoken in `file` between two times, in seconds. When the
+    /// language's model has to be fetched first, `installing` hears how
+    /// far that has got, from 0 to 1.
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: @escaping @Sendable (Double) -> Void) async throws -> String
 }
 
 /// Turns the audio around a moment in a downloaded book into text, on the
@@ -66,8 +69,10 @@ actor PassageTranscriber {
         self.engine = engine
     }
 
-    /// The passage around `time` in the book, as text.
-    func transcribe(itemID: String, around time: Double) async throws -> String {
+    /// The passage around `time` in the book, as text. `installing` hears
+    /// how far fetching the speech model has got, when it has to be.
+    func transcribe(itemID: String, around time: Double,
+                    installing: @escaping @Sendable (Double) -> Void = { _ in }) async throws -> String {
         // One at a time: recognition is heavy, and two at once are slower
         // than one after the other.
         let previous = running
@@ -77,7 +82,7 @@ actor PassageTranscriber {
                 throw TranscriptionFailure.notDownloaded
             }
             let locale = Self.locale(for: await language(itemID))
-            let raw = try await engine.transcribe(file: window.url, from: window.start, to: window.end, locale: locale)
+            let raw = try await engine.transcribe(file: window.url, from: window.start, to: window.end, locale: locale, installing: installing)
             let text = Self.wholeSentences(raw, cutAtStart: window.start > 0.5, cutAtEnd: window.end < window.fileDuration - 0.5)
             guard !text.isEmpty else { throw TranscriptionFailure.noSpeech }
             return text
@@ -177,7 +182,8 @@ enum BookmarkNote {
 struct SystemSpeechEngine: SpeechEngine {
     static var isAvailable: Bool { SpeechTranscriber.isAvailable }
 
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: @escaping @Sendable (Double) -> Void) async throws -> String {
         guard SpeechTranscriber.isAvailable else { throw TranscriptionFailure.unavailable }
         guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw TranscriptionFailure.languageUnsupported }
         let transcriber = SpeechTranscriber(locale: supported, preset: .transcription)
@@ -189,6 +195,10 @@ struct SystemSpeechEngine: SpeechEngine {
         default:
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                    let watching = request.progress.observe(\.fractionCompleted, options: .initial) { progress, _ in
+                        installing(progress.fractionCompleted)
+                    }
+                    defer { watching.invalidate() }
                     try await request.downloadAndInstall()
                 }
             } catch {
@@ -239,7 +249,8 @@ struct SystemSpeechEngine: SpeechEngine {
 struct ScriptedSpeechEngine: SpeechEngine {
     static let sentence = "It is a truth universally acknowledged."
 
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: @escaping @Sendable (Double) -> Void) async throws -> String {
         try? await Task.sleep(for: .milliseconds(400))
         return Self.sentence
     }

@@ -381,21 +381,39 @@ final class DemoUITests: XCTestCase {
         let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
-        // Playing a book downloads it (the demo copies it from the app),
-        // so by now it can be heard.
+        // Playing a book downloads it (the demo copies it from the app).
+        // Whether that has ended, is under way or has not begun, the
+        // passage arrives without asking twice.
         row.press(forDuration: 1.2)
         let transcribe = app.buttons["Transcribe"].firstMatch
         XCTAssertTrue(transcribe.waitForExistence(timeout: 5), "the row's menu offers Transcribe")
         transcribe.tap()
-        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) {
-            // Not downloaded yet after all: take the offer, and ask again.
-            app.buttons["Download Book"].tap()
-            sleep(4)
-            row.press(forDuration: 1.2)
-            app.buttons["Transcribe"].firstMatch.tap()
-        }
+        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) { app.buttons["Download Book"].tap() }
         let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")).firstMatch
-        XCTAssertTrue(noted.waitForExistence(timeout: 10), "the passage is in the note")
+        XCTAssertTrue(noted.waitForExistence(timeout: 20), "the passage is in the note")
+        noted.press(forDuration: 1.2)
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 5), "and the row's menu copies it")
+    }
+
+    /// A book that is not on the device is offered as a download, and its
+    /// bookmark is transcribed when the book has arrived: asking once is
+    /// enough.
+    func testDownloadToTranscribeTranscribesWhenTheBookHasArrived() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
+        app.element("library.bookmarksButton").tap()
+        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        app.buttons["Transcribe"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 5), "nothing is downloaded on a fresh start")
+        app.buttons["Download Book"].tap()
+        let transcribed = NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30), .completed,
+                       "transcribed when the download ends, without asking again")
     }
 
     /// After a jump the mini player offers the way back as a button of its

@@ -1,6 +1,15 @@
 import ShelfCore
 import SwiftUI
 
+/// Where transcribing a bookmark stands, as its row shows it.
+enum TranscriptionState: Equatable {
+    /// Under way. `model` is how far the system has got fetching the
+    /// language's speech model, from 0 to 1, while it has to.
+    case running(model: Double? = nil)
+    /// Why it could not be done, until it is tried again.
+    case failed(String)
+}
+
 /// Bookmarks: adding one, playing from one, and transcribing the passage
 /// at one. Where a bookmark screen or shortcut asks the app to act.
 extension AppModel {
@@ -39,24 +48,34 @@ extension AppModel {
     /// book whose audio is on this device.
     func canTranscribeNow(_ bookmark: Bookmark) -> Bool { downloads.isComplete(bookmark.libraryItemId) }
 
-    /// Puts the words spoken around a bookmark into its note. Says in
-    /// plain words when it cannot.
+    /// Puts the words spoken around a bookmark into its note. Its row
+    /// shows how that stands, and why when it cannot be done; VoiceOver
+    /// is told the start and the outcome.
     func transcribe(_ bookmark: Bookmark) {
-        guard !transcribing.contains(bookmark.id) else { return }
-        transcribing.insert(bookmark.id)
+        if case .running = transcriptions[bookmark.id] { return }
+        transcriptions[bookmark.id] = .running()
+        announce("Transcribing")
         Task {
-            defer { transcribing.remove(bookmark.id) }
             do {
-                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time)
+                let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time) { [weak self] fraction in
+                    Task { @MainActor in
+                        // A figure can arrive after the end, and must not
+                        // set the row running again.
+                        guard let self, case .running = self.transcriptions[bookmark.id] else { return }
+                        self.transcriptions[bookmark.id] = .running(model: fraction < 1 ? fraction : nil)
+                    }
+                }
+                defer { transcriptions[bookmark.id] = nil }
                 // The note as it is now: it may have been edited meanwhile.
                 guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
                 let automatic = current.displayTitle != current.title || current.title.isEmpty
                 await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch let failure as TranscriptionFailure {
-                showToast(failure.message)
+                announce("Transcribed")
             } catch {
-                showToast("That passage couldn't be transcribed.")
+                let why = (error as? TranscriptionFailure)?.message ?? "That passage couldn't be transcribed."
+                transcriptions[bookmark.id] = .failed(why)
+                announce(why)
             }
         }
     }

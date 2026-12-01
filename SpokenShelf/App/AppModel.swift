@@ -727,8 +727,11 @@ final class AppModel {
                      hidesFinished: !settings.homeShowsFinished)
     }
 
-    /// Bookmarks whose passage is being transcribed now (`Bookmark.id`).
-    var transcribing: Set<String> = []
+    /// Where transcribing a bookmark stands, by `Bookmark.id`.
+    var transcriptions: [String: TranscriptionState] = [:]
+
+    /// Says a line to VoiceOver. A property, so that tests hear it.
+    @ObservationIgnored var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
 
     /// Whether this device can turn audio into text at all.
     var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
@@ -744,7 +747,7 @@ final class AppModel {
         #endif
     }
 
-    @ObservationIgnored private(set) lazy var transcriber = PassageTranscriber(
+    @ObservationIgnored lazy var transcriber = PassageTranscriber(
         tracks: { [weak self] itemID in await self?.downloadedTracks(of: itemID) },
         language: { [weak self] itemID in await self?.knownBook(id: itemID)?.media.metadata.language },
         engine: Self.usesScriptedSpeech ? ScriptedSpeechEngine() : SystemSpeechEngine()
