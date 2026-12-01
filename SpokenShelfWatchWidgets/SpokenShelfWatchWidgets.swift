@@ -1,4 +1,3 @@
-import ShelfCore
 import SwiftUI
 import WidgetKit
 

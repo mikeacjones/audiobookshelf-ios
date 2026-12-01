@@ -2,6 +2,9 @@
 # edited by hand. Run through the lanes in Fastfile.
 
 metadata_path("./fastlane/metadata")
+# The composed screenshots. The raw simulator captures and the captions
+# they are composed from are in fastlane/screenshots-raw, which deliver
+# never reads.
 screenshots_path("./fastlane/screenshots")
 app_rating_config_path("./fastlane/age_rating.json")
 

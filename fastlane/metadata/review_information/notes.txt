@@ -1,7 +1,17 @@
-No account is needed to review SpokenShelf. On the sign-in screen, tap "Try the Demo Library". It opens a library of public-domain LibriVox audiobooks built into the app, with no server and no network connection required, and every feature (Home, Library, Search, the player, downloads, sleep timer, bookmarks, Up Next, Settings) works against it.
+No account is needed to review SpokenShelf. On the sign-in screen, tap "Try the Demo Library". It opens a library of public-domain books built into the app, with no server and no network connection, and Home, Library, Search, the player, downloads, the sleep timer, bookmarks, playlists, Up Next and Settings all work against it. The audio is short clips of public-domain LibriVox recordings, so each book plays for a few minutes at most, and the covers are plain generated ones. The App Store screenshots show the same app signed in to a server with a fuller library of public-domain books.
 
 SpokenShelf is a client for Audiobookshelf, a free, open-source audiobook server that people run themselves. The app has no backend of its own and no account system: in normal use the person signs in to their own server with its address, a user name and a password, or with the server's single sign-on.
 
-App Transport Security: the app sets NSAllowsArbitraryLoads because it connects only to a server address the user types in, and self-hosted Audiobookshelf servers are commonly reached over plain HTTP on a home network or by IP address, where a trusted TLS certificate is not available. The app has no fixed backend and loads no other remote content.
+New in this version:
 
-Background audio is used to keep playing the audiobook with the screen locked.
+- Apple Watch app, embedded in the iPhone app. With the iPhone app open on the demo library, the watch app lists the same books and controls the iPhone's player (play, pause, skip, chapters, sleep timer). Downloading a book to the watch and playing it there with the phone away needs an account on a real server, because the watch fetches the audio from that server itself; the demo library has no server, so the watch does not offer it there. The watch app has a "Now Listening" widget for the Smart Stack and watch faces.
+- Several accounts. Settings, Accounts, Add Account signs in to a second account, on the same server or another one. Each account keeps its own library and downloads on the device.
+- Playlists and collections can be made and edited in Library, Lists. In the demo library playlists can be edited and collections are read-only, as for an ordinary user of a server.
+- Bookmarks have a screen in Library. A bookmark's note can be filled in by transcribing about forty seconds of the downloaded audio file with the speech recognition built into iOS, on the device. The microphone is not used.
+- Home shows unfinished downloads, with pause, resume and cancel.
+- Fix Match, on a book's menu, asks the person's server to look up the book's details. It is offered only to accounts their server allows to edit books, so it does not appear in the demo library.
+- Settings can be kept the same across the person's devices through the app's iCloud key-value store (Settings, Sync Settings with iCloud). Sign-in details are not synced.
+
+App Transport Security: the iPhone app and the watch app set NSAllowsArbitraryLoads because they connect only to a server address the user types in, and self-hosted Audiobookshelf servers are commonly reached over plain HTTP on a home network or by IP address, where a trusted TLS certificate is not available. The app has no fixed backend. The one other thing it loads is in Fix Match: cover pictures for the search results, from the addresses the person's server returns with them.
+
+Background audio is used on iPhone and on Apple Watch to keep playing the audiobook with the screen off. Motion is used only for "Shake to Extend" on the sleep timer.

@@ -554,7 +554,33 @@ public final class PlayerEngine {
         if isPlaying, player?.timeControlStatus == .playing { PerfSignpost.endResume() }
         sleepTimer?.tick()
         onTick?()
-        if previousChapterIndex != currentChapterIndex { nowPlaying?.refreshMetadata() } else { nowPlaying?.refreshElapsed() }
+        if previousChapterIndex != currentChapterIndex {
+            nowPlaying?.refreshMetadata()
+            elapsedPublished = nil
+        } else {
+            publishElapsedIfItHasDrifted()
+        }
+    }
+
+    /// What Now Playing was last told from a tick, and when.
+    @ObservationIgnored private var elapsedPublished: (at: Date, position: Double, rate: Float, state: State)?
+
+    /// The lock screen counts on by itself from the place, the speed and
+    /// the moment it was last given. Told again at every tick, twice a
+    /// second for as long as a book plays with the screen off, it was
+    /// given the same answer thousands of times an hour. It is told
+    /// when where the player is has come apart from what it would have
+    /// counted to (a stall, a jump), when the speed or the state has
+    /// changed, and every quarter of a minute regardless.
+    private func publishElapsedIfItHasDrifted() {
+        let now = Date()
+        if let last = elapsedPublished, last.rate == rate, last.state == state {
+            let since = now.timeIntervalSince(last.at)
+            let counted = last.position + (state == .playing ? since * Double(rate) : 0)
+            if abs(counted - currentTime) < 1, since < 15 { return }
+        }
+        elapsedPublished = (now, currentTime, rate, state)
+        nowPlaying?.refreshElapsed()
     }
 
     /// Adds the wall-clock time since the last tick to the listening total.
@@ -983,6 +1009,17 @@ public final class PlayerEngine {
         let svc = service()
         do {
             var sessionSynced = false
+            if let session, sessionIsOpen, unansweredSessionID == session.id {
+                // The last report got no answer. Before anything is
+                // sent again the server is asked what it has; with no
+                // word from it this throws, and nothing is sent.
+                if try await Self.markAlreadyCounted(sessionID: session.id, itemID: item.id, journal: journal, service: svc) {
+                    unansweredSessionID = nil
+                } else if self.session?.id == session.id {
+                    sessionIsOpen = false
+                    unansweredSessionID = nil
+                }
+            }
             if let session, sessionIsOpen {
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
                 let listened = pending.reduce(0) { $0 + $1.listened }
@@ -997,6 +1034,11 @@ public final class PlayerEngine {
                     // The server closed the session (stale, or restarted).
                     // Its entries go up as a local session instead.
                     sessionIsOpen = false
+                } catch APIError.transport(let underlying) {
+                    // No answer: the server may have counted the time or
+                    // not. Sent again as it is, it would be counted twice.
+                    if listened > 0 { unansweredSessionID = session.id }
+                    throw APIError.transport(underlying: underlying)
                 }
             }
             if !sessionSynced {
@@ -1014,6 +1056,32 @@ public final class PlayerEngine {
             }
         } catch {
             DiagnosticsLog.shared.record("Progress sync failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// The session whose last report got no answer, so that the server
+    /// may hold listening this device does not know it took.
+    @ObservationIgnored private var unansweredSessionID: String?
+
+    /// After a report that got no answer: asks the server how much
+    /// listening it has for the session and marks the entries it has
+    /// counted already (`ProgressJournal.alreadyCounted`), so the next
+    /// report carries only the rest. Throws when the server gives no
+    /// word.
+    ///
+    /// - Returns: false when the server no longer has the session open;
+    ///   its entries then go up as a closed session's, which is compared
+    ///   with the server's record the same way.
+    private static func markAlreadyCounted(sessionID: String, itemID: String, journal: ProgressJournal?, service: LibraryService) async throws -> Bool {
+        guard let journal else { return true }
+        do {
+            let held = try await service.openSession(id: sessionID).timeListening ?? 0
+            let waiting = journal.unsynced(itemID: itemID).filter { $0.sessionID == sessionID }.sorted { $0.seq < $1.seq }
+            let counted = ProgressJournal.alreadyCounted(waiting, held: held, acknowledged: journal.acknowledgedListening(sessionID: sessionID))
+            journal.markSynced(counted.map(\.seq))
+            return true
+        } catch APIError.http(let status, _) where status == 404 {
+            return false
         }
     }
 
@@ -1049,17 +1117,27 @@ public final class PlayerEngine {
         guard let session, sessionIsOpen, let item = loadedItem else { return }
         saveLocal()
         sessionIsOpen = false
-        let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
-        let body = SessionCloseBody(currentTime: currentTime, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: duration)
+        let position = currentTime
+        let length = duration
         let svc = service()
         let journal = journal
         // After any sync still in flight, so the close carries the final
         // position and is the last thing the server hears.
         syncRequested = false
         let inFlight = syncTask
-        closeTask = Task {
+        closeTask = Task { [weak self] in
             await inFlight?.value
             do {
+                if self?.unansweredSessionID == session.id {
+                    let open = try await Self.markAlreadyCounted(sessionID: session.id, itemID: item.id, journal: journal, service: svc)
+                    if self?.unansweredSessionID == session.id { self?.unansweredSessionID = nil }
+                    guard open else { return }
+                }
+                // Read only now: the sync that was in flight has marked
+                // what it sent, and counted here as well it would be
+                // sent, and added, a second time.
+                let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
+                let body = SessionCloseBody(currentTime: position, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: length)
                 try await svc.closeSession(sessionId: session.id, body: body)
                 journal?.markSynced(pending.map(\.seq))
             } catch {

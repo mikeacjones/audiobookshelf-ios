@@ -157,6 +157,37 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(progress(time: 150, duration: 600, stored: 0.1, finished: true), 1)
     }
 
+    /// The lock screen counts on from what it is given. Given the place
+    /// again at every tick, twice a second, it learned nothing.
+    func test_theLockScreenIsToldThePlaceWhenItChangesNotAtEveryTick() async throws {
+        @MainActor final class Counting: NowPlayingPublishing {
+            var elapsed = 0
+            func bind(to player: PlayerEngine) {}
+            func apply(_ policy: RemoteControlPolicy) {}
+            func refreshMetadata() {}
+            func refreshElapsed() { elapsed += 1 }
+            func clear() {}
+        }
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        let counting = Counting()
+        model.player.attach(nowPlaying: counting)
+
+        let from = model.player.currentTime
+        try await Task.sleep(for: .seconds(4))
+        XCTAssertGreaterThan(model.player.currentTime, from + 2, "the book played on, at about eight ticks")
+        XCTAssertLessThanOrEqual(counting.elapsed, 2, "told once, and counting on by itself since")
+
+        // A jump is news.
+        let before = counting.elapsed
+        model.player.seek(to: model.player.currentTime + 60)
+        try await Task.sleep(for: .seconds(1.5))
+        XCTAssertGreaterThan(counting.elapsed, before)
+        model.player.pause()
+    }
+
     /// Marked played, moved about in, then played: it plays from where
     /// the listener left the player, not from the end of the book.
     func test_playAfterMarkingPlayedAndMovingAboutStartsWhereThePlayerStands() async throws {
@@ -321,6 +352,34 @@ final class AppModelTests: XCTestCase {
         XCTAssertNil(update(at: 45, finished: false).isFinished, "said outright, the server starts a finished book over at nought")
         XCTAssertEqual(update(at: 0, finished: false).isFinished, false, "a book at its start says so")
         XCTAssertEqual(update(at: 600, finished: true).isFinished, true)
+    }
+
+    /// Paused, then moved: the pause reloaded the widget, and nothing
+    /// reloaded it again, so it showed the old place until the book
+    /// was next played.
+    func test_theWidgetIsReloadedForABookMovedWhileItStandsPaused() async throws {
+        WidgetReloads.pausedInterval = 0.3
+        defer { WidgetReloads.pausedInterval = 3 }
+        let idle = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
+        let book = try XCTUnwrap(idle.continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        model.player.pause()
+        model.publishWidgetSnapshot()
+        let atPause = WidgetReloads.last
+
+        // A scrub: several moves close together, too soon after the pause.
+        for place in [120.0, 130, 140, 150] { model.player.seek(to: place) }
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertGreaterThan(WidgetReloads.last, atPause, "reloaded once the moves stopped")
+        XCTAssertEqual(WidgetSnapshot.load().progress, model.player.progress, accuracy: 0.01, "with the place it stands at")
+
+        // And on the way to the background, whatever happened before.
+        let before = WidgetReloads.last
+        try await Task.sleep(for: .milliseconds(20))
+        model.didEnterBackground()
+        XCTAssertGreaterThan(WidgetReloads.last, before)
+        await model.player.waitForPendingServerCalls()
     }
 
     func test_finishedBooksLeaveRecentlyAddedUnlessTheSettingShowsThem() throws {

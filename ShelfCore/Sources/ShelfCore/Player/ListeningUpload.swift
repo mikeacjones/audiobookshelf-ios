@@ -120,10 +120,8 @@ public struct ListeningUpload {
             }
             guard mayContinue() else { return }
         }
-        for (sessionID, group) in inSessions {
-            guard let last = group.max(by: { $0.seq < $1.seq }) else { continue }
-            let listened = group.reduce(0) { $0 + $1.listened }
-            let seqs = group.map(\.seq)
+        for (sessionID, all) in inSessions {
+            var group = all.sorted { $0.seq < $1.seq }
             let record = saved.first { $0.id == sessionID }
             let acknowledged = journal.acknowledgedListening(sessionID: sessionID)
             // The journal knows what the server acknowledged for a
@@ -133,11 +131,22 @@ public struct ListeningUpload {
             // The session's age is the server's to say; how recent the
             // unsent entries are says nothing of it.
             let known = (record?.startedAt).map { $0 > PlaybackProgressStore.nowMillis() - ProgressJournal.keepsAcknowledged + 3_600_000 } ?? false
-            if known, let held = record?.timeListening, held >= acknowledged + listened - 1 {
-                remaining.removeAll { $0.sessionID == sessionID }
-                seqsByID["arrived-\(sessionID)"] = seqs
-                continue
+            if known, let held = record?.timeListening {
+                // All of it, or the first part: a report made while the
+                // session was open can have arrived unanswered, with
+                // more listened to after it.
+                let counted = Set(ProgressJournal.alreadyCounted(group, held: held, acknowledged: acknowledged).map(\.seq))
+                if !counted.isEmpty {
+                    seqsByID["arrived-\(sessionID)"] = Array(counted)
+                    remaining.removeAll { counted.contains($0.seq) }
+                    group.removeAll { counted.contains($0.seq) }
+                }
             }
+            // Nothing listened to is left: what remains, if anything, is
+            // where the book stands, which the progress update carries.
+            guard group.contains(where: { $0.listened > 0 }), let last = group.last else { continue }
+            let listened = group.reduce(0) { $0 + $1.listened }
+            let seqs = group.map(\.seq)
             let newer = serverBefore?[last.itemID].flatMap { ($0.lastUpdate ?? 0) > last.wallTime ? $0.currentTime : nil }
             do {
                 try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: newer ?? last.position, timeListened: listened, duration: last.duration))
@@ -147,7 +156,7 @@ public struct ListeningUpload {
                 if let record {
                     remaining.removeAll { $0.sessionID == sessionID }
                     let item = loaded?.id == last.itemID ? loaded : nil
-                    if let payload = ProgressJournal.payload(for: group.sorted { $0.seq < $1.seq }, item: item, deviceID: deviceID,
+                    if let payload = ProgressJournal.payload(for: group, item: item, deviceID: deviceID,
                                                              continuing: (sessionID, record.timeListening ?? 0)) {
                         payloads.append(payload)
                         seqsByID[payload.id] = seqs
