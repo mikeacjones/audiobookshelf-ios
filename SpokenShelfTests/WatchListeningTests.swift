@@ -86,7 +86,7 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertNil(listening.storagePolicy.limitBytes)
     }
 
-    /// "Try Sending Again" on the phone: the same book, asked anew.
+    /// "Retry Download to Apple Watch" on the phone: the same book, asked anew.
     func test_aRefusedBookAskedForAgainIsTriedAgain() async throws {
         let id = "no-such-book"
         await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))

@@ -39,11 +39,11 @@ struct SeriesDetailView: View {
             }
             if model.watchStorage.hasWatchApp {
                 Section {
-                    Button("Send Unfinished to Apple Watch", systemImage: "applewatch") { model.sendToWatch(series: reading.books) }
+                    Button("Download Unplayed to Apple Watch", systemImage: "applewatch") { model.sendToWatch(series: reading.books) }
                 }
             } else if model.watchStorage.needsWatchApp {
                 Section {
-                    Button("Send Unfinished to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
+                    Button("Download Unplayed to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
                 }
             }
             Section {
