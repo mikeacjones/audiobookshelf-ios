@@ -52,6 +52,18 @@ final class CoverDiskTrimTests: XCTestCase {
         XCTAssertEqual(names, ["seen", "new"])
     }
 
+    /// A downloaded book's cover could not be fetched again offline.
+    func test_aCoverToBeKeptStaysHoweverOldItIs() throws {
+        try cover("downloaded", bytes: 400, usedDaysAgo: 365)
+        try cover("old", bytes: 400, usedDaysAgo: 30)
+        try cover("recent", bytes: 400, usedDaysAgo: 1)
+        XCTAssertEqual(CoverImageCache.trim(directory, limit: 1000, target: 800, keeping: ["downloaded.img"]), 400)
+        XCTAssertEqual(names, ["downloaded", "recent"])
+        // With nothing else left to take, it still stays.
+        XCTAssertEqual(CoverImageCache.trim(directory, limit: 500, target: 100, keeping: ["downloaded.img"]), 400)
+        XCTAssertEqual(names, ["downloaded"])
+    }
+
     func test_useIsNotedAtMostOnceADay() throws {
         let cover = try cover("a", bytes: 10, usedDaysAgo: 0.5)
         let before = try cover.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate

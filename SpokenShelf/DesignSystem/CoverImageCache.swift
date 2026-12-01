@@ -113,18 +113,24 @@ final class CoverImageCache {
     nonisolated static let diskTarget = 150 * 1024 * 1024
 
     /// Once a launch, off the main thread: see `trim`.
-    func trimDisk() {
+    ///
+    /// - Parameter covers: covers that are not to go whatever their
+    ///   age, at any size: those of the books downloaded to be listened
+    ///   to offline, where a cover removed could not be fetched again.
+    func trimDisk(keeping covers: [URL] = []) {
         let directory = diskDirectory
-        Task.detached(priority: .background) { _ = Self.trim(directory) }
+        let kept = Set(covers.flatMap { [$0] + CoverURL.siblings(of: $0) }.map { diskURL(for: $0).lastPathComponent })
+        Task.detached(priority: .background) { _ = Self.trim(directory, keeping: kept) }
     }
 
-    /// Removes the covers used longest ago until those left are within
-    /// `target`, when together they are over `limit`. A cover's file
+    /// Removes the covers used longest ago, those named in `kept`
+    /// excepted, until those left are within `target`, when together
+    /// they are over `limit`. A cover's file
     /// date is when it was fetched or last used (`noteUse`).
     ///
     /// - Returns: the bytes removed.
     @discardableResult
-    nonisolated static func trim(_ directory: URL, limit: Int = diskLimit, target: Int = diskTarget) -> Int {
+    nonisolated static func trim(_ directory: URL, limit: Int = diskLimit, target: Int = diskTarget, keeping kept: Set<String> = []) -> Int {
         let fm = FileManager.default
         let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
         let files = ((try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys))) ?? []).compactMap { url -> (URL, Int, Date)? in
@@ -134,7 +140,7 @@ final class CoverImageCache {
         var total = files.reduce(0) { $0 + $1.1 }
         guard total > limit else { return 0 }
         var removed = 0
-        for (url, size, _) in files.sorted(by: { $0.2 < $1.2 }) where total > target {
+        for (url, size, _) in files.sorted(by: { $0.2 < $1.2 }) where total > target && !kept.contains(url.lastPathComponent) {
             guard (try? fm.removeItem(at: url)) != nil else { continue }
             total -= size
             removed += size

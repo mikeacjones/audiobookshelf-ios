@@ -399,7 +399,7 @@ final class AppModel {
         // first frame.
         liveUpdates.start()
         settingsSync?.start()
-        CoverImageCache.shared.trimDisk()
+        CoverImageCache.shared.trimDisk(keeping: downloads.records.keys.compactMap { knownBook(id: $0) }.compactMap(LibraryService.coverURL(for:)))
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
