@@ -399,7 +399,12 @@ final class AppModel {
         // first frame.
         liveUpdates.start()
         settingsSync?.start()
-        CoverImageCache.shared.trimDisk(keeping: downloads.records.keys.compactMap { knownBook(id: $0) }.compactMap(LibraryService.coverURL(for:)))
+        // Both addresses a downloaded book's cover is kept under: the one
+        // the screens ask for, and the plain one a download fetches.
+        let service = service
+        CoverImageCache.shared.trimDisk(keeping: downloads.records.keys.flatMap { id in
+            [knownBook(id: id).flatMap(LibraryService.coverURL(for:)), service.coverURL(itemId: id)].compactMap { $0 }
+        })
     }
 
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
