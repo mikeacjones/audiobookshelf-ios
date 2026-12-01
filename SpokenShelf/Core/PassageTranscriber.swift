@@ -158,22 +158,18 @@ enum BookmarkNote {
     static let longestTranscript = 600
 
     /// A note the app wrote (a time, or a chapter and a time) is replaced
-    /// by the transcript. A note someone wrote is kept, with the transcript
-    /// after it; transcribing again replaces the earlier transcript.
+    /// by the transcript. A note someone wrote is kept whole, with the
+    /// transcript after it, and nothing is ever taken out of it: text
+    /// alone cannot tell an earlier transcript from a quotation the
+    /// listener typed. So transcribing again does not replace anything;
+    /// it leaves the note alone when it already ends with the same words.
     static func adding(transcript: String, to note: String, automatic: Bool) -> String {
         var passage = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if passage.count > longestTranscript { passage = String(passage.prefix(longestTranscript)).trimmingCharacters(in: .whitespaces) + "…" }
         let quoted = "“\(passage)”"
-        var own = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An earlier transcript is the note's last line, and the whole of
-        // that line, in curly quotes: that is how it is written below.
-        // Quotation marks inside a line someone wrote ("Mine: “Elementary”")
-        // are theirs and stay.
-        let lastLine = own.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
-        if lastLine.hasPrefix("“"), lastLine.hasSuffix("”"), lastLine.count >= 2 {
-            own = String(own.dropLast(lastLine.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return automatic || own.isEmpty ? quoted : "\(own)\n\(quoted)"
+        let own = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if automatic || own.isEmpty { return quoted }
+        return own.hasSuffix(quoted) ? own : "\(own)\n\(quoted)"
     }
 }
 
