@@ -43,13 +43,16 @@ public struct MediaProgress: Decodable, Hashable, Identifiable, Sendable {
     /// has advanced into the book (e.g. on items first synced from another
     /// client). Derive progress from time/duration as a fallback so the UI
     /// doesn't claim a book is unstarted when it isn't.
+    ///
+    /// Where the length is known the place itself is what counts, not
+    /// the server's stored fraction: the server keeps the old fraction
+    /// when a part-played book is put back to its start (it changes it
+    /// only when a finished book is unfinished), and a book marked
+    /// unplayed went on showing a third heard, at 0:00.
     public var effectiveProgress: Double {
         if isFinished { return 1 }
-        if progress > 0 { return min(max(progress, 0), 1) }
-        if duration > 0, currentTime > 0 {
-            return min(max(currentTime / duration, 0), 1)
-        }
-        return 0
+        if duration > 0 { return min(max(currentTime / duration, 0), 1) }
+        return min(max(progress, 0), 1)
     }
 }
 
