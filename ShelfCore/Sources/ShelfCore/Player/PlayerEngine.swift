@@ -164,6 +164,19 @@ public final class PlayerEngine {
     /// The last pause was caused by a seek or chapter change: no smart
     /// rewind on the next resume.
     @ObservationIgnored private var suppressNextRewind = false
+    /// A book loaded from its files plays before the server has said
+    /// where it stands. Until it has (its session opens, or fails to),
+    /// the place is made up: the one it was loaded at, and how the
+    /// listener moved it since.
+    private struct Unsettled {
+        let loadedAt: Double
+        var skipped = 0.0
+        var chose = false
+        /// A save was asked for meanwhile: it is made, and sent, once
+        /// the place settles.
+        var saveAsked = false
+    }
+    @ObservationIgnored private var unsettled: Unsettled?
 
     public init(
         service: @escaping @MainActor () -> LibraryService,
@@ -286,6 +299,7 @@ public final class PlayerEngine {
             }
         }
         needsLoadOnPlay = false
+        unsettled = nil
         closeSession()
         sessionTask?.cancel()
         state = .loading
@@ -304,6 +318,7 @@ public final class PlayerEngine {
         if let local = downloadStore?.localTracks(for: item.id) {
             chapters = downloadStore?.chapters(for: item.id).nonEmpty ?? cachedChapters?(item.id) ?? []
             isStreaming = false
+            unsettled = Unsettled(loadedAt: currentTime)
             configurePlayer(tracks: Self.tracks(from: local), startTime: currentTime)
             state = .ready
             nowPlaying?.refreshMetadata()
@@ -345,6 +360,7 @@ public final class PlayerEngine {
     /// opens its session on the first play.
     public func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
         guard loadedItem == nil else { return }
+        unsettled = nil
         loadedItem = item
         loadedIsMarkedPlayed = false
         duration = Self.sane(item.duration) ?? 0
@@ -374,29 +390,34 @@ public final class PlayerEngine {
 
     /// For a book playing from its files: open the server session so
     /// listening time reaches the server, and take the server's position
-    /// if another device moved it on (offering the local one back).
+    /// if another device moved it on (offering the local one back). Until
+    /// then, or until the server cannot be reached, nothing is saved: see
+    /// `Unsettled`.
     private func openSessionInBackground(for item: LibraryItem) async {
-        let loadedAt = currentTime
         await syncPendingProgress()
-        let svc = service()
-        guard let sess = try? await svc.startPlaybackSession(itemId: item.id, deviceId: deviceID),
-              loadedItem?.id == item.id else { return }
-        adopt(session: sess)
-        if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
-        // Where the server's place stands it wins even while playing, or
-        // the place the book was loaded at (an older one of this
-        // device's, or none) would be sent as newer. Compared with that
-        // place, not the current one, so that what played while the
-        // session opened is not taken back.
-        guard let server = sess.copy, serverStands(server), abs(server.currentTime - loadedAt) > 1 else { return }
-        seek(to: server.currentTime, cause: progressStore.record(for: item.id) == nil ? .reload : .sync)
+        let sess = try? await service().startPlaybackSession(itemId: item.id, deviceId: deviceID)
+        guard loadedItem?.id == item.id, !Task.isCancelled, let wait = unsettled else { return }
+        unsettled = nil
+        if let sess {
+            adopt(session: sess)
+            if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
+            // Where the server's place stands it wins even while playing,
+            // or the place the book was loaded at (an older one of this
+            // device's, or none) would be sent as newer. Compared with
+            // that place, so that what played meanwhile is not taken back
+            // when it was right; the listener's skips count from it.
+            if let server = sess.copy, serverStands(server, listenerChose: wait.chose), abs(server.currentTime - wait.loadedAt) > 1 {
+                seek(to: server.currentTime + wait.skipped, cause: progressStore.record(for: item.id) == nil ? .reload : .sync)
+            }
+        }
+        if wait.saveAsked { requestSync() }
     }
 
     /// Whether the server's copy of the loaded book stands over what is
     /// saved of it here.
-    private func serverStands(_ server: MediaProgress) -> Bool {
+    private func serverStands(_ server: MediaProgress, listenerChose: Bool = false) -> Bool {
         ProgressVerdict(ours: progressStore.record(for: server.libraryItemId), theirs: server,
-                        isLateWord: progressStore.isLateWord(server)) == .theirs
+                        isLateWord: progressStore.isLateWord(server), listenerChose: listenerChose) == .theirs
     }
 
     private func localPosition(for itemID: String) -> Double? {
@@ -798,10 +819,18 @@ public final class PlayerEngine {
 
     public func togglePlay() { isPlaying ? pause() : play() }
 
+    /// Moves the position to a place (`move(to:cause:)`). One the
+    /// listener chose before the server said where the book stands
+    /// stands over the server's.
+    public func seek(to seconds: Double, cause: SeekCause = .scrub) {
+        if cause.isRecordable, cause != .sync { unsettled?.chose = true }
+        move(to: seconds, cause: cause)
+    }
+
     /// Moves the position. Every move except natural playback comes through
     /// here with its cause, so jumps of more than a minute are recorded in
     /// the position history and can be undone.
-    public func seek(to seconds: Double, cause: SeekCause = .scrub) {
+    private func move(to seconds: Double, cause: SeekCause) {
         // NaN and infinities reach here from arithmetic on bad server data
         // or an odd lock-screen event; a CMTime built from one makes
         // AVPlayer throw.
@@ -851,11 +880,19 @@ public final class PlayerEngine {
     }
 
     public func skipForward(seconds: Double? = nil, cause: SeekCause = .skip) {
-        seek(to: currentTime + (seconds ?? skipForwardInterval), cause: cause)
+        skip(by: seconds ?? skipForwardInterval, cause: cause)
     }
 
     public func skipBackward(seconds: Double? = nil, cause: SeekCause = .skip) {
-        seek(to: currentTime - (seconds ?? skipBackInterval), cause: cause)
+        skip(by: -(seconds ?? skipBackInterval), cause: cause)
+    }
+
+    /// A skip made before the server has said where the book stands is
+    /// measured, once it has, from there.
+    private func skip(by seconds: Double, cause: SeekCause) {
+        let from = currentTime
+        move(to: from + seconds, cause: cause)
+        unsettled?.skipped += currentTime - from
     }
 
     public func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
@@ -973,6 +1010,10 @@ public final class PlayerEngine {
     @discardableResult
     private func saveLocal(finished: Bool = false) -> PlaybackProgressRecord? {
         guard let item = loadedItem, duration > 0 else { return nil }
+        if ProgressVerdict(ours: progressStore.record(for: item.id), theirs: nil, sessionOutstanding: unsettled != nil) == .wait {
+            unsettled?.saveAsked = true
+            return nil
+        }
         let finished = finished || loadedIsMarkedPlayed
         // Nothing heard and nothing moved since what is saved: saving it
         // again says nothing new, and used to cost a write of three
@@ -1185,7 +1226,7 @@ public final class PlayerEngine {
     public func adopt(serverProgress server: MediaProgress) {
         guard let item = loadedItem, server.libraryItemId == item.id, state != .loading,
               ProgressVerdict(ours: progressStore.record(for: item.id), theirs: server, isLateWord: progressStore.isLateWord(server),
-                              playing: isPlaying) == .theirs,
+                              playing: isPlaying, sessionOutstanding: unsettled != nil) == .theirs,
               !(server.isFinished && loadedIsMarkedPlayed) else { return }
         if !server.isFinished {
             guard abs(server.currentTime - currentTime) > 1 else { return loadedIsMarkedPlayed = false }
@@ -1231,6 +1272,7 @@ public final class PlayerEngine {
         AudioSession.deactivate()
         state = .idle
         loadedItem = nil
+        unsettled = nil
         loadedIsMarkedPlayed = false
         session = nil
         chapters = []

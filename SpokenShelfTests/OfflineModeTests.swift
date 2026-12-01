@@ -117,9 +117,56 @@ func offlineClient(config: ServerConfig, token: String?) -> APIClient {
 /// finds no network.
 final class DemoReach: @unchecked Sendable {
     var isOffline = false
-    var clientFactory: @Sendable (ServerConfig, String?) -> APIClient {
-        { [self] config, token in isOffline ? offlineClient(config: config, token: token) : DemoMode.clientFactory(config, token) }
+    /// Seconds the server takes to answer a request to open a playback
+    /// session; the rest it answers at once.
+    var playTakes: TimeInterval {
+        get { LatePlayURLProtocol.delay }
+        set { LatePlayURLProtocol.delay = newValue }
     }
+    var clientFactory: @Sendable (ServerConfig, String?) -> APIClient {
+        { [self] config, token in
+            isOffline ? offlineClient(config: config, token: token)
+                : APIClient(baseURL: config.baseURL ?? DemoMode.baseURL, token: token, session: Self.session, decoder: JSONDecoder(), encoder: JSONEncoder())
+        }
+    }
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        DemoServer.register(in: config)
+        config.protocolClasses?.insert(LatePlayURLProtocol.self, at: 0)
+        return URLSession(configuration: config)
+    }()
+}
+
+/// Answers the demo server's requests to open a playback session after
+/// `delay`, as a slow server does, on the thread that asked.
+final class LatePlayURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var delay: TimeInterval = 0
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        delay > 0 && DemoMode.isDemoURL(request.url) && request.url?.lastPathComponent == "play"
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        nonisolated(unsafe) let runLoop = CFRunLoopGetCurrent()
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) {
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { self.answer() }
+            CFRunLoopWakeUp(runLoop)
+        }
+    }
+
+    private func answer() {
+        let response = DemoServer.respond(to: request, body: nil)
+        guard let url = request.url, let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: response.headers) else { return }
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: response.body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor

@@ -447,6 +447,50 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(onServer, place)
     }
 
+    /// The server slow to open the session: a pause before it has
+    /// said where the book stands sent the place played from 0:00.
+    func test_aPauseBeforeTheServerSaysWhereTheBookStandsSendsNothing() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        reach.playTakes = 3
+        defer { reach.playTakes = 0 }
+        _ = await listening.play(bookID: id)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 1)
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place, accuracy: 1)
+    }
+
+    /// A skip made then is the listener's, and counts from where the
+    /// book really stands.
+    func test_aSkipBeforeTheServerSaysWhereTheBookStandsIsMeasuredFromThere() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        reach.playTakes = 3
+        defer { reach.playTakes = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.skipForward(seconds: 30)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place + 30, accuracy: 2)
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place + 30, accuracy: 2)
+    }
+
+    /// A place chosen then (a chapter, a bookmark) is where the listener
+    /// wants to be.
+    func test_aPlaceChosenBeforeTheServerSaysWhereTheBookStandsStands() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        reach.playTakes = 3
+        defer { reach.playTakes = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.seek(to: place + 60, cause: .chapter)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place + 60, accuracy: 1)
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place + 60, accuracy: 1)
+    }
+
     func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {
         let id = try await firstBookID()
         await listening.download(bookID: id)
