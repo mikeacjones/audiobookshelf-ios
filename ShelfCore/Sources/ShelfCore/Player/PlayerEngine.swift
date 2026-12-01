@@ -143,7 +143,8 @@ public final class PlayerEngine {
     /// Whether `session` is still open on the server and should receive
     /// sync and close calls.
     @ObservationIgnored private var sessionIsOpen = false
-    @ObservationIgnored private var sessionOpenedAt: Date?
+    /// Not private, so that a test can make a session old.
+    @ObservationIgnored var sessionOpenedAt: Date?
     /// Playback time accumulated since the last journal entry.
     @ObservationIgnored private var listenedSinceEntry: Double = 0
     @ObservationIgnored private var lastTick: Date?
@@ -663,7 +664,8 @@ public final class PlayerEngine {
     /// valid (expired token on an older server, or the server restarted and
     /// forgot the session). Open a fresh session and resume where we were,
     /// at most once every 30 seconds so a dead server can't cause a loop.
-    private func recoverFromPlaybackFailure() async {
+    /// Not private, so that a test can stand in for the player's report.
+    func recoverFromPlaybackFailure() async {
         guard let item = loadedItem else { return }
         let wasPlaying = isPlaying
         if let last = lastRecoveryAttempt, Date().timeIntervalSince(last) < 30 {

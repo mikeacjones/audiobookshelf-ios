@@ -520,6 +520,67 @@ final class LiveServerTests: XCTestCase {
         auth.signOut()
     }
 
+    /// A day and a half away from a book that was streaming: the server
+    /// has closed its playback session, so the address the audio came
+    /// from is dead, and the access token has run out. Play brings the
+    /// audio back, with nothing for the listener to see.
+    func test_playAfterTheSessionWasClosedAndTheTokenRanOutCarriesOnFromTheSamePlace() async throws {
+        try await resume(sessionAge: 36 * 3600) { engine, _ in engine.play() }
+    }
+
+    /// Plays a book of several files, pauses it, takes its session and
+    /// its access token away, and expects `press` to be followed by
+    /// audio, from where the player then stands, with no error.
+    private func resume(sessionAge: TimeInterval, press: (PlayerEngine, _ nextFile: Double) -> Void) async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        guard let book = try await allBooks(service).first(where: { ($0.media.numAudioFiles ?? 0) > 1 }) else {
+            throw XCTSkip("No multi-file book on this server")
+        }
+        let original = try await service.me().progressByItem[book.id]
+        // A device of its own: the server lets go of a device's open
+        // session when the device starts another, as other tests do.
+        let engine = PlayerEngine(service: { LibraryService(client: auth.client) }, tokenProvider: { auth.token }, deviceID: "spokenshelf-live-resume")
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+        engine.smartRewindEnabled = false
+
+        do {
+            await engine.load(item: book)
+            XCTAssertEqual(engine.state, .ready, engine.lastError ?? "")
+            engine.seek(to: 40)
+            engine.play()
+            try await wait("playback to start", timeout: 30) { engine.isPlaying && engine.currentTime > 41 }
+            engine.pause()
+            await engine.waitForPendingServerCalls()
+            let old = try XCTUnwrap(engine.session)
+            let tracks = old.audioTracks.sorted { $0.index < $1.index }
+            let nextFile = try XCTUnwrap(tracks.dropFirst().first?.startOffset)
+
+            try await service.closeSession(sessionId: old.id, body: SessionCloseBody(currentTime: engine.currentTime, timeListened: 0, duration: engine.duration))
+            let dead = try XCTUnwrap(service.publicTrackURL(for: tracks[0], in: old))
+            let (_, answer) = try await URLSession.shared.data(from: dead)
+            XCTAssertEqual((answer as? HTTPURLResponse)?.statusCode, 404, "the case being tested: the address of the audio is dead")
+            try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+            engine.sessionOpenedAt = Date().addingTimeInterval(-sessionAge)
+
+            press(engine, nextFile)
+            let place = engine.currentTime
+            try await wait("the book to be heard again", timeout: 60) { engine.isPlaying && engine.currentTime > place + 2 }
+            XCTAssertLessThan(engine.currentTime, place + 20, "from the same place")
+            XCTAssertNil(engine.lastError)
+            XCTAssertNotEqual(engine.session?.id, old.id, "in a session of its own")
+        } catch {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+            await restore(original, for: book, service: service, client: auth.client)
+            throw error
+        }
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        await restore(original, for: book, service: service, client: auth.client)
+        auth.signOut()
+    }
+
     func test_seekAndTransportStormAcrossFilesEndsAtTheRightPositionStillPlaying() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)
