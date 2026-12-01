@@ -391,8 +391,6 @@ final class DemoUITests: XCTestCase {
         if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) { app.buttons["Download Book"].tap() }
         let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")).firstMatch
         XCTAssertTrue(noted.waitForExistence(timeout: 20), "the passage is in the note")
-        noted.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 5), "and the row's menu copies it")
     }
 
     /// A book that is not on the device is offered as a download, and its

@@ -172,10 +172,6 @@ struct BookmarkList: View {
                 if model.canTranscribe {
                     Button("Transcribe", systemImage: "text.quote") { transcribe(entry.bookmark) }
                 }
-                // A long press on the row opens this menu, so the note cannot
-                // also be made selectable: `textSelection` would never be
-                // reached. Copy is what selecting it would have offered.
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = entry.bookmark.displayTitle }
                 ShareLink(item: shareText(entry)) { Label("Share", systemImage: "square.and.arrow.up") }
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
