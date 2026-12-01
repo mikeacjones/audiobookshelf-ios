@@ -117,12 +117,6 @@ func offlineClient(config: ServerConfig, token: String?) -> APIClient {
 /// finds no network.
 final class DemoReach: @unchecked Sendable {
     var isOffline = false
-    /// Seconds the server takes to answer a request to open a playback
-    /// session; the rest it answers at once.
-    var playTakes: TimeInterval {
-        get { LatePlayURLProtocol.delay }
-        set { LatePlayURLProtocol.delay = newValue }
-    }
     var clientFactory: @Sendable (ServerConfig, String?) -> APIClient {
         { [self] config, token in
             isOffline ? offlineClient(config: config, token: token)

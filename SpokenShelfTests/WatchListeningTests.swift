@@ -447,26 +447,13 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(onServer, place)
     }
 
-    /// The server slow to open the session: a pause before it has
-    /// said where the book stands sent the place played from 0:00.
-    func test_aPauseBeforeTheServerSaysWhereTheBookStandsSendsNothing() async throws {
-        let (id, place) = try await bookHeardElsewhere()
-        reach.playTakes = 3
-        defer { reach.playTakes = 0 }
-        _ = await listening.play(bookID: id)
-        listening.pause()
-        await listening.player.waitForPendingServerCalls()
-        XCTAssertEqual(listening.player.currentTime, place, accuracy: 1)
-        let onServer = try await serverPlace(id)
-        XCTAssertEqual(onServer, place, accuracy: 1)
-    }
-
-    /// A skip made then is the listener's, and counts from where the
-    /// book really stands.
+    /// The server slow to open the session: a skip and a pause before it
+    /// had said where the book stands sent the place played from 0:00.
+    /// The skip is the listener's, and counts from where the book stands.
     func test_aSkipBeforeTheServerSaysWhereTheBookStandsIsMeasuredFromThere() async throws {
         let (id, place) = try await bookHeardElsewhere()
-        reach.playTakes = 3
-        defer { reach.playTakes = 0 }
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
         _ = await listening.play(bookID: id)
         listening.player.skipForward(seconds: 30)
         listening.pause()
@@ -480,8 +467,8 @@ final class WatchListeningTests: XCTestCase {
     /// wants to be.
     func test_aPlaceChosenBeforeTheServerSaysWhereTheBookStandsStands() async throws {
         let (id, place) = try await bookHeardElsewhere()
-        reach.playTakes = 3
-        defer { reach.playTakes = 0 }
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
         _ = await listening.play(bookID: id)
         listening.player.seek(to: place + 60, cause: .chapter)
         listening.pause()
