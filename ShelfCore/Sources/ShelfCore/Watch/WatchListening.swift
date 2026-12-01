@@ -257,14 +257,14 @@ public final class WatchListening {
         }
     }
 
-    /// Downloads a shelf book to this watch. Needs the watch's own
-    /// sign-in; the phone is not involved.
-    public func download(bookID: String, allowsCellular: Bool = false) async {
+    /// Downloads a shelf book to this watch, over Wi-Fi only. Needs the
+    /// watch's own sign-in; the phone is not involved.
+    public func download(bookID: String) async {
         lastError = nil
         if let record = downloads.record(for: bookID), record.status == .paused || record.status == .failed {
             log.record("Download resumed: \(record.title)")
             transfers[bookID] = (Date(), 0)
-            downloadManager.resume(id: bookID, allowsCellular: allowsCellular)
+            downloadManager.resume(id: bookID)
             return
         }
         guard downloads.record(for: bookID) == nil else { return }
@@ -291,7 +291,7 @@ public final class WatchListening {
             defer { reserved[bookID] = nil }
             log.record("Download started: \(item.title), \(size > 0 ? Self.megabytes(size) : "size unknown")")
             transfers[bookID] = (Date(), 0)
-            try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: allowsCellular)
+            try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: false)
         } catch {
             lastError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             log.record("Download could not start: \(lastError ?? "")")
