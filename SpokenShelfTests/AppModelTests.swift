@@ -758,6 +758,36 @@ final class PlayerRestoreAndHistoryTests: XCTestCase {
         XCTAssertEqual(engine.currentTime, 600, "setting off: no rewind")
         engine.teardown()
     }
+
+    /// Each restore is a launch: the speed is set before any audio plays.
+    func test_eachBookKeepsItsOwnSpeedAcrossLaunchesAndANewBookStartsAtTheDefault() {
+        let speeds = SpeedStore(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        func launch(_ id: String) -> PlayerEngine {
+            let engine = engine()
+            engine.speeds = speeds
+            engine.defaultSpeed = 1.25
+            engine.restore(item: book(id), chapters: [])
+            return engine
+        }
+        let first = launch("a")
+        first.setRate(1.5)
+        first.teardown()
+        let second = launch("b")
+        XCTAssertEqual(second.rate, 1.25, "a book not heard before starts at the default")
+        second.setRate(2)
+        second.teardown()
+        let again = launch("a")
+        XCTAssertEqual(again.rate, 1.5)
+        again.teardown()
+    }
+
+    func test_timeLeftAtOneAndAHalfTimesSpeedIsTwoThirdsOfTheBooksOwn() {
+        let engine = engine()
+        engine.restore(item: book(), chapters: [])
+        engine.setRate(1.5)
+        XCTAssertEqual(engine.timeLeftInBook, 2400, accuracy: 0.001)
+        engine.teardown()
+    }
 }
 
 final class QuickActionTests: XCTestCase {

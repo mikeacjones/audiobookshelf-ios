@@ -54,8 +54,12 @@ struct SettingsView: View {
                         Picker("Lock Screen Buttons", selection: $settings.lockScreenButtons) {
                             ForEach(SettingsStore.LockScreenButtons.allCases) { Text($0.label).tag($0) }
                         }
-                        Picker("Headphone Double and Triple Press", selection: $settings.headphonePresses) {
-                            ForEach(SettingsStore.HeadphonePresses.allCases) { Text($0.label).tag($0) }
+                        // Presses arrive as next and previous: in Chapters
+                        // they are the chapter buttons, in None not offered.
+                        if settings.lockScreenButtons == .skip {
+                            Picker("Headphone Double and Triple Press", selection: $settings.headphonePresses) {
+                                ForEach(SettingsStore.HeadphonePresses.allCases) { Text($0.label).tag($0) }
+                            }
                         }
                     }
                 } header: {
