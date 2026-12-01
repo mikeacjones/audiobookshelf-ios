@@ -61,6 +61,16 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertTrue(storage.waiting.isEmpty)
     }
 
+    func test_theWatchsProgressIsShownOnlyWhileItIsFresh() {
+        storage.send(item("a"))
+        storage.heard(WatchStorageReport(books: [.init(id: "a", title: "Book a", bytes: 100, isComplete: false, progress: 0.4)],
+                                         policy: storage.policy, carriedOut: storage.requests.revision))
+        XCTAssertEqual(storage.progress(of: "a", now: Date().addingTimeInterval(8)), 0.4)
+        XCTAssertNil(storage.progress(of: "a", now: Date().addingTimeInterval(11)), "the watch has gone quiet: no figure, not an old one")
+        storage.heard(report([("a", false)]))
+        XCTAssertNil(storage.progress(of: "a"), "a watch that does not say has no figure")
+    }
+
     func test_whatWasAskedForIsKeptAcrossLaunches() {
         storage.send(item("a"))
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil, removesFinished: false))

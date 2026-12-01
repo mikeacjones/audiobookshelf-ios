@@ -133,6 +133,15 @@ final class WatchStorageOnPhone {
         return .waiting
     }
 
+    /// How far the watch has got with downloading a book, 0 to 1, if it
+    /// said so in the last ten seconds. An older figure is not shown at
+    /// all: the watch may have gone out of reach, and its download moves
+    /// on without telling the phone.
+    func progress(of id: String, now: Date = .now) -> Double? {
+        guard let heardAt, now.timeIntervalSince(heardAt) < 10 else { return nil }
+        return report?.books.first { $0.id == id }?.progress
+    }
+
     /// Books asked for that the watch does not hold yet, oldest first.
     var waiting: [WatchRequests.Book] {
         let held = Set(report?.books.map(\.id) ?? [])
@@ -146,7 +155,8 @@ final class WatchStorageOnPhone {
     /// True when the watch has acted on everything the phone now asks.
     var isUpToDate: Bool { (report?.carriedOut ?? -1) >= requests.revision }
 
-    /// Asks the watch for what is on it now.
+    /// Asks the watch for what is on it now, with how far its downloads
+    /// have got. Nothing is sent while the watch is out of reach.
     func refresh() { ask() }
 
     /// Asks for a book to be put on the watch. Asking again for one that
@@ -570,8 +580,8 @@ enum WatchAccount {
 #if DEBUG
 /// A stand-in for the watch, for UI tests of the phone's side: the real
 /// watch end of the link, with the least behind it that answers as a
-/// watch would. A book asked for is "downloading" for a moment and then
-/// held, at 250 MB; one that would pass the limit is refused, with a
+/// watch would. A book asked for is "downloading" (40 percent of the way)
+/// for a moment and then held, at 250 MB; one that would pass the limit is refused, with a
 /// reason; one asked off is let go.
 @MainActor
 final class PretendWatch {
@@ -619,7 +629,8 @@ final class PretendWatch {
     }
 
     private func report() {
-        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done) }
+        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done,
+                                                        progress: $0.value.done ? nil : 0.4) }
         link.send(storage: WatchStorageReport(books: books, policy: link.requests.policy ?? WatchStoragePolicy(), refused: refused, carriedOut: carriedOut))
     }
 }

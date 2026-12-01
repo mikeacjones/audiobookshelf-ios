@@ -57,12 +57,16 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         /// What it takes, or will take once its download is done.
         public var bytes: Int64
         public var isComplete: Bool
+        /// How far an unfinished download has got, 0 to 1. Nil when it is
+        /// complete, and always from a 1.1.2 watch, which does not say.
+        public var progress: Double?
 
-        public init(id: String, title: String, bytes: Int64, isComplete: Bool) {
+        public init(id: String, title: String, bytes: Int64, isComplete: Bool, progress: Double? = nil) {
             self.id = id
             self.title = title
             self.bytes = bytes
             self.isComplete = isComplete
+            self.progress = progress
         }
     }
 

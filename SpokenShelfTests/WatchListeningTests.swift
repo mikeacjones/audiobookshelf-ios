@@ -45,6 +45,7 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(report.books.map(\.id), [id])
         XCTAssertGreaterThan(report.usedBytes, 0)
         XCTAssertTrue(report.books[0].isComplete)
+        XCTAssertNil(report.books[0].progress, "a finished download has no figure to report")
     }
 
     // MARK: What the phone asked for

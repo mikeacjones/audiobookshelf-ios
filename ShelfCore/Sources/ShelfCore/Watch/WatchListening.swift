@@ -98,14 +98,15 @@ public final class WatchListening {
     // MARK: Storage
 
     /// What is on this watch now: every download, done or under way, with
-    /// the room it takes or has reserved.
+    /// the room it takes or has reserved, and how far one under way has
+    /// got.
     public var storageReport: WatchStorageReport {
         WatchStorageReport(
             books: downloads.records.values.map { record in
                 let done = record.status == .completed
                 return .init(id: record.id, title: record.title,
                              bytes: done ? record.downloadedBytes : max(record.totalBytes ?? 0, record.downloadedBytes),
-                             isComplete: done)
+                             isComplete: done, progress: done ? nil : record.progress)
             },
             policy: storagePolicy,
             refused: refused,
