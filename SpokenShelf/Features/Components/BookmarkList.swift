@@ -170,7 +170,7 @@ struct BookmarkList: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
             .accessibilityLabel("\(entry.bookmark.displayTitle), \(TimeFormat.spoken(entry.bookmark.time)) in")
-            .accessibilityValue(status?.line ?? "")
+            .accessibilityValue(status.map { $0.line + ($0.progress.map { ", \(Int($0 * 100)) percent" } ?? "") } ?? "")
             .accessibilityHint(editMode.isEditing ? "Edits the note" : "Plays from this bookmark")
             .accessibilityAction(named: "Edit note") { edit(entry.bookmark) }
             .accessibilityActions {
