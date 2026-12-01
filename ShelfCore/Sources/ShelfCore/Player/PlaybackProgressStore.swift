@@ -44,7 +44,7 @@ public struct PlaybackProgressRecord: Codable, Hashable {
 @MainActor
 public final class PlaybackProgressStore {
     public private(set) var records: [String: PlaybackProgressRecord] = [:]
-    private let directory: URL
+    public let directory: URL
     private let metadataURL: URL
 
     public init(directory: URL = PlaybackProgressStore.defaultDirectory()) {
@@ -132,35 +132,52 @@ public final class PlaybackProgressStore {
 
     // MARK: A late word of this device's own
 
-    /// Where every book stood when an upload for this account was cut
-    /// off, and when. See `uploadWasCutOff`.
-    private var cutOff: (positions: [String: Double], at: Int64)?
-    /// How far the server's stamp on a position may be from the moment
-    /// of the cut-off for the position to be taken for the upload's.
-    /// The two clocks are not one clock.
-    static let lateWordWindow: Int64 = 5 * 60_000
-
-    /// An upload of this account's saved positions, made while another
-    /// account was on screen, was called off because this account came
-    /// back. Its request may be on its way all the same, and bytes sent
-    /// cannot be withdrawn: arriving after the player's next report, it
-    /// puts the server back at the place the book stood when the
-    /// listener returned, with the newer stamp, and the app would take
-    /// that for another device's move. The places are remembered here
-    /// so that such a copy can be known for what it is.
-    public func uploadWasCutOff(now: Int64 = PlaybackProgressStore.nowMillis()) {
-        cutOff = (records.mapValues(\.currentTime), now)
+    /// A place this device sent to the server, and when.
+    private struct SentPlace: Codable {
+        let itemId: String
+        let place: Double
+        let at: Int64
     }
 
-    /// Whether the server's copy is the cut-off upload's word arriving
-    /// late: the place the book stood at then, stamped about then,
+    /// The places sent lately, kept beside the records so that another
+    /// store on the same folder (the account coming back on screen, the
+    /// app after a relaunch) knows them too.
+    private var sentPlaces: [SentPlace] = []
+    private var sentPlacesURL: URL { directory.appendingPathComponent("sent-places.json") }
+
+    /// How far the server's stamp on a place may be from when this
+    /// device sent it for the copy to be taken for this device's own.
+    /// A request held up on the way arrives within its time-outs; the
+    /// rest allows for the two clocks not being one clock.
+    static let lateWordWindow: Int64 = 5 * 60_000
+
+    /// This device is about to tell the server that the book stands at
+    /// `place`. Noted before the request goes, because what happens to
+    /// the request cannot be known from here: given up on after its
+    /// time-out, or called off because the listener came back to the
+    /// account, it may reach the server all the same, later, after the
+    /// player has moved on and said so. The server then stands at the
+    /// old place with the newer stamp, and the app would take that for
+    /// another device's move and go back to it.
+    public func noteSent(itemId: String, place: Double, now: Int64 = PlaybackProgressStore.nowMillis()) {
+        sentPlaces.removeAll { now - $0.at > Self.lateWordWindow || ($0.itemId == itemId && abs($0.place - place) < 0.01) }
+        sentPlaces.append(SentPlace(itemId: itemId, place: place, at: now))
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(sentPlaces).write(to: sentPlacesURL, options: .atomic)
+    }
+
+    /// Whether the server's copy is this device's own earlier word,
+    /// arrived late: a place it sent, stamped about when it sent it,
     /// while the book has since moved on here.
+    ///
+    /// It cannot be told from another device putting the book at that
+    /// very place within those minutes; this device's place then wins.
     public func isLateWord(_ server: MediaProgress) -> Bool {
-        guard let cutOff, let sent = cutOff.positions[server.libraryItemId], abs(server.currentTime - sent) <= 0.5,
-              let stamp = server.lastUpdate, abs(stamp - cutOff.at) <= Self.lateWordWindow,
-              let local = records[server.libraryItemId], abs(local.currentTime - sent) > 1
-        else { return false }
-        return true
+        guard let stamp = server.lastUpdate, let local = records[server.libraryItemId] else { return false }
+        return sentPlaces.contains { sent in
+            sent.itemId == server.libraryItemId && abs(server.currentTime - sent.place) < 0.01
+                && abs(stamp - sent.at) <= Self.lateWordWindow && abs(local.currentTime - sent.place) > 1
+        }
     }
 
     /// Marks this device's place as still to be sent wherever the
@@ -206,6 +223,7 @@ public final class PlaybackProgressStore {
         do {
             let list = try JSONDecoder().decode([PlaybackProgressRecord].self, from: data)
             records = Dictionary(uniqueKeysWithValues: list.map { ($0.itemId, $0) })
+            if let sent = try? JSONDecoder().decode([SentPlace].self, from: Data(contentsOf: sentPlacesURL)) { sentPlaces = sent }
         } catch {
             #if DEBUG
             print("[PlaybackProgressStore] load failed: \(error)")

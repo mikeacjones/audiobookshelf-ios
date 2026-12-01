@@ -251,6 +251,7 @@ public struct ListeningUpload {
                 continue
             }
             do {
+                progress.noteSent(itemId: record.itemId, place: record.currentTime)
                 try await service.updateProgress(itemId: record.itemId, update: record.update)
                 guard mayContinue() else { return }
                 progress.markSynced(itemId: record.itemId)

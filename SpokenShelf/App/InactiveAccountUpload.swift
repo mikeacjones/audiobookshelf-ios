@@ -61,16 +61,8 @@ enum InactiveAccountUpload {
     /// request carries a position read before the listener came back,
     /// and landing after the player's next one it would put the server
     /// back. Called as the account's model is made.
-    ///
-    /// - Returns: whether something was being sent. A request already
-    ///   on its way cannot be withdrawn; the caller tells the account's
-    ///   progress store, which then knows the request's word if it
-    ///   arrives late (`PlaybackProgressStore.uploadWasCutOff`).
-    @discardableResult
-    static func stop(_ id: String) -> Bool {
-        guard let task = sending[id] else { return false }
-        task.cancel()
-        return true
+    static func stop(_ id: String) {
+        sending[id]?.cancel()
     }
 
     private static func upload(_ environment: AccountEnvironment, restored: AuthStore?) async -> Bool {

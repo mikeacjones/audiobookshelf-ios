@@ -184,7 +184,7 @@ final class AppModel {
         wire()
         AppModel.current = self
         // From here this account's listening is sent by its own player.
-        if InactiveAccountUpload.stop(environment.id) { progressStore.uploadWasCutOff() }
+        InactiveAccountUpload.stop(environment.id)
         PlaybackIntentRouter.handler = self
     }
 
