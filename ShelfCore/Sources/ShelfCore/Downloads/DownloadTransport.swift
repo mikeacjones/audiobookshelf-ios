@@ -68,8 +68,12 @@ public enum DownloadTransportEvent: Sendable {
 @MainActor
 public protocol DownloadTransport: AnyObject {
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)? { get set }
-    /// Starts a transfer, from `resumeData` when given, and returns its id.
-    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int
+    /// Asked for a transfer's `Authorization` header as it is let go,
+    /// which can be long after it was made. Nil leaves the request as is.
+    var authorization: (@MainActor (_ tag: String) async -> String?)? { get set }
+    /// Starts a transfer, from `resumeData` when given, to be let go no
+    /// sooner than `notBefore`, and returns its id.
+    func start(_ request: URLRequest, resumeData: Data?, tag: String, notBefore: Date) -> Int
     /// Stops a transfer. With `producingResumeData`, `completion` receives
     /// the data to resume it from later, when the server allows it.
     func cancel(taskID: Int, producingResumeData: Bool, completion: @escaping @MainActor (Data?) -> Void)
@@ -84,6 +88,7 @@ public protocol DownloadTransport: AnyObject {
 @MainActor
 public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
     public var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+    public var authorization: (@MainActor (_ tag: String) async -> String?)?
     private var session: URLSession!
     private var tasks: [Int: URLSessionDownloadTask] = [:]
 
@@ -101,7 +106,7 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
         session = URLSession(configuration: config, delegate: self, delegateQueue: nil)
     }
 
-    public func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+    public func start(_ request: URLRequest, resumeData: Data?, tag: String, notBefore: Date) -> Int {
         var task: URLSessionDownloadTask?
         if let resumeData {
             // Resume data that's corrupt or from another OS version can
@@ -113,6 +118,9 @@ public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
         }
         let resolved = task ?? session.downloadTask(with: request)
         resolved.taskDescription = tag
+        // With a date, even one already here, the session asks
+        // `willBeginDelayedRequest` as it lets the transfer go.
+        resolved.earliestBeginDate = notBefore
         tasks[resolved.taskIdentifier] = resolved
         resolved.resume()
         return resolved.taskIdentifier
@@ -204,6 +212,25 @@ extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
             ),
             forget: downloadTask.taskIdentifier
         )
+    }
+
+    public nonisolated func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willBeginDelayedRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLSession.DelayedRequestDisposition, URLRequest?) -> Void
+    ) {
+        let tag = task.taskDescription
+        Task { @MainActor in
+            guard let tag, let authorization = await self.authorization?(tag) else {
+                return completionHandler(.continueLoading, nil)
+            }
+            // The request as the session has it: for a resumed transfer
+            // it names the bytes still to come.
+            var request = request
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+            completionHandler(.useNewRequest, request)
+        }
     }
 
     public nonisolated func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

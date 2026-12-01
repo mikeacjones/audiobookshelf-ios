@@ -11,9 +11,11 @@ final class FakeDownloadTransport: DownloadTransport {
         let request: URLRequest
         let resumeData: Data?
         let tag: TaskTag
+        let notBefore: Date
     }
 
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
+    var authorization: (@MainActor (_ tag: String) async -> String?)?
     private(set) var started: [Started] = []
     private(set) var active: [Int: TaskTag] = [:]
     private(set) var maxActive = 0
@@ -27,10 +29,10 @@ final class FakeDownloadTransport: DownloadTransport {
         self.nextID = firstID
     }
 
-    func start(_ request: URLRequest, resumeData: Data?, tag: String) -> Int {
+    func start(_ request: URLRequest, resumeData: Data?, tag: String, notBefore: Date) -> Int {
         nextID += 1
         let parsed = TaskTag(tag)!
-        started.append(Started(id: nextID, request: request, resumeData: resumeData, tag: parsed))
+        started.append(Started(id: nextID, request: request, resumeData: resumeData, tag: parsed, notBefore: notBefore))
         active[nextID] = parsed
         maxActive = max(maxActive, active.count)
         return nextID
@@ -60,11 +62,19 @@ final class FakeDownloadTransport: DownloadTransport {
         onEvent?(.progress(taskID: id, tag: tag.encoded, written: written, expected: expected))
     }
 
-    func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil) {
+    /// - Parameter spare: room set aside past the file's end, as APFS
+    ///   leaves on a file that came in slowly.
+    func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil, spare: Int = 0) {
         guard let tag = active.removeValue(forKey: id) else { return }
         let file = staging.appendingPathComponent(UUID().uuidString)
         try? FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
         try? Data(repeating: 0x61, count: bytes).write(to: file)
+        if spare > 0 {
+            let descriptor = open(file.path, O_RDWR)
+            var room = fstore_t(fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0, fst_length: off_t(spare), fst_bytesalloc: 0)
+            _ = fcntl(descriptor, F_PREALLOCATE, &room)
+            close(descriptor)
+        }
         onEvent?(.finished(taskID: id, tag: tag.encoded, file: file, statusCode: status, expectedBytes: expected))
     }
 
@@ -78,6 +88,7 @@ final class FakeDownloadTransport: DownloadTransport {
 @MainActor
 private final class Calls {
     var rejected: [String?] = []
+    var answer: CheckedContinuation<String?, Never>?
 }
 
 @MainActor
@@ -281,7 +292,86 @@ final class DownloadManagerTests: XCTestCase {
         _ = manager
     }
 
+    /// Persuasion, 1,374,529 bytes, took 2,113,536 on disk.
+    func test_aDownloadedFileTakesNoMoreRoomThanItsLength() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: 1_000_000)
+        transport.finish(try onlyTask("book"), bytes: 1_000_000, spare: 700_000)
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .completed)
+        XCTAssertLessThan(store.bytesOnDisk(for: record), 1_100_000)
+    }
+
     // MARK: Retry
+
+    func test_aRetryIsHandedOverAtOnceToBeginAfterItsBackoff() async throws {
+        let manager = await makeManager()
+        manager.retryDelay = { _ in 30 }
+        try start(manager, "book", parts: 1)
+        transport.finish(try onlyTask("book"), bytes: 20, status: 503)
+        XCTAssertEqual(transport.started.count, 2)
+        XCTAssertEqual(try XCTUnwrap(transport.started.last).notBefore.timeIntervalSinceNow, 30, accuracy: 10)
+    }
+
+    func test_aTransferLetGoCarriesTheTokenAsItIsThen() async throws {
+        let manager = await makeManager(refreshToken: { _ in "token-2" })
+        try start(manager, "book", parts: 1, token: "token-1")
+        let header = await transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded)
+        XCTAssertEqual(header, "Bearer token-2")
+    }
+
+    /// A sign-out stops the book while a transfer's token is still being
+    /// fetched. The answer, arriving late, is the ended session's. The
+    /// book holds no token of its own, as after a relaunch, so there is
+    /// none whose going could show that the sign-in ended.
+    func test_aTokenAnsweredAfterTheBookWasStoppedIsNotKept() async throws {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
+        try start(manager, "book", parts: 1, token: nil)
+        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        await waitUntil("the token to be asked for") { calls.answer != nil }
+        manager.pause(id: "book", keepingResumeData: false)
+        calls.answer?.resume(returning: "old-session")
+        _ = await asked.value
+        manager.resume(id: "book")
+        XCTAssertEqual(transport.started.dropFirst().map { $0.request.value(forHTTPHeaderField: "Authorization") }, [nil])
+    }
+
+    /// What a retry is sent with after `change` was made to the book while
+    /// a transfer's token was being fetched, the answer being the token
+    /// the book began with.
+    private func retryHeader(began token: String, whileFetching change: (DownloadManager) throws -> Void) async throws -> String? {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
+        try start(manager, "book", parts: 1, token: token)
+        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        await waitUntil("the token to be asked for") { calls.answer != nil }
+        try change(manager)
+        calls.answer?.resume(returning: token)
+        _ = await asked.value
+        let before = transport.started.count
+        transport.fail(try onlyTask("book"))
+        return transport.started.dropFirst(before).last?.request.value(forHTTPHeaderField: "Authorization")
+    }
+
+    /// Stopped for a sign-out and taken up under the next sign-in, all
+    /// while the token was being fetched: the answer is the ended
+    /// session's, and the book keeps the token it was taken up with.
+    func test_aTokenAnsweredAfterTheBookWasResumedUnderANewSignInIsNotKept() async throws {
+        let header = try await retryHeader(began: "old-session") { manager in
+            manager.pause(id: "book", keepingResumeData: false)
+            manager.resume(id: "book", token: "new-session")
+        }
+        XCTAssertEqual(header, "Bearer new-session")
+    }
+
+    func test_aTokenAnsweredAfterTheBookWasStartedAgainByAnotherAccountIsNotKept() async throws {
+        let header = try await retryHeader(began: "account-a") { manager in
+            manager.remove(id: "book")
+            try self.start(manager, "book", parts: 1, token: "account-b")
+        }
+        XCTAssertEqual(header, "Bearer account-b")
+    }
 
     func test_serverErrorTwiceThenSuccessCompletes() async throws {
         let manager = await makeManager()
