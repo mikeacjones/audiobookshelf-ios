@@ -41,6 +41,10 @@ struct SeriesDetailView: View {
                 Section {
                     Button("Send Unfinished to Apple Watch", systemImage: "applewatch") { model.sendToWatch(series: reading.books) }
                 }
+            } else if model.watchStorage.needsWatchApp {
+                Section {
+                    Button("Send Unfinished to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
+                }
             }
             Section {
                 Button(toQueue.count == 1 ? "Add Remaining Book to Up Next" : "Add \(toQueue.count) Remaining to Up Next", systemImage: "text.badge.plus") {

@@ -40,6 +40,14 @@ public final class WatchConnectivityTransport: NSObject, WatchLinkTransport {
         #endif
     }
 
+    public var isCounterpartPaired: Bool {
+        #if os(iOS)
+        session.activationState == .activated && session.isPaired
+        #else
+        true
+        #endif
+    }
+
     public var receivedContext: [String: Data] {
         Self.dataValues(session.receivedApplicationContext)
     }
@@ -157,6 +165,13 @@ extension WatchConnectivityTransport: WCSessionDelegate {
 
     #if os(iOS)
     public nonisolated func sessionDidBecomeInactive(_ session: WCSession) {}
+
+    /// A watch was paired or unpaired, or the app was installed on it or
+    /// removed: what the phone offers follows at once, where it used to
+    /// wait for the watch to come into reach or for the next launch.
+    public nonisolated func sessionWatchStateDidChange(_ session: WCSession) {
+        Task { @MainActor in self.onReachabilityChange?() }
+    }
 
     /// The listener switched to another watch: start a session with it.
     public nonisolated func sessionDidDeactivate(_ session: WCSession) {

@@ -115,11 +115,16 @@ struct BookListView: View {
                     .accessibilityIdentifier("list.play")
                 }
                 .listRowSeparator(.hidden)
+                .themedPlainRows()
             }
             Section {
                 ForEach(books) { item in
                     BookLink(item: item) { BookRow(item: item) }
                         .bookMenu(item)
+                        // The screen's colour, as every other plain
+                        // list's rows: without it they are the system's
+                        // own, black in a dark theme that is not.
+                        .themedPlainRows()
                 }
                 .onMove(perform: editable ? { source, destination in
                     var shown = books.map(\.id)
@@ -151,6 +156,8 @@ struct BookListView: View {
                         Toggle("Keep on Apple Watch", systemImage: "applewatch", isOn: Binding(
                             get: { model.isKeptOnWatch(list) }, set: { model.keepOnWatch(list, $0) }
                         ))
+                    } else if model.watchStorage.needsWatchApp {
+                        Button("Keep on Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
                     }
                     if editable {
                         Section {

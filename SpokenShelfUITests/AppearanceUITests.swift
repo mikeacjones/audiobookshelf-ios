@@ -110,6 +110,54 @@ final class AppearanceUITests: XCTestCase {
         attach(app, "A10-Appearance-Light-System")
     }
 
+    /// A playlist's or collection's page is a plain list, and its rows
+    /// are the screen's colour in every theme. They were the system's
+    /// own row colour: black, in a dark theme that is not.
+    func testAListsPageHasItsRowsInTheThemesColour() throws {
+        let app = XCUIApplication.demo(appearance: "Light")
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20), "Home didn't load")
+        openAppearance(app)
+        app.element("appearance.mode").buttons["Dark"].tap()
+        tile(app, "theme.dark.dracula").tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 5))
+        app.element("settings.done").tap()
+
+        app.tab("Library").tap()
+        app.buttons["Lists"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
+        let aList = app.descendants(matching: .any).matching(identifier: "list.collection").firstMatch
+        XCTAssertTrue(aList.waitForExistence(timeout: 5))
+        aList.tap()
+        let play = app.element("list.play")
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        attach(app, "L1-List-Dracula")
+
+        // The left margin of a row against the left margin of the
+        // screen beside the page's title, above the rows.
+        let shot = app.screenshot().image
+        let screen = try XCTUnwrap(Self.colour(of: shot, at: CGPoint(x: 4, y: play.frame.minY - 60)))
+        let playRow = try XCTUnwrap(Self.colour(of: shot, at: CGPoint(x: 4, y: play.frame.midY)))
+        let bookRow = try XCTUnwrap(Self.colour(of: shot, at: CGPoint(x: 4, y: play.frame.maxY + 60)))
+        for (name, row) in [("the Play row", playRow), ("a book's row", bookRow)] {
+            for (a, b) in zip(row, screen) {
+                XCTAssertEqual(a, b, accuracy: 8, "\(name) is \(row), the screen \(screen)")
+            }
+        }
+    }
+
+    /// Red, green and blue (0 to 255) of the screenshot at a point.
+    private static func colour(of image: UIImage, at point: CGPoint) -> [Double]? {
+        guard let source = image.cgImage else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let context = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let x = point.x * image.scale, y = point.y * image.scale
+        context.draw(source, in: CGRect(x: -x, y: -(CGFloat(source.height) - y - 1), width: CGFloat(source.width), height: CGFloat(source.height)))
+        return pixel.prefix(3).map(Double.init)
+    }
+
     /// The choice is stored: a relaunch comes up in the chosen appearance
     /// and theme without visiting Settings.
     func testThemeSurvivesARelaunch() {

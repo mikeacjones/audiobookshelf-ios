@@ -134,7 +134,7 @@ struct SettingsView: View {
 
                 ServerSection()
                 // With a paired watch that has the app, or one heard from.
-                if model.watchStorage.hasWatchApp || model.watchStorage.report != nil {
+                if model.watchStorage.hasWatchApp || model.watchStorage.report != nil || model.watchStorage.hasPairedWatch {
                     Section {
                         NavigationLink("Apple Watch") { WatchStorageSettingsView() }
                             .accessibilityIdentifier("settings.watch")
@@ -573,6 +573,16 @@ private struct WatchStorageSettingsView: View {
         let report = storage.report
         let policy = storage.policy
         ThemedForm {
+            if storage.needsWatchApp {
+                Section {
+                    Text(WatchStorageOnPhone.installSteps)
+                        .accessibilityIdentifier("watch.settings.install")
+                } header: {
+                    Text(WatchStorageOnPhone.installTitle)
+                } footer: {
+                    Text("What you choose below is kept, and the watch acts on it once the app is there.")
+                }
+            }
             Section {
                 if let report { LabeledContent("Used", value: WatchStorageReport.size(report.usedBytes)) }
                 Picker("Limit", selection: Binding(get: { policy.limitBytes }, set: { limit in
