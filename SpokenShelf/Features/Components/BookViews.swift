@@ -158,10 +158,7 @@ struct WatchMenuItem: View {
         if model.showsWatchBooks {
             switch watch.state(of: item.id) {
             case .notOnWatch:
-                Button("Download to Apple Watch", systemImage: "applewatch") {
-                    watch.send(item)
-                    model.showToast(watch.isWatchReachable ? "Downloading to your watch" : "It will download when SpokenShelf is next open on your watch")
-                }
+                Button("Download to Apple Watch", systemImage: "applewatch") { model.downloadToWatch(item) }
             case .refused:
                 Button("Retry Download to Apple Watch", systemImage: "applewatch") { watch.send(item) }
                 Button("Cancel Download to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
@@ -170,12 +167,22 @@ struct WatchMenuItem: View {
                 // asking to take back.
                 Button("Cancel Download to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
             case .downloading, .onWatch:
-                Button("Remove from Apple Watch", systemImage: "applewatch.slash", role: .destructive) {
-                    watch.remove(item.id)
-                    model.showToast(watch.isWatchReachable ? "Removed from your watch" : "It will be removed when SpokenShelf is next open on your watch")
-                }
+                Button("Remove from Apple Watch", systemImage: "applewatch.slash", role: .destructive) { model.removeFromWatch(item.id) }
             }
         }
+    }
+}
+
+extension AppModel {
+    /// Asks the watch for a book, and says when it will come.
+    func downloadToWatch(_ item: LibraryItem) {
+        watchStorage.send(item)
+        showToast(watchStorage.isWatchReachable ? "Downloading to your watch" : "It will download when SpokenShelf is next open on your watch")
+    }
+
+    func removeFromWatch(_ id: String) {
+        watchStorage.remove(id)
+        showToast(watchStorage.isWatchReachable ? "Removed from your watch" : "It will be removed when SpokenShelf is next open on your watch")
     }
 }
 
@@ -358,29 +365,35 @@ struct BookMenu: ViewModifier {
         let record = downloads.record(for: item.id)
         content
             .contextMenu {
-                Button("Play", systemImage: "play.fill") { model.play(item) }
-                if record == nil || record?.status == .failed || (record?.status == .paused) {
-                    Button("Download", systemImage: "arrow.down.circle") { model.download(item) }
-                } else {
-                    Button("Remove Download", systemImage: "trash", role: .destructive) { model.removeDownload(item) }
+                Section {
+                    Button("Play", systemImage: "play.fill") { model.play(item) }
+                    if queue.contains(item.id) {
+                        Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
+                    } else {
+                        Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
+                        Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
+                    }
+                    Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 }
-                if queue.contains(item.id) {
-                    Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
-                } else {
-                    Button("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") { queue.playNext(item.id) }
-                    Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
+                Section {
+                    if record == nil || record?.status == .failed || (record?.status == .paused) {
+                        Button("Download", systemImage: "arrow.down.circle") { model.download(item) }
+                    } else {
+                        Button("Remove Download", systemImage: "trash", role: .destructive) { model.removeDownload(item) }
+                    }
+                    WatchMenuItem(item: item)
                 }
-                Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
-                PlayedMenuItems(item: item)
-                WatchMenuItem(item: item)
-                FixMatchMenuItem(item: item)
-                switch removal {
-                case .continueListening:
-                    Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }
-                case .continueSeries:
-                    Button("Remove from Continue Series", systemImage: "eye.slash") { model.removeFromContinueSeries(item) }
-                case nil:
-                    EmptyView()
+                Section {
+                    PlayedMenuItems(item: item)
+                    FixMatchMenuItem(item: item)
+                    switch removal {
+                    case .continueListening:
+                        Button("Remove from Continue", systemImage: "eye.slash") { model.removeFromContinue(item) }
+                    case .continueSeries:
+                        Button("Remove from Continue Series", systemImage: "eye.slash") { model.removeFromContinueSeries(item) }
+                    case nil:
+                        EmptyView()
+                    }
                 }
             }
             .accessibilityAction(named: "Play") { model.play(item) }

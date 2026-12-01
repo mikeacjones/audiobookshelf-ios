@@ -64,7 +64,6 @@ struct BookDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     PlayedMenuItems(item: item)
-                    WatchMenuItem(item: item)
                     if queue.contains(item.id) {
                         Button("Remove from Up Next", systemImage: "text.badge.minus") { queue.remove(item.id) }
                     } else {
@@ -234,7 +233,7 @@ private struct CenteredFlow: Layout {
 }
 
 /// One primary button (Play, Resume with time left, Play Again) and the
-/// download control. Reflects player progress live.
+/// downloads under it. Reflects player progress live.
 private struct PrimaryActions: View {
     let item: LibraryItem
     @Environment(AppModel.self) private var model
@@ -259,8 +258,7 @@ private struct PrimaryActions: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            DownloadControl(item: item)
-                .card(padding: Spacing.m)
+            DownloadRow(item: item)
         }
     }
 
@@ -299,76 +297,236 @@ private struct PrimaryLabel: View {
     }
 }
 
-/// Not downloaded, queued, downloading with progress, paused, downloaded,
-/// failed with retry, or blocked for lack of space.
-struct DownloadControl: View {
+/// The book's downloads in one row: a button for this iPhone and, with
+/// SpokenShelf on the watch, one for the Apple Watch beside it. Each
+/// button's glyph says where the book stands; its menu holds what can be
+/// done about it. A line beneath appears only when something needs
+/// saying. With no Apple Watch it is the one Download button.
+private struct DownloadRow: View {
     let item: LibraryItem
+    @Environment(AppModel.self) private var model
+    @Environment(DownloadStore.self) private var downloads
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    /// When the watch was last asked how far it has got: a figure older
+    /// than ten seconds by this is no longer shown.
+    @State private var now = Date()
+
+    var body: some View {
+        let watch = model.watchStorage
+        let showsWatch = model.showsWatchBooks
+        let watchState = model.watchState(of: item.id)
+        let watchProgress = watch.progress(of: item.id, now: now)
+        let record = downloads.record(for: item.id)
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.s)) : AnyLayout(HStackLayout(spacing: Spacing.s))
+        VStack(alignment: .leading, spacing: Spacing.s) {
+            layout {
+                PhoneDownloadButton(item: item, alone: !showsWatch)
+                if showsWatch { WatchDownloadButton(item: item, state: watchState, progress: watchProgress) }
+            }
+            Group {
+                if record?.status == .failed {
+                    Text(record?.lastError ?? "Download failed")
+                } else if record == nil, model.lowStorageBlocked.contains(item.id) {
+                    lowStorageNote
+                }
+                if case .refused(let reason) = watchState {
+                    Text(reason)
+                } else if watchState == .downloading, watchProgress == nil {
+                    Text("Waiting for your watch to report…")
+                }
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+        }
+        // The watch reports how far it has got only when asked, so it
+        // sends nothing unless a page showing its download is in front.
+        // Out of reach, asking sends nothing either.
+        .task(id: watchState == .downloading && scenePhase == .active) {
+            guard watchState == .downloading, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                watch.refresh()
+                now = .now
+                try? await Task.sleep(for: .seconds(2))
+            }
+        }
+        .animation(.default, value: record?.status)
+    }
+
+    private var lowStorageNote: some View {
+        VStack(alignment: .leading, spacing: Spacing.xs) {
+            Text("Not enough space to download automatically")
+            let cleanup = DownloadCleanup(store: downloads)
+            let reclaimable = cleanup.reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+            if reclaimable > 0 {
+                Button("Remove Finished Books (\(StorageView.bytes(reclaimable)))") {
+                    cleanup.removeFinishedFirst(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+                    model.download(item)
+                }
+                .fontWeight(.semibold)
+                .foregroundStyle(.tint)
+            }
+        }
+    }
+}
+
+/// The iPhone's button. Alone it names its state ("Download",
+/// "Downloaded"); beside the watch's it is "iPhone".
+private struct PhoneDownloadButton: View {
+    let item: LibraryItem
+    let alone: Bool
     @Environment(AppModel.self) private var model
     @Environment(DownloadStore.self) private var downloads
 
     var body: some View {
         let record = downloads.record(for: item.id)
-        HStack(spacing: Spacing.m) {
+        let name = alone ? "Download" : "Download to iPhone"
+        Group {
             switch record?.status {
             case .completed? where downloads.isComplete(item.id):
-                Label("Downloaded", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.tint)
-                Spacer()
-                Button("Remove", role: .destructive) { model.removeDownload(item) }
-                    .accessibilityLabel("Remove download")
+                DownloadButton(title: alone ? "Downloaded" : "iPhone", name: name, state: "Downloaded",
+                               symbol: "checkmark.circle.fill", tint: AnyShapeStyle(.tint)) {
+                    Button("Remove", systemImage: "trash", role: .destructive) { model.removeDownload(item) }
+                }
             case .downloading?, .queued?:
-                ProgressView(value: record?.progress ?? 0)
-                    .accessibilityLabel("Downloading")
-                    .accessibilityValue("\(Int((record?.progress ?? 0) * 100)) percent")
-                Text("\(Int((record?.progress ?? 0) * 100))%").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                Button { model.pauseDownload(item) } label: { Image(systemName: "pause.circle") }
-                    .accessibilityLabel("Pause download")
-                    .hitTarget()
-                Button { model.removeDownload(item) } label: { Image(systemName: "xmark.circle") }
-                    .accessibilityLabel("Cancel download")
-                    .hitTarget()
+                let progress = record?.progress ?? 0
+                DownloadButton(title: alone ? "Downloading" : "iPhone", name: name, state: "Downloading, \(Int(progress * 100)) percent",
+                               symbol: nil, fraction: progress) {
+                    Button("Pause", systemImage: "pause") { model.pauseDownload(item) }
+                    Button("Cancel", systemImage: "xmark") { model.removeDownload(item) }
+                }
             case .paused?:
-                ProgressView(value: record?.progress ?? 0)
-                Button("Resume") { model.download(item) }
-                    .accessibilityLabel("Resume download")
+                DownloadButton(title: alone ? "Paused" : "iPhone", name: name, state: "Paused", symbol: "pause.circle") {
+                    Button("Resume", systemImage: "arrow.down") { model.download(item) }
+                    Button("Cancel", systemImage: "xmark") { model.removeDownload(item) }
+                }
             case .failed?:
-                Label(record?.lastError ?? "Download failed", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                Spacer()
-                Button("Retry") { model.download(item) }
-                    .accessibilityLabel("Retry download")
+                DownloadButton(title: alone ? "Download Failed" : "iPhone", name: name, state: "Failed",
+                               symbol: "exclamationmark.circle.fill", tint: AnyShapeStyle(.orange)) {
+                    Button("Retry", systemImage: "arrow.clockwise") { model.download(item) }
+                    Button("Cancel", systemImage: "xmark") { model.removeDownload(item) }
+                }
             default:
-                if model.lowStorageBlocked.contains(item.id) {
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Label("Not enough space to download automatically", systemImage: "externaldrive.badge.exclamationmark")
-                            .font(.footnote).foregroundStyle(.secondary)
-                        let cleanup = DownloadCleanup(store: downloads)
-                        let reclaimable = cleanup.reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-                        if reclaimable > 0 {
-                            Button("Remove Finished Books (\(StorageView.bytes(reclaimable)))") {
-                                cleanup.removeFinishedFirst(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-                                model.download(item)
-                            }
-                            .font(.footnote.weight(.semibold))
-                        }
-                    }
-                    Spacer()
-                }
-                Button {
-                    model.download(item)
-                } label: {
-                    Label("Download", systemImage: "arrow.down.circle")
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.cache.isOffline)
-                .accessibilityIdentifier("detail.download")
+                DownloadButton(title: alone ? "Download" : "iPhone", name: name, state: "Not downloaded",
+                               symbol: "arrow.down.circle", start: { model.download(item) }) {}
+                    .disabled(model.cache.isOffline)
             }
         }
-        .font(.subheadline)
-        .frame(minHeight: 44)
-        .animation(.default, value: record?.status)
+        .accessibilityIdentifier("detail.download")
+    }
+}
+
+/// The Apple Watch's button. Shown whenever SpokenShelf is on the watch,
+/// in reach or not: a book asked for while the watch is away waits for
+/// it, and says so with the clock.
+private struct WatchDownloadButton: View {
+    let item: LibraryItem
+    let state: WatchStorageOnPhone.BookState
+    /// From the watch, while fresh.
+    let progress: Double?
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let watch = model.watchStorage
+        let name = "Download to Apple Watch"
+        Group {
+            switch state {
+            case .notOnWatch:
+                DownloadButton(title: "Apple Watch", name: name, state: "Not downloaded", symbol: "arrow.down.circle",
+                               start: { model.downloadToWatch(item) }) {}
+            case .waiting:
+                DownloadButton(title: "Apple Watch", name: name, state: "Waiting for your watch", symbol: "clock") {
+                    Button("Cancel", systemImage: "xmark") { watch.remove(item.id) }
+                }
+            case .downloading:
+                DownloadButton(title: "Apple Watch", name: name,
+                               state: progress.map { "Downloading, \(Int($0 * 100)) percent" } ?? "Downloading, waiting for your watch to report",
+                               symbol: nil, fraction: progress) {
+                    Button("Cancel", systemImage: "xmark") { model.removeFromWatch(item.id) }
+                }
+            case .onWatch:
+                DownloadButton(title: "Apple Watch", name: name, state: "On your watch",
+                               symbol: "checkmark.circle.fill", tint: AnyShapeStyle(.tint)) {
+                    Button("Remove", systemImage: "trash", role: .destructive) { model.removeFromWatch(item.id) }
+                }
+            case .refused:
+                DownloadButton(title: "Apple Watch", name: name, state: "Not accepted by your watch",
+                               symbol: "exclamationmark.circle.fill", tint: AnyShapeStyle(.orange)) {
+                    Button("Retry", systemImage: "arrow.clockwise") { watch.send(item) }
+                    Button("Cancel", systemImage: "xmark") { watch.remove(item.id) }
+                }
+            }
+        }
+        .accessibilityIdentifier("detail.watch")
+    }
+}
+
+/// One download button: a glyph for the state (a spinner when nil) and
+/// a short title or, while a figure is known, the title, the percentage
+/// and a bar along its bottom edge. With `start` a tap starts the download;
+/// otherwise it opens the menu of `actions`, which VoiceOver also offers
+/// as actions.
+private struct DownloadButton<Actions: View>: View {
+    let title: String
+    /// What VoiceOver calls it, whatever its state.
+    let name: String
+    /// The state, in words.
+    let state: String
+    let symbol: String?
+    var tint: AnyShapeStyle?
+    var fraction: Double?
+    var start: (() -> Void)?
+    @ViewBuilder let actions: Actions
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if let start {
+                Button(action: start) { label }
+            } else {
+                Menu { actions } label: { label }
+                    .menuStyle(.button)
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .overlay {
+            if let fraction {
+                // Inset by a share of the height, so the bar stays inside
+                // the capsule however tall large text makes it.
+                GeometryReader { button in
+                    ProgressView(value: fraction)
+                        .padding(.horizontal, button.size.height * 0.3)
+                        .padding(.bottom, Spacing.xs)
+                        .frame(maxHeight: .infinity, alignment: .bottom)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+        .accessibilityLabel(name)
+        .accessibilityValue(state)
+        .accessibilityActions { actions }
+    }
+
+    private var label: some View {
+        HStack(spacing: Spacing.s) {
+            // With a figure the bar and the percentage say it all, and a
+            // glyph would leave "Apple Watch" too little room beside them.
+            if fraction == nil {
+                if let symbol {
+                    Image(systemName: symbol).foregroundStyle(tint ?? AnyShapeStyle(.tint))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+            }
+            Text(title).lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            if let fraction {
+                Text("\(Int(fraction * 100))%").monospacedDigit().foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .frame(maxWidth: .infinity)
     }
 }
 

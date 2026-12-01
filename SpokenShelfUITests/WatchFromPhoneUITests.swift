@@ -34,6 +34,38 @@ final class WatchFromPhoneUITests: XCTestCase {
         XCTAssertFalse(held.firstMatch.waitForExistence(timeout: 3), "gone from the list")
     }
 
+    /// A book's page has a button for the watch beside the iPhone's: a
+    /// tap asks the watch for the book, the button follows it until it is
+    /// there, and its menu takes it off again. The page's More menu no
+    /// longer has the watch item.
+    func testTheBookPageDownloadsToTheWatchFromItsOwnButton() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch"])
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        shelf.buttons.firstMatch.tap()
+        let watch = app.element("detail.watch")
+        let phone = app.element("detail.download")
+        XCTAssertTrue(watch.waitForExistence(timeout: 10), "the watch has a button on the page")
+        XCTAssertEqual(watch.label, "Download to Apple Watch")
+        XCTAssertEqual(phone.label, "Download to iPhone")
+        XCTAssertEqual(watch.frame.midY, phone.frame.midY, accuracy: 1, "in one row with the iPhone's")
+
+        app.element("detail.more").tap()
+        XCTAssertTrue(app.buttons["Add to Playlist…"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == 'Download to Apple Watch'")).count, 1,
+                       "only the page's own button: the More menu no longer has the watch item")
+        // Closes the menu; a tap outside an open menu does nothing else.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+
+        watch.tap()
+        XCTAssertTrue(watch.waitForValue("On your watch", timeout: 10), "it downloads and is on the watch (\(watch.value ?? ""))")
+        watch.tap()
+        app.buttons["Remove"].tap()
+        XCTAssertTrue(watch.waitForValue("Not downloaded", timeout: 10), "and it comes off again")
+    }
+
     /// A playlist kept on the watch: its next unfinished book goes there,
     /// the list shows under Lists Kept on Apple Watch, and turning it off
     /// takes the book back off.
