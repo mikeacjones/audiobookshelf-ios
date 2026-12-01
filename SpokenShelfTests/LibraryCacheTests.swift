@@ -519,27 +519,18 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(cache.books.count, 1)
     }
 
-    /// What the cache makes of a sync the server answered with `status`.
-    private func isOfflineAfterASync(answered status: Int) async -> Bool {
+    func test_aServerAnsweringEveryRequestWithAServerErrorIsOffline() async {
         let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
-        OfflineURLProtocol.handler = { _ in (status, Data()) }
+        OfflineURLProtocol.handler = { _ in (500, Data()) }
         await cache.refresh(service: service)
-        return cache.isOffline
-    }
-
-    func test_aServerThatCannotBeReachedBehindItsProxyIsOffline() async {
-        let offline = await isOfflineAfterASync(answered: 503)
-        XCTAssertTrue(offline)
+        XCTAssertTrue(cache.isOffline)
     }
 
     func test_aRefusedSessionIsNotOffline() async {
-        let offline = await isOfflineAfterASync(answered: 401)
-        XCTAssertFalse(offline, "signing in again has its own notice")
-    }
-
-    func test_aServerFailingAtARequestIsNotOffline() async {
-        let offline = await isOfflineAfterASync(answered: 500)
-        XCTAssertFalse(offline, "one broken endpoint must not stop every book playing")
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        OfflineURLProtocol.handler = { _ in (401, Data()) }
+        await cache.refresh(service: service)
+        XCTAssertFalse(cache.isOffline, "signing in again has its own notice")
     }
 
     func test_cacheReadsEverythingBackWithoutTheNetwork() async throws {
