@@ -27,6 +27,8 @@ final class OfflineURLProtocol: URLProtocol {
 
         if let handler = Self.handler {
             let (statusCode, data) = handler(request)
+            // Nought: the request arrived and no answer came back.
+            if statusCode == 0 { return client?.urlProtocol(self, didFailWithError: URLError(.timedOut)) ?? () }
             send(statusCode: statusCode, data: data)
         } else if let statusCode = Self.statusCode {
             send(statusCode: statusCode, data: Self.responseBody)
@@ -909,6 +911,157 @@ final class PendingProgressSyncTests: XCTestCase {
         try await waitForRequest(path: "/api/session/sess-1/close")
         let body = try lastBody(path: "/api/session/sess-1/close")
         XCTAssertEqual(body["currentTime"] as? Double, 10)
+    }
+
+    // MARK: A report that got no answer
+
+    /// A server that counts the listening it is sent for the session,
+    /// and can take a report without answering it.
+    private final class CountingServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _time = 0.0, _syncs = 0, _closes: [Double] = [], _open = true
+        /// The next report: taken and not answered, or lost on the way.
+        var nextReport: Fate { get { lock.withLock { _next } } set { lock.withLock { _next = newValue } } }
+        var answersQuestions: Bool { get { lock.withLock { _answers } } set { lock.withLock { _answers = newValue } } }
+        var reportDelay: TimeInterval = 0
+        private var _next = Fate.answered, _answers = true
+        enum Fate { case answered, takenUnanswered, lost }
+
+        var time: Double { lock.withLock { _time } }
+        var syncs: Int { lock.withLock { _syncs } }
+        var closes: [Double] { lock.withLock { _closes } }
+
+        func respond(_ request: URLRequest) -> (Int, Data) {
+            let path = request.url?.path ?? ""
+            let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            let listened = body?["timeListened"] as? Double ?? 0
+            switch path {
+            case "/api/session/sess-1/sync":
+                if reportDelay > 0 { Thread.sleep(forTimeInterval: reportDelay) }
+                return lock.withLock {
+                    _syncs += 1
+                    guard _open else { return (404, Data()) }
+                    let fate = _next
+                    _next = .answered
+                    if fate != .lost { _time += listened }
+                    return fate == .answered ? (200, Data("{}".utf8)) : (0, Data())
+                }
+            case "/api/session/sess-1/close":
+                return lock.withLock {
+                    guard _open else { return (404, Data()) }
+                    _closes.append(listened)
+                    _time += listened
+                    _open = false
+                    return (200, Data("{}".utf8))
+                }
+            case "/api/session/sess-1":
+                return lock.withLock {
+                    guard _answers else { return (0, Data()) }
+                    guard _open else { return (404, Data()) }
+                    return (200, Data(#"{"id":"sess-1","timeListening":\#(_time),"currentTime":10,"startedAt":1}"#.utf8))
+                }
+            default:
+                return (200, Data("{}".utf8))
+            }
+        }
+    }
+
+    private func loadWithAJournal(_ server: CountingServer) async throws -> PlayerEngine {
+        let engine = try await loadMultiFileBook { server.respond($0) }
+        engine.journal = ProgressJournal(database: try LibraryDatabase.temporary())
+        return engine
+    }
+
+    /// Listening as the player records it while the session is open.
+    private func hear(_ seconds: Double, on engine: PlayerEngine) {
+        engine.journal?.append(itemID: "book-1", position: engine.currentTime, duration: 100, listened: seconds, sessionID: "sess-1",
+                               sessionOpen: true, wallTime: PlaybackProgressStore.nowMillis())
+    }
+
+    private func report(_ engine: PlayerEngine, at position: Double) async {
+        engine.seek(to: position)
+        await engine.waitForPendingServerCalls()
+    }
+
+    func test_listeningWhoseReportArrivedUnansweredIsNotSentAgain() async throws {
+        let server = CountingServer()
+        let engine = try await loadWithAJournal(server)
+        hear(30, on: engine)
+        server.nextReport = .takenUnanswered
+        await report(engine, at: 20)
+        XCTAssertEqual(server.time, 30)
+        XCTAssertFalse(engine.journal?.unsynced().isEmpty ?? true, "no answer: nothing is known to be taken")
+
+        hear(10, on: engine)
+        await report(engine, at: 25)
+        XCTAssertEqual(server.time, 40, "30 heard and 10 more, not 30 twice")
+        XCTAssertTrue(engine.journal?.unsynced().isEmpty ?? false)
+    }
+
+    func test_listeningWhoseReportNeverArrivedIsSentWithTheNext() async throws {
+        let server = CountingServer()
+        let engine = try await loadWithAJournal(server)
+        hear(30, on: engine)
+        server.nextReport = .lost
+        await report(engine, at: 20)
+        XCTAssertEqual(server.time, 0)
+
+        hear(10, on: engine)
+        await report(engine, at: 25)
+        XCTAssertEqual(server.time, 40)
+        XCTAssertTrue(engine.journal?.unsynced().isEmpty ?? false)
+    }
+
+    func test_withNoWordOnWhatTheServerHoldsNothingIsReportedAgain() async throws {
+        let server = CountingServer()
+        let engine = try await loadWithAJournal(server)
+        hear(30, on: engine)
+        server.nextReport = .takenUnanswered
+        await report(engine, at: 20)
+        server.answersQuestions = false
+        hear(10, on: engine)
+        await report(engine, at: 25)
+        await report(engine, at: 26)
+        XCTAssertEqual(server.syncs, 1, "not sent again while it is not known whether the first arrived")
+        XCTAssertEqual(server.time, 30)
+
+        server.answersQuestions = true
+        await report(engine, at: 27)
+        XCTAssertEqual(server.time, 40)
+        XCTAssertTrue(engine.journal?.unsynced().isEmpty ?? false)
+    }
+
+    func test_aCloseAfterAnUnansweredReportSendsOnlyTheRest() async throws {
+        let server = CountingServer()
+        let engine = try await loadWithAJournal(server)
+        hear(30, on: engine)
+        server.nextReport = .takenUnanswered
+        await report(engine, at: 20)
+        hear(10, on: engine)
+        let journal = try XCTUnwrap(engine.journal)
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(server.closes, [10])
+        XCTAssertEqual(server.time, 40)
+        XCTAssertTrue(journal.unsynced().isEmpty)
+    }
+
+    /// Pause, then on to another book at once: the report of the pause
+    /// is still on its way when the session is closed, and the close
+    /// used to carry the same listening again.
+    func test_aCloseBehindAReportStillOnItsWayDoesNotSendItsListeningAgain() async throws {
+        let server = CountingServer()
+        server.reportDelay = 0.2
+        let engine = try await loadWithAJournal(server)
+        hear(30, on: engine)
+        engine.seek(to: 20)
+        try await Task.sleep(for: .milliseconds(50))
+        let journal = try XCTUnwrap(engine.journal)
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(server.time, 30, "counted once")
+        XCTAssertEqual(server.closes, [0])
+        XCTAssertTrue(journal.unsynced().isEmpty)
     }
 
     func test_seekStormIsCoalescedAndTheCloseIsTheLastRequest() async throws {
