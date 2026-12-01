@@ -356,8 +356,9 @@ public final class PlayerEngine {
     }
 
     /// Restores the last book at launch, paused and ready, without a
-    /// network call. A downloaded book gets its player now; a streamed one
-    /// opens its session on the first play.
+    /// network call. A downloaded book gets its player now; either opens
+    /// its session on the first play, where the server says where the
+    /// book stands now.
     public func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
         guard loadedItem == nil else { return }
         unsettled = nil
@@ -372,12 +373,11 @@ public final class PlayerEngine {
             chapters = downloadStore?.chapters(for: item.id).nonEmpty ?? cachedChapters
             isStreaming = false
             configurePlayer(tracks: Self.tracks(from: local), startTime: currentTime)
-            needsLoadOnPlay = false
         } else {
             chapters = cachedChapters
             isStreaming = true
-            needsLoadOnPlay = true
         }
+        needsLoadOnPlay = true
         state = .paused
         nowPlaying?.refreshMetadata()
     }

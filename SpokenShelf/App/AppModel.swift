@@ -508,6 +508,9 @@ final class AppModel {
         guard !cache.isOffline else { return }
         if let me = cache.lastSyncedUser { apply(user: me) }
         await player.syncPendingProgress()
+        // The book in the player goes where another device has taken it
+        // since, as when the server tells of it at once.
+        if let id = player.loadedItem?.id, let copy = cache.lastSyncedUser?.progressByItem[id] { player.adopt(serverProgress: copy) }
         cache.refreshLocalProgress()
         bookLists.refresh()
         systemSearch.update(books: cache.books)
