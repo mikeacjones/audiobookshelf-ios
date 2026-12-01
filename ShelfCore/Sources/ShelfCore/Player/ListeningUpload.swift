@@ -147,7 +147,7 @@ public struct ListeningUpload {
             guard group.contains(where: { $0.listened > 0 }), let last = group.last else { continue }
             let listened = group.reduce(0) { $0 + $1.listened }
             let seqs = group.map(\.seq)
-            let newer = serverBefore?[last.itemID].flatMap { ($0.lastUpdate ?? 0) > last.wallTime ? $0.currentTime : nil }
+            let newer = standing(over: last, in: serverBefore)?.currentTime
             do {
                 try await service.closeSession(sessionId: sessionID, body: SessionCloseBody(currentTime: newer ?? last.position, timeListened: listened, duration: last.duration))
                 remaining.removeAll { $0.sessionID == sessionID }
@@ -205,7 +205,7 @@ public struct ListeningUpload {
             var finals: [String: JournalEntry] = [:]
             for entry in sent where (finals[entry.itemID]?.wallTime ?? .min) <= entry.wallTime { finals[entry.itemID] = entry }
             let updates = finals.values.compactMap { last -> MediaProgressBatchUpdate? in
-                if let before = serverBefore?[last.itemID], (before.lastUpdate ?? 0) > last.wallTime { return nil }
+                if standing(over: last, in: serverBefore) != nil { return nil }
                 return MediaProgressBatchUpdate(
                     libraryItemId: last.itemID, duration: last.duration, currentTime: last.position,
                     progress: last.duration > 0 ? min(last.position / last.duration, 1) : 0, isFinished: last.isFinished
@@ -217,6 +217,15 @@ public struct ListeningUpload {
         } catch {
             DiagnosticsLog.shared.record("Offline listening upload failed: \(error.localizedDescription)")
         }
+    }
+
+    /// The server's copy of the book where it, and not the place this
+    /// listening left the book at, stands.
+    private func standing(over last: JournalEntry, in server: [String: MediaProgress]?) -> MediaProgress? {
+        guard let copy = server?[last.itemID] else { return nil }
+        let heard = PlaybackProgressRecord(itemId: last.itemID, duration: last.duration, currentTime: last.position, progress: 0,
+                                           isFinished: last.isFinished, updatedAt: last.wallTime, pendingSync: true)
+        return ProgressVerdict(ours: heard, theirs: copy, isLateWord: progress.isLateWord(copy), sending: true) == .theirs ? copy : nil
     }
 
     /// Sends the listening and then each position the server has not
@@ -239,10 +248,8 @@ public struct ListeningUpload {
         let loaded = loadedItem()
         for record in pending {
             guard mayContinue() else { return }
-            // (Not where the server's copy is this device's own word
-            // arriving late: then this place is sent over it.)
-            if let server = serverProgress[record.itemId], let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > record.updatedAt,
-               !progress.isLateWord(server) {
+            if let server = serverProgress[record.itemId],
+               ProgressVerdict(ours: record, theirs: server, isLateWord: progress.isLateWord(server), sending: true) == .theirs {
                 history?.record(itemID: record.itemId, from: record.currentTime, to: server.currentTime, cause: .sync,
                                 offerUndo: record.itemId == loaded?.id)
                 progress.save(serverProgress: server)
