@@ -545,35 +545,24 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertFalse(cache.isOffline, "books that are not downloaded stay playable")
     }
 
-    /// The requests made to `/ping` by a sync that `client` got a 503 for,
-    /// and whether it left the cache offline.
-    private func pings(_ client: APIClient, answered ping: Int, within timeout: TimeInterval? = nil) async -> (asked: [URLRequest], isOffline: Bool) {
-        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
-        if let timeout { cache.pingTimeout = timeout }
-        OfflineURLProtocol.handler = { ($0.url!.lastPathComponent == "ping" ? ping : 503, Data()) }
-        await cache.refresh(service: LibraryService(client: client))
-        return (OfflineURLProtocol.receivedRequests.filter { $0.url!.lastPathComponent == "ping" }, cache.isOffline)
-    }
-
-    func test_theServerIsAskedWithNoTokenSoARefusalRenewsNothing() async {
-        var client = service.client
-        client.authRecovery = { _ in "renewed" }
-        let (asked, isOffline) = await pings(client, answered: 401)
-        XCTAssertEqual(asked.map { $0.value(forHTTPHeaderField: "Authorization") }, [nil], "asked once, and not again with a renewed token")
-        XCTAssertFalse(isOffline, "a refusal is an answer")
-    }
-
-    func test_theServerIsAskedUnderItsPathPrefixWithTheCustomHeaders() async {
+    func test_theServerIsAskedAtItsOwnAddressWithNoTokenSoARefusalRenewsNothing() async {
         var client = offlineClient(config: ServerConfig(url: "https://offline.example.com/abs", username: "u"), token: "t")
         client.extraHeaders = ["X-Proxy": "yes"]
-        let (asked, _) = await pings(client, answered: 200)
-        XCTAssertEqual(asked.map(\.url?.path), ["/abs/ping"])
+        client.authRecovery = { _ in "renewed" }
+        OfflineURLProtocol.handler = { ($0.url!.lastPathComponent == "ping" ? 401 : 503, Data()) }
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        await cache.refresh(service: LibraryService(client: client))
+        let asked = OfflineURLProtocol.receivedRequests.filter { $0.url!.lastPathComponent == "ping" }
+        XCTAssertEqual(asked.map(\.url?.path), ["/abs/ping"], "asked once, and not again with a renewed token")
+        XCTAssertNil(asked.first?.value(forHTTPHeaderField: "Authorization"))
         XCTAssertEqual(asked.first?.value(forHTTPHeaderField: "X-Proxy"), "yes")
+        XCTAssertFalse(cache.isOffline, "a refusal is an answer")
     }
 
     func test_aServerThatDoesNotAnswerInTheTimeItHasIsOffline() async {
+        OfflineURLProtocol.handler = { _ in (OfflineURLProtocol.hangs, Data()) }
         let start = Date()
-        let (_, isOffline) = await pings(service.client, answered: OfflineURLProtocol.hangs, within: 0.5)
+        let isOffline = await LibraryCache.isConnectivityError(APIError.http(status: 503, message: nil), client: service.client, pingTimeout: 0.5)
         XCTAssertTrue(isOffline)
         XCTAssertLessThan(Date().timeIntervalSince(start), 10, "its own time, not the minute this session gives a request")
     }

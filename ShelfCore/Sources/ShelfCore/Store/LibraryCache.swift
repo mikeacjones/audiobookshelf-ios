@@ -57,11 +57,6 @@ public final class LibraryCache {
     @ObservationIgnored public let localProgress: PlaybackProgressStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var syncTask: Task<Void, Never>?
-    /// How long the server has to answer the question asked of it after a
-    /// 5xx (`isConnectivityError`): what a server check on the sign-in
-    /// screen waits (`ServerProbe`), not the 20 seconds a request gets,
-    /// which the refresh would spin through.
-    @ObservationIgnored var pingTimeout: TimeInterval = 6
     @ObservationIgnored private static let selectedLibraryKey = "library.selectedID"
     @ObservationIgnored private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "cache")
 
@@ -193,7 +188,7 @@ public final class LibraryCache {
                 self.reload()
             } catch is CancellationError {
             } catch {
-                self.isOffline = await Self.isConnectivityError(error, client: service.client, pingTimeout: self.pingTimeout)
+                self.isOffline = await Self.isConnectivityError(error, client: service.client)
                 self.lastSyncError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 DiagnosticsLog.shared.record("Library sync failed: \(self.lastSyncError ?? "")")
             }
@@ -210,7 +205,10 @@ public final class LibraryCache {
         if isOffline == online { isOffline = !online }
     }
 
-    public nonisolated static func isConnectivityError(_ error: Error, client: APIClient, pingTimeout: TimeInterval) async -> Bool {
+    /// `pingTimeout` is what the sign-in screen's server check waits
+    /// (`ServerProbe`), not the 20 seconds a request gets, which the
+    /// refresh would spin through.
+    public nonisolated static func isConnectivityError(_ error: Error, client: APIClient, pingTimeout: TimeInterval = 6) async -> Bool {
         // A 5xx may be one endpoint failing on a server that still plays
         // every book, so the server is asked something that depends on no
         // library or user: offline only if that gets a 5xx or no answer
