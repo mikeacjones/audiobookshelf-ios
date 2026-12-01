@@ -671,16 +671,17 @@ final class LibraryQueryTests: XCTestCase {
                       isFinished: finished, hideFromContinueListening: nil, lastUpdate: updated, startedAt: nil, finishedAt: nil)
     }
 
-    func test_filtersMatchProgressAndDownloads() {
+    func test_filtersMatchProgressDownloadsAndTheWatch() {
         let books = [book("1", "A"), book("2", "B"), book("3", "C"), book("4", "D")]
         let p = ["1": progress("1", time: 10), "2": progress("2", time: 100, finished: true)]
         func ids(_ f: LibraryOptions.Filter) -> [String] {
-            LibraryQuery.books(books, sort: .title, filter: f, progress: p, isDownloaded: { $0 == "4" }).map(\.id)
+            LibraryQuery.books(books, sort: .title, filter: f, progress: p, isDownloaded: { $0 == "4" }, isOnWatch: { $0 == "3" }).map(\.id)
         }
         XCTAssertEqual(ids(.inProgress), ["1"])
         XCTAssertEqual(ids(.finished), ["2"])
         XCTAssertEqual(ids(.notStarted), ["3", "4"])
         XCTAssertEqual(ids(.downloaded), ["4"])
+        XCTAssertEqual(ids(.onWatch), ["3"])
         XCTAssertEqual(ids(.all).count, 4)
     }
 
@@ -700,7 +701,8 @@ final class LibraryQueryTests: XCTestCase {
     func test_twoThousandBooksSortAndFilterUnderBudget() {
         let books = (0..<2000).map { book("\($0)", "Title \(2000 - $0)", added: Int64($0)) }
         let start = Date()
-        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false })
+        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false },
+                                        isOnWatch: { _ in false })
         XCTAssertEqual(result.count, 2000)
         TestClock.assertNotRunaway(since: start, "sorting and filtering 2,000 books")
     }
@@ -713,6 +715,19 @@ final class LibraryQueryTests: XCTestCase {
         options.save(libraryID: "x", defaults: defaults)
         XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults), options)
         XCTAssertEqual(LibraryOptions.load(libraryID: "y", defaults: defaults), LibraryOptions())
+    }
+
+    /// Kept while the watch's books are not shown (the watch app can read
+    /// as missing for a moment at launch), and All in force meanwhile.
+    func test_aSavedOnAppleWatchFilterListsEverythingWithoutTheWatch() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var options = LibraryOptions()
+        options.filter = .onWatch
+        options.save(libraryID: "x", defaults: defaults)
+        let loaded = LibraryOptions.load(libraryID: "x", defaults: defaults)
+        XCTAssertEqual(loaded.filter(showingWatch: false), .all)
+        XCTAssertEqual(loaded.filter(showingWatch: true), .onWatch)
+        XCTAssertEqual(loaded.filter, .onWatch)
     }
 }
 

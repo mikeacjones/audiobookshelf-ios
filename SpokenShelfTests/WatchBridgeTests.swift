@@ -43,6 +43,17 @@ final class WatchBridgeTests: XCTestCase {
         return Array(books.prefix(count))
     }
 
+    /// Covers and rows mark nothing in the demo library, which a watch
+    /// cannot sign in to, though the watch has the app and the book.
+    func test_theDemoLibraryShowsNoWatchMarks() async throws {
+        let book = try XCTUnwrap(untouchedBooks(1).first)
+        model.watchStorage.send(book)
+        XCTAssertTrue(model.watchStorage.hasWatchApp)
+        XCTAssertEqual(model.watchStorage.state(of: book.id), .waiting)
+        XCTAssertFalse(model.showsWatchBooks)
+        XCTAssertEqual(model.watchState(of: book.id), .notOnWatch)
+    }
+
     /// A watch is paired and the app is not on it: the phone says so,
     /// where everything about the watch used to be hidden without a word.
     func test_aPairedWatchWithoutTheAppIsSaidToNeedIt() async throws {

@@ -71,4 +71,32 @@ final class WatchFromPhoneUITests: XCTestCase {
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 0 }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 8), .completed, "and its book leaves the watch")
     }
+
+    /// A book sent to the watch is marked on its cover and in its row, and
+    /// the Library's "On Apple Watch" filter lists it alone.
+    func testTheBooksOnTheWatchAreMarkedAndCanBeListed() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch"])
+        app.launch()
+        let shelf = app.element("shelf.continue")
+        XCTAssertTrue(shelf.waitForExistence(timeout: 15))
+        let cover = shelf.buttons.firstMatch
+        let id = cover.identifier
+        XCTAssertFalse(cover.label.contains("Apple Watch"), "not marked before it is sent")
+        cover.press(forDuration: 1.2)
+        app.buttons["Download to Apple Watch"].tap()
+        let onWatch = NSPredicate(format: "label CONTAINS 'on Apple Watch'")
+        let marked = XCTNSPredicateExpectation(predicate: onWatch, object: app.element(id))
+        XCTAssertEqual(XCTWaiter().wait(for: [marked], timeout: 10), .completed, "the cover says it is on the watch")
+
+        app.tab("Library").tap()
+        app.element("library.options").tap()
+        app.buttons["On Apple Watch"].firstMatch.tap()
+        XCTAssertTrue(app.element("library.options").waitForValue("Title, On Apple Watch", timeout: 5))
+        XCTAssertTrue(app.element("library.grid").waitForButtonCount(1, timeout: 5), "only the book on the watch")
+        XCTAssertTrue(app.element(id).label.contains("on Apple Watch"))
+        app.element("books.layout").tap()
+        let row = XCTNSPredicateExpectation(predicate: onWatch, object: app.element(id))
+        XCTAssertEqual(XCTWaiter().wait(for: [row], timeout: 5), .completed, "and so does its row")
+    }
 }

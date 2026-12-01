@@ -90,6 +90,22 @@ final class AppModel {
     #endif
     /// What is on the Apple Watch, for Settings.
     @ObservationIgnored private(set) lazy var watchStorage = WatchStorageOnPhone(defaults: environment.defaults)
+    /// Whether to show anything about the watch's books: only with
+    /// SpokenShelf on the watch, reachable or not, and not in the demo
+    /// library, which a watch cannot sign in to. UI tests run the demo
+    /// with a stand-in watch (`-pretendWatch`).
+    var showsWatchBooks: Bool { watchStorage.hasWatchApp && (!isDemo || Self.pretendsWatch) }
+    static let pretendsWatch = ProcessInfo.processInfo.arguments.contains("-pretendWatch")
+    /// A book's state with the watch, as covers and rows show it: nothing
+    /// where the watch's books are not shown.
+    func watchState(of id: String) -> WatchStorageOnPhone.BookState {
+        showsWatchBooks ? watchStorage.state(of: id) : .notOnWatch
+    }
+    /// Held by the watch or being fetched by it: the Library's "On Apple
+    /// Watch" filter.
+    func isOnWatch(_ id: String) -> Bool {
+        [.onWatch, .downloading].contains(watchStorage.state(of: id))
+    }
     /// The lists kept on the watch, and how much of each.
     var watchLists = WatchListSync() {
         didSet {
@@ -371,7 +387,7 @@ final class AppModel {
         // UI tests have no paired watch: `-pretendWatch` puts a stand-in
         // at the other end of the link, which "downloads" what it is
         // asked for and reports it.
-        if ProcessInfo.processInfo.arguments.contains("-pretendWatch") {
+        if Self.pretendsWatch {
             let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
             pretendWatch = PretendWatch(transport: watchWire)
             let bridge = WatchBridge(model: self, link: PhoneSideLink(transport: phoneWire))
@@ -977,8 +993,8 @@ final class AppModel {
         guard LibraryService.coverBase != nil, !cache.books.isEmpty else { return }
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
-            ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter, progress: cache.progress,
-                                 isDownloaded: { self.downloads.isComplete($0) })
+            ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
+                                 progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, isOnWatch: isOnWatch)
             : []
         let home = homeSections()
         CoverImageCache.shared.preload(CoverPreloader.requests(
