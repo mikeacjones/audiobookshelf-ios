@@ -70,6 +70,9 @@ final class WatchModel {
         link.start()
         demoPhone?.start()
         keepWidget()
+        // To the minute, as the shelf has it; the server's own word is
+        // taken when it can be reached.
+        listening?.player.knownPlace = { [link] id in link.shelf.books.first { $0.id == id && !$0.isFinished }?.position }
         #if DEBUG
         if let (server, auth, phone) = testServer {
             await auth.signIn(url: server.url, username: server.user, password: server.password)

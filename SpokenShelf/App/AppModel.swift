@@ -175,6 +175,7 @@ final class AppModel {
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
+        engine.knownPlace = { [cache] id in cache.progress(for: id).flatMap { $0.isFinished ? nil : $0.currentTime } }
         // With the settings, not the account: each book's speed and voice
         // boost are the listener's, and settings sync carries them.
         engine.speeds = SpeedStore(defaults: environment.settingsDefaults)
