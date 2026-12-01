@@ -46,7 +46,7 @@ extension AppModel {
         watchLists = next
         if keep {
             let count = min(1 + next.extra, unfinishedBooks(of: list).count)
-            showToast(count == 0 ? "Nothing unfinished in “\(list.name)” to send yet"
+            showToast(count == 0 ? "Nothing unfinished in “\(list.name)” to keep on your watch yet"
                       : (count == 1 ? "The next book of “\(list.name)” will be kept on your watch" : "The next \(count) books of “\(list.name)” will be kept on your watch"))
         } else {
             showToast("“\(list.name)” is no longer kept on your watch")
@@ -90,9 +90,9 @@ extension AppModel {
         if unfinished.isEmpty {
             showToast("Every book in it is finished")
         } else if toSend.isEmpty {
-            showToast("Its unfinished books are already on your watch or on their way")
+            showToast("Its unplayed books are already on your watch or on their way")
         } else {
-            showToast(toSend.count == 1 ? "1 book sent to your watch" : "\(toSend.count) books sent to your watch")
+            showToast(toSend.count == 1 ? "1 book will download to your watch" : "\(toSend.count) books will download to your watch")
         }
     }
 }

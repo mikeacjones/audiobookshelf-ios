@@ -132,7 +132,7 @@ struct PlayedMenuItems: View {
     }
 }
 
-/// Send to Apple Watch, or Remove from Apple Watch, for any menu about a
+/// Download to Apple Watch, or Remove from Apple Watch, for any menu about a
 /// book. Only with a paired watch that has the app. The watch fetches
 /// the book itself, from the server, when its app next runs.
 struct WatchMenuItem: View {
@@ -146,23 +146,23 @@ struct WatchMenuItem: View {
         let watch = model.watchStorage
         if watch.needsWatchApp, !model.isDemo {
             // Offered all the same, and it says what is missing.
-            Button("Send to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
+            Button("Download to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
         }
         // Not in the demo library: a watch cannot sign in to it.
         if watch.hasWatchApp, !model.isDemo || WatchMenuItem.pretending {
             switch watch.state(of: item.id) {
             case .notOnWatch:
-                Button("Send to Apple Watch", systemImage: "applewatch") {
+                Button("Download to Apple Watch", systemImage: "applewatch") {
                     watch.send(item)
-                    model.showToast(watch.isWatchReachable ? "Sending to your watch" : "It will download when SpokenShelf is next open on your watch")
+                    model.showToast(watch.isWatchReachable ? "Downloading to your watch" : "It will download when SpokenShelf is next open on your watch")
                 }
             case .refused:
-                Button("Try Sending to Apple Watch Again", systemImage: "applewatch") { watch.send(item) }
-                Button("Don't Send to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
+                Button("Retry Download to Apple Watch", systemImage: "applewatch") { watch.send(item) }
+                Button("Cancel Download to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
             case .waiting:
                 // Not there yet: there is nothing to remove, only an
                 // asking to take back.
-                Button("Don't Send to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
+                Button("Cancel Download to Apple Watch", systemImage: "applewatch.slash") { watch.remove(item.id) }
             case .downloading, .onWatch:
                 Button("Remove from Apple Watch", systemImage: "applewatch.slash", role: .destructive) {
                     watch.remove(item.id)

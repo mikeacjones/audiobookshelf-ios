@@ -617,7 +617,7 @@ private struct WatchStorageSettingsView: View {
                 }
                 .accessibilityIdentifier("watch.settings.listDepth")
             } header: {
-                Text("Synced Lists")
+                Text("Lists Kept on Apple Watch")
             } footer: {
                 Text(model.watchLists.explanation)
             }
@@ -633,7 +633,7 @@ private struct WatchStorageSettingsView: View {
                         Text(book.title)
                         // Why it is there, when the listener did not
                         // send it themselves.
-                        if storage.fromLists.contains(book.id) { Text("From a synced list") }
+                        if storage.fromLists.contains(book.id) { Text("From a kept list") }
                     }
                     .accessibilityIdentifier("watch.settings.held")
                 }
@@ -649,7 +649,7 @@ private struct WatchStorageSettingsView: View {
                             if case .refused(let reason) = storage.state(of: book.id) {
                                 Text(reason).font(.footnote).foregroundStyle(.orange)
                             } else {
-                                Text(storage.fromLists.contains(book.id) ? "From a synced list" : book.author).font(.footnote).foregroundStyle(.secondary)
+                                Text(storage.fromLists.contains(book.id) ? "From a kept list" : book.author).font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         .accessibilityIdentifier("watch.settings.waiting")
@@ -658,11 +658,11 @@ private struct WatchStorageSettingsView: View {
                 } header: {
                     Text("Waiting to Download")
                 } footer: {
-                    Text("Send a book from its menu: touch and hold a book, or use the menu on its page.")
+                    Text("Download a book to your watch from its menu: touch and hold a book, or use the menu on its page.")
                 }
             } else {
                 Section {} footer: {
-                    Text("To put a book on your watch, touch and hold it anywhere in the app, or use the menu on its page, and choose Send to Apple Watch.")
+                    Text("To put a book on your watch, touch and hold it anywhere in the app, or use the menu on its page, and choose Download to Apple Watch.")
                 }
             }
         }

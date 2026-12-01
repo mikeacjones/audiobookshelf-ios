@@ -56,6 +56,20 @@ Settings lets you turn off lock-screen scrubbing (it is off by default),
 choose what the skip buttons do, or allow play and pause only. Player Lock
 does the same while you are listening.
 
+## Apple Watch
+
+**How do I put a book on my watch?**
+On the iPhone, touch and hold the book, or open the menu on its page, and
+choose "Download to Apple Watch". Your watch downloads it from your server
+when SpokenShelf is next open there. A series has "Download Unplayed to
+Apple Watch" in its menu. For a playlist or collection, "Keep on Apple
+Watch" keeps its next unfinished book on your watch.
+
+**How do I take a book off my watch?**
+Choose "Remove from Apple Watch" from the same menu, or "Cancel Download to
+Apple Watch" while the book is still waiting. Settings, Apple Watch lists
+the books on your watch.
+
 ## Privacy
 
 SpokenShelf collects no data. See the [privacy policy](privacy.html).

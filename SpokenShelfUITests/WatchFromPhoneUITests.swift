@@ -13,7 +13,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         let shelf = app.element("shelf.continue")
         XCTAssertTrue(shelf.waitForExistence(timeout: 15))
         shelf.buttons.firstMatch.press(forDuration: 1.2)
-        let send = app.buttons["Send to Apple Watch"]
+        let send = app.buttons["Download to Apple Watch"]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "a book's menu offers the watch")
         send.tap()
 
@@ -35,8 +35,8 @@ final class WatchFromPhoneUITests: XCTestCase {
     }
 
     /// A playlist kept on the watch: its next unfinished book goes there,
-    /// the list shows under Synced Lists, and turning it off takes the
-    /// book back off.
+    /// the list shows under Lists Kept on Apple Watch, and turning it off
+    /// takes the book back off.
     func testAListKeptOnTheWatchSendsItsNextBookAndStopsWhenTurnedOff() {
         continueAfterFailure = false
         let app = XCUIApplication.demo(["-pretendWatch"])
@@ -58,7 +58,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         let row = app.element("settings.watch")
         for _ in 0..<6 where !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp() }
         row.tap()
-        XCTAssertTrue(app.element("watch.settings.list").waitForExistence(timeout: 5), "the list is under Synced Lists")
+        XCTAssertTrue(app.element("watch.settings.list").waitForExistence(timeout: 5), "the list is under Lists Kept on Apple Watch")
         XCTAssertTrue(app.element("watch.settings.listDepth").exists)
         let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
         XCTAssertTrue(held.firstMatch.waitForExistence(timeout: 10), "its next book is on its way to the watch")
