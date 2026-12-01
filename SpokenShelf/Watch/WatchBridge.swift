@@ -155,8 +155,7 @@ final class WatchStorageOnPhone {
     /// True when the watch has acted on everything the phone now asks.
     var isUpToDate: Bool { (report?.carriedOut ?? -1) >= requests.revision }
 
-    /// Asks the watch for what is on it now, with how far its downloads
-    /// have got. Nothing is sent while the watch is out of reach.
+    /// Asks the watch for what is on it now.
     func refresh() { ask() }
 
     /// Asks for a book to be put on the watch. Asking again for one that
@@ -580,9 +579,9 @@ enum WatchAccount {
 #if DEBUG
 /// A stand-in for the watch, for UI tests of the phone's side: the real
 /// watch end of the link, with the least behind it that answers as a
-/// watch would. A book asked for is "downloading" (40 percent of the way)
-/// for a moment and then held, at 250 MB; one that would pass the limit is refused, with a
-/// reason; one asked off is let go.
+/// watch would. A book asked for is "downloading" (40 percent of the
+/// way) for a moment and then held, at 250 MB; one that would pass the
+/// limit is refused, with a reason; one asked off is let go.
 @MainActor
 final class PretendWatch {
     private let link: WatchSideLink

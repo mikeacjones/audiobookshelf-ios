@@ -234,7 +234,7 @@ private struct CenteredFlow: Layout {
 }
 
 /// One primary button (Play, Resume with time left, Play Again) and the
-/// downloads under it. Reflects player progress live.
+/// download control. Reflects player progress live.
 private struct PrimaryActions: View {
     let item: LibraryItem
     @Environment(AppModel.self) private var model
@@ -329,7 +329,17 @@ private struct DownloadRow: View {
                 if record?.status == .failed {
                     Text(record?.lastError ?? "Download failed")
                 } else if record == nil, model.lowStorageBlocked.contains(item.id) {
-                    lowStorageNote
+                    Text("Not enough space to download automatically")
+                    let cleanup = DownloadCleanup(store: downloads)
+                    let reclaimable = cleanup.reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+                    if reclaimable > 0 {
+                        Button("Remove Finished Books (\(StorageView.bytes(reclaimable)))") {
+                            cleanup.removeFinishedFirst(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
+                            model.download(item)
+                        }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.tint)
+                    }
                 }
                 if case .refused(let reason) = watchState {
                     Text(reason)
@@ -354,26 +364,7 @@ private struct DownloadRow: View {
                 try? await Task.sleep(for: .seconds(2))
             }
         }
-        .onChange(of: watch.hasWatchApp, initial: true) { _, hasApp in
-            if hasApp { WatchInstallTip().invalidate(reason: .actionPerformed) }
-        }
         .animation(.default, value: record?.status)
-    }
-
-    private var lowStorageNote: some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text("Not enough space to download automatically")
-            let cleanup = DownloadCleanup(store: downloads)
-            let reclaimable = cleanup.reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-            if reclaimable > 0 {
-                Button("Remove Finished Books (\(StorageView.bytes(reclaimable)))") {
-                    cleanup.removeFinishedFirst(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-                    model.download(item)
-                }
-                .fontWeight(.semibold)
-                .foregroundStyle(.tint)
-            }
-        }
     }
 }
 
@@ -382,7 +373,6 @@ private struct DownloadRow: View {
 struct WatchInstallTip: Tip {
     var title: Text { Text("Listen on Apple Watch") }
     var message: Text? { Text("SpokenShelf isn't on your watch yet. Install it to download books to your watch.") }
-    var image: Image? { Image(systemName: "applewatch") }
     var actions: [Action] { [Action(title: "How to Install")] }
     var options: [any TipOption] { [MaxDisplayCount(5)] }
 }
@@ -402,7 +392,7 @@ private struct PhoneDownloadButton: View {
             switch record?.status {
             case .completed? where downloads.isComplete(item.id):
                 DownloadButton(title: alone ? "Downloaded" : "iPhone", name: name, state: "Downloaded",
-                               symbol: "checkmark.circle.fill", tint: AnyShapeStyle(.tint)) {
+                               symbol: "checkmark.circle.fill") {
                     Button("Remove", systemImage: "trash", role: .destructive) { model.removeDownload(item) }
                 }
             case .downloading?, .queued?:
@@ -457,13 +447,13 @@ private struct WatchDownloadButton: View {
                 }
             case .downloading:
                 DownloadButton(title: "Apple Watch", name: name,
-                               state: progress.map { "Downloading, \(Int($0 * 100)) percent" } ?? "Downloading, waiting for your watch to report",
+                               state: progress.map { "Downloading, \(Int($0 * 100)) percent" } ?? "Downloading",
                                symbol: nil, fraction: progress) {
                     Button("Cancel", systemImage: "xmark") { model.removeFromWatch(item.id) }
                 }
             case .onWatch:
                 DownloadButton(title: "Apple Watch", name: name, state: "On your watch",
-                               symbol: "checkmark.circle.fill", tint: AnyShapeStyle(.tint)) {
+                               symbol: "checkmark.circle.fill") {
                     Button("Remove", systemImage: "trash", role: .destructive) { model.removeFromWatch(item.id) }
                 }
             case .refused:
