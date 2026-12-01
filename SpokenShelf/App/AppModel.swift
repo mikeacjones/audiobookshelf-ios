@@ -347,6 +347,7 @@ final class AppModel {
         startWatchBridge()
         watchLists = WatchListSync.load(from: environment.defaults)
         followListsForTheWatch()
+        followBookmarksForTranscriptions()
     }
 
     #if DEBUG
@@ -664,6 +665,7 @@ final class AppModel {
         cache.eraseAll()
         queue.removeAll()
         history.eraseAll()
+        transcriptions = [:]
         isPlayerPresented = false
         isSettingsPresented = false
         homePath = NavigationPath()
@@ -727,8 +729,9 @@ final class AppModel {
                      hidesFinished: !settings.homeShowsFinished)
     }
 
-    /// Where transcribing a bookmark stands, by `Bookmark.id`.
-    var transcriptions: [String: TranscriptionState] = [:]
+    /// Where transcribing a bookmark stands, by `Bookmark.id`, with the
+    /// bookmark as it was then.
+    var transcriptions: [String: (bookmark: Bookmark, state: TranscriptionState)] = [:]
 
     /// Whether this device can turn audio into text at all.
     var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
@@ -865,6 +868,7 @@ final class AppModel {
     private func beginDownload(_ item: LibraryItem, automatic: Bool) {
         guard !auth.sessionEnded else {
             if !automatic { showToast("Sign in again to download.") }
+            failTranscriptions(awaiting: item.id)
             return
         }
         reportedDownloadFailures.remove(item.id)
@@ -882,6 +886,7 @@ final class AppModel {
             } catch {
                 DiagnosticsLog.shared.record("Download start failed: \(error.localizedDescription)")
                 if !automatic { showToast("Couldn't start the download") }
+                failTranscriptions(awaiting: item.id)
             }
         }
     }
@@ -947,6 +952,7 @@ final class AppModel {
     /// finished download, and report a failure once.
     func downloadsChanged() {
         player.switchToDownloadedFilesIfAvailable()
+        settleTranscriptions()
         for record in downloads.records.values where record.status == .failed && !reportedDownloadFailures.contains(record.id) {
             reportedDownloadFailures.insert(record.id)
             if record.id == player.loadedItem?.id { showToast("Download failed. Retry from the book's page.") }
