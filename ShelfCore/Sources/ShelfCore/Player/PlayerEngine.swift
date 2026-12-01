@@ -313,7 +313,6 @@ public final class PlayerEngine {
 
         chapters = []
         do {
-            let hadPendingLocalProgress = progressStore.record(for: item.id)?.pendingSync == true
             await syncPendingProgress()
             let svc = service()
             async let chaptersCall = svc.chapters(itemId: item.id)
@@ -324,11 +323,9 @@ public final class PlayerEngine {
             chapters = chs.isEmpty ? (sess.chapters ?? []) : chs
             duration = Self.sane(sess.duration).flatMap { $0 > 0 ? $0 : nil } ?? Self.sane(item.duration) ?? 0
             let local = progressStore.record(for: item.id)
-            let resume = startTime(serverTime: sess.currentTime, local: local, preferLocal: hadPendingLocalProgress)
-            if let local, let server = sess.currentTime, resume == server {
-                history?.record(itemID: item.id, from: local.currentTime, to: server, cause: .sync)
-            }
-            currentTime = min(Self.sane(resume) ?? 0, duration)
+            let server = sess.copy.flatMap { serverStands($0) ? $0.currentTime : nil }
+            if let local, let server { history?.record(itemID: item.id, from: local.currentTime, to: server, cause: .sync) }
+            currentTime = min(Self.sane(server ?? local?.currentTime ?? 0) ?? 0, duration)
 
             let streaming = try configurePlayer(session: sess, service: svc, startTime: currentTime)
             isStreaming = streaming
@@ -379,7 +376,6 @@ public final class PlayerEngine {
     /// listening time reaches the server, and take the server's position
     /// if another device moved it on (offering the local one back).
     private func openSessionInBackground(for item: LibraryItem) async {
-        let hadPending = progressStore.record(for: item.id)?.pendingSync == true
         let loadedAt = currentTime
         await syncPendingProgress()
         let svc = service()
@@ -387,31 +383,29 @@ public final class PlayerEngine {
               loadedItem?.id == item.id else { return }
         adopt(session: sess)
         if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
-        guard let local = progressStore.record(for: item.id) else {
+        guard let server = sess.copy, serverStands(server) else { return }
+        guard progressStore.record(for: item.id) != nil else {
             // No place of its own here: the server's wins even while
             // playing, or the place it was loaded at would be sent as
             // newer. Compared with that place, not the current one, so
             // what played while the session opened is not taken back.
-            if let server = sess.currentTime, abs(server - loadedAt) > 1 { seek(to: server, cause: .reload) }
+            if abs(server.currentTime - loadedAt) > 1 { seek(to: server.currentTime, cause: .reload) }
             return
         }
-        if !hadPending, let server = sess.currentTime,
-           ProgressMerge.serverWins(server: MediaProgress(id: "", libraryItemId: item.id, episodeId: nil, duration: duration,
-                                                         progress: 0, currentTime: server, isFinished: false,
-                                                         hideFromContinueListening: nil, lastUpdate: sess.startedAt,
-                                                         startedAt: nil, finishedAt: nil), local: local),
-           abs(server - currentTime) > PositionHistory.threshold, !isPlaying {
-            seek(to: server, cause: .sync)
+        if abs(server.currentTime - currentTime) > PositionHistory.threshold, !isPlaying {
+            seek(to: server.currentTime, cause: .sync)
         }
+    }
+
+    /// Whether the server's copy of the loaded book stands over what is
+    /// saved of it here.
+    private func serverStands(_ server: MediaProgress) -> Bool {
+        ProgressVerdict(ours: progressStore.record(for: server.libraryItemId), theirs: server,
+                        isLateWord: progressStore.isLateWord(server)) == .theirs
     }
 
     private func localPosition(for itemID: String) -> Double? {
         progressStore.record(for: itemID)?.currentTime ?? knownPlace?(itemID)
-    }
-
-    private func startTime(serverTime: Double?, local: PlaybackProgressRecord?, preferLocal: Bool) -> Double {
-        guard let local else { return serverTime ?? 0 }
-        return (preferLocal || local.pendingSync) ? local.currentTime : (serverTime ?? local.currentTime)
     }
 
     /// Builds the track list for a session and starts the player on it.
@@ -1134,10 +1128,7 @@ public final class PlayerEngine {
         upload.loadedItem = { [weak self] in self?.loadedItem }
         upload.serverWasNewer = { [weak self] server in
             guard let self, server.libraryItemId == self.loadedItem?.id, !self.isPlaying else { return }
-            if server.isFinished { return self.loadedBookIsFinishedOnTheServer() }
-            self.loadedBookIsInProgressOnTheServer()
-            guard abs(server.currentTime - self.currentTime) > 1 else { return }
-            self.seek(to: server.currentTime, cause: .reload)
+            self.follow(server)
         }
         upload.positionSaved = { [weak self] id in self?.onPositionSaved?(id) }
         return upload
@@ -1197,40 +1188,31 @@ public final class PlayerEngine {
     /// playing here and this device has no newer or unsent position of its
     /// own. Recorded in the position history, so it can be taken back.
     public func adopt(serverProgress server: MediaProgress) {
-        guard let item = loadedItem, server.libraryItemId == item.id, !isPlaying, state != .loading else { return }
-        if let local = progressStore.record(for: item.id) {
-            guard !local.pendingSync, let serverUpdatedAt = server.lastUpdate, serverUpdatedAt > local.updatedAt else { return }
+        guard let item = loadedItem, server.libraryItemId == item.id, state != .loading,
+              ProgressVerdict(ours: progressStore.record(for: item.id), theirs: server, isLateWord: progressStore.isLateWord(server),
+                              playing: isPlaying) == .theirs,
+              !(server.isFinished && loadedIsMarkedPlayed) else { return }
+        if !server.isFinished {
+            guard abs(server.currentTime - currentTime) > 1 else { return loadedIsMarkedPlayed = false }
+            history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
         }
-        if server.isFinished {
-            guard !loadedIsMarkedPlayed else { return }
-            progressStore.save(serverProgress: server)
-            loadedBookIsFinishedOnTheServer()
-            onPositionSaved?(item.id)
-            return
-        }
-        loadedBookIsInProgressOnTheServer()
-        guard abs(server.currentTime - currentTime) > 1 else { return }
-        history?.record(itemID: item.id, from: currentTime, to: server.currentTime, cause: .sync, offerUndo: true)
         progressStore.save(serverProgress: server)
-        seek(to: server.currentTime, cause: .reload)
+        follow(server)
         onPositionSaved?(item.id)
     }
 
-    /// The server has the loaded book as finished, by this device's own
-    /// mark coming back or by another device's. A finished book is
-    /// stored as standing at its end, and the player does not go there:
-    /// it stays where it stands, as a book marked played does, so that
-    /// playing it again carries on from the place the listener knows.
-    private func loadedBookIsFinishedOnTheServer() {
-        loadedIsMarkedPlayed = true
-    }
-
-    /// And a later copy that is not finished: another device took the
-    /// book up again. The mark is off before the player goes to that
-    /// place, or the move itself would be saved as "finished, at the
-    /// end" and undo what the other device did.
-    private func loadedBookIsInProgressOnTheServer() {
-        loadedIsMarkedPlayed = false
+    /// The player takes the server's copy of the loaded book. A finished
+    /// copy, by this device's own mark coming back or by another
+    /// device's, stands at the end of the book, and the player does not
+    /// go there: it stays where it stands, as a book marked played does,
+    /// so that playing it again carries on from the place the listener
+    /// knows. A copy that is not finished takes the mark off before the
+    /// player goes to it, or the move itself would be saved as
+    /// "finished, at the end" and undo what the other device did.
+    private func follow(_ server: MediaProgress) {
+        loadedIsMarkedPlayed = server.isFinished
+        guard !server.isFinished, abs(server.currentTime - currentTime) > 1 else { return }
+        seek(to: server.currentTime, cause: .reload)
     }
 
     /// The loaded book as the library now has it: renamed, matched, or
@@ -1287,6 +1269,14 @@ extension PlayerEngine: SleepTimerHost {
     public func setFadeVolume(_ volume: Float) {
         fadeVolume = min(max(volume, 0), 1)
         player?.volume = fadeVolume
+    }
+}
+
+private extension PlaybackSession {
+    /// The server's copy of the book's place, as of the session opening.
+    var copy: MediaProgress? {
+        currentTime.map { MediaProgress(id: id, libraryItemId: libraryItemId, episodeId: nil, duration: duration, progress: 0,
+                                        currentTime: $0, isFinished: false, lastUpdate: startedAt) }
     }
 }
 

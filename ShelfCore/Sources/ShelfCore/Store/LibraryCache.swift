@@ -371,12 +371,3 @@ extension LibraryCache {
         return result
     }
 }
-
-public enum ProgressMerge {
-    /// True when `server` should replace `local`.
-    public static func serverWins(server: MediaProgress, local: PlaybackProgressRecord?) -> Bool {
-        guard let local else { return true }
-        if local.pendingSync { return false }
-        return (server.lastUpdate ?? 0) >= local.updatedAt
-    }
-}
