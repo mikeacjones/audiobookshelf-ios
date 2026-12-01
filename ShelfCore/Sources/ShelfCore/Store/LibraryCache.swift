@@ -188,7 +188,7 @@ public final class LibraryCache {
                 self.reload()
             } catch is CancellationError {
             } catch {
-                self.isOffline = Self.isConnectivityError(error)
+                self.isOffline = await Self.isConnectivityError(error, client: service.client)
                 self.lastSyncError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 DiagnosticsLog.shared.record("Library sync failed: \(self.lastSyncError ?? "")")
             }
@@ -205,9 +205,13 @@ public final class LibraryCache {
         if isOffline == online { isOffline = !online }
     }
 
-    public nonisolated static func isConnectivityError(_ error: Error) -> Bool {
-        // A 5xx is the server, or the proxy in front of it, failing to answer.
-        if case APIError.http(let status, _) = error { return status >= 500 }
+    public nonisolated static func isConnectivityError(_ error: Error, client: APIClient) async -> Bool {
+        // A 5xx may be one endpoint failing on a server that still plays
+        // every book, so the server is asked something that depends on no
+        // library or user: offline only if that gets no answer either.
+        if case APIError.http(let status, _) = error, status >= 500 {
+            return (try? await client.get("/ping") as EmptyResponse) == nil
+        }
         if case APIError.transport(let underlying) = error {
             let code = (underlying as NSError).code
             return [NSURLErrorNotConnectedToInternet, NSURLErrorTimedOut, NSURLErrorCannotFindHost,

@@ -17,6 +17,9 @@ final class FakeLibraryServer: @unchecked Sendable {
     /// Series the server lists that none of these books is in, as a
     /// restricted user is told of series whose books they cannot see.
     var extraSeries: [String] = []
+    /// The end of a path the server answers 500 for, while it answers
+    /// the rest.
+    var brokenPath: String?
 
     private let lock = NSLock()
     private var _books: [Book] = []
@@ -54,7 +57,10 @@ final class FakeLibraryServer: @unchecked Sendable {
         let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         func json(_ object: Any) -> (Int, Data) { (200, try! JSONSerialization.data(withJSONObject: object)) }
         lock.withLock { paths.append(path) }
+        if let brokenPath, path.hasSuffix(brokenPath) { return (500, Data()) }
         switch path {
+        case "/ping":
+            return json(["success": true])
         case "/api/libraries":
             return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
                                        ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]]])
@@ -222,6 +228,13 @@ final class LibrarySyncTests: XCTestCase {
         let saga = try XCTUnwrap(try database.snapshot(libraryID: "lib").series.first { $0.name == "Saga" })
         XCTAssertEqual(saga.books.map(\.bookID), ["b5"])
         XCTAssertEqual(server.pageRequests - before, 1, "no read of every book")
+    }
+
+    func test_aChangedBookTheServerFailsToReadIsPassedOver() async throws {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        server.brokenPath = "/api/items/b1"
+        let report = try await LibrarySync(database: database, pageSize: 3, now: { Date() }).sync(service: service, changed: ["b1"])
+        XCTAssertEqual(report.librariesSynced, 1)
     }
 
     func test_aChangedBookThatCannotBeFetchedFailsTheSyncAsBeingOfflineDoes() async throws {
@@ -524,6 +537,14 @@ final class LibrarySyncTests: XCTestCase {
         OfflineURLProtocol.handler = { _ in (500, Data()) }
         await cache.refresh(service: service)
         XCTAssertTrue(cache.isOffline)
+    }
+
+    func test_oneEndpointFailingOnAServerThatAnswersIsNotOffline() async {
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
+        server.brokenPath = "/filterdata"
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))
+        await cache.refresh(service: service)
+        XCTAssertFalse(cache.isOffline, "books that are not downloaded stay playable")
     }
 
     func test_aRefusedSessionIsNotOffline() async {
