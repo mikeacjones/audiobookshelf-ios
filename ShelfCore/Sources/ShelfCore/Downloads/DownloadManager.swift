@@ -22,9 +22,6 @@ import Foundation
 /// retries once. A 404 or any other refusal fails the whole book, because
 /// one missing file makes it unplayable, and removes what was downloaded.
 ///
-/// A transfer is given its token again as the transport lets it go
-/// (`authorization`), since that is not always when its request was made.
-///
 /// Each transfer carries its record id and part index as a `TaskTag`,
 /// which the background session persists, so after a relaunch the
 /// manager reattaches running transfers to their parts, then starts the
@@ -110,7 +107,7 @@ public final class DownloadManager {
         self.retryDelay = retryDelay
         self.relaunchGrace = relaunchGrace
         self.transport.onEvent = { [weak self] event in self?.handle(event) }
-        self.transport.authorization = { [weak self] taskID, tag in await self?.authorization(taskID: taskID, tag: tag) }
+        self.transport.authorization = { [weak self] tag in await self?.authorization(tag: tag) }
         adoptExistingTasks()
     }
 
@@ -574,15 +571,14 @@ public final class DownloadManager {
         return (key, localTaskIDs.remove(taskID) != nil)
     }
 
-    /// The header for a transfer the transport is letting go: the token
-    /// as it is now. The one in its request may be an hour old or more
-    /// by then, and a transfer restarted after a relaunch has none.
-    private func authorization(taskID: Int, tag: String) async -> String? {
-        guard let (key, _) = accept(taskID: taskID, tag: tag) else { return nil }
-        let token = await refreshToken?(nil) ?? tokens[key.recordID]
-        // Stopped while the token was fetched: it gets nothing.
-        guard let token, !token.isEmpty, running[key] == taskID else { return nil }
-        tokens[key.recordID] = token
+    /// The token as it is when the transport lets a transfer go: the one
+    /// in its request may be an hour old by then, or missing after a
+    /// relaunch. Kept, so a 401 refreshes the token that was sent.
+    private func authorization(tag: String) async -> String? {
+        guard let recordID = TaskTag(tag)?.recordID,
+              let token = await refreshToken?(nil), !token.isEmpty
+        else { return nil }
+        tokens[recordID] = token
         return "Bearer \(token)"
     }
 
@@ -650,13 +646,15 @@ public final class DownloadManager {
         let dest = store.localURL(for: part)
         try? fm.removeItem(at: dest)
         do {
-            try fm.moveItem(at: file, to: dest)
+            // Copied, not moved: the copy (an APFS clone) drops the room set
+            // aside past the end of a file that came in a little at a time.
+            try fm.copyItem(at: file, to: dest)
+            try? fm.removeItem(at: file)
         } catch {
             try? fm.removeItem(at: file)
             failBook(key.recordID, message: "Couldn't save the downloaded file: \(error.localizedDescription)")
             return
         }
-        Self.releaseSpareRoom(of: dest, length: received)
         store.removeResumeData(recordID: key.recordID, partIndex: key.partIndex)
         record.parts?[partPosition].state = .complete
         record.parts?[partPosition].totalBytes = received
@@ -672,18 +670,6 @@ public final class DownloadManager {
             tokens.removeValue(forKey: record.id)
         }
         store.upsert(record)
-    }
-
-    /// A file that comes in a little at a time, as one does from a
-    /// network, ends with room set aside on disk past its end, up to
-    /// about a megabyte, and keeps it once closed. The file system gives
-    /// that back only when the file's length changes, so the file is
-    /// made a byte longer and put back.
-    private nonisolated static func releaseSpareRoom(of file: URL, length: Int64) {
-        guard let handle = try? FileHandle(forWritingTo: file) else { return }
-        try? handle.truncate(atOffset: UInt64(length) + 1)
-        try? handle.truncate(atOffset: UInt64(length))
-        try? handle.close()
     }
 
     /// Refreshes the token once per file, then retries straight away.

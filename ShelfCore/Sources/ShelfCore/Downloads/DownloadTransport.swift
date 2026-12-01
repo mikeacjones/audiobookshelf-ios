@@ -68,11 +68,9 @@ public enum DownloadTransportEvent: Sendable {
 @MainActor
 public protocol DownloadTransport: AnyObject {
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)? { get set }
-    /// Asked for a transfer's `Authorization` header as the transfer is
-    /// let go, which is not always when it was made: a retry waits out
-    /// its backoff first, and a resumed transfer holds the request it was
-    /// stopped with. Nil leaves the request as it is.
-    var authorization: (@MainActor (_ taskID: Int, _ tag: String) async -> String?)? { get set }
+    /// Asked for a transfer's `Authorization` header as it is let go,
+    /// which can be long after it was made. Nil leaves the request as is.
+    var authorization: (@MainActor (_ tag: String) async -> String?)? { get set }
     /// Starts a transfer, from `resumeData` when given, to be let go no
     /// sooner than `notBefore`, and returns its id.
     func start(_ request: URLRequest, resumeData: Data?, tag: String, notBefore: Date) -> Int
@@ -90,7 +88,7 @@ public protocol DownloadTransport: AnyObject {
 @MainActor
 public final class URLSessionDownloadTransport: NSObject, DownloadTransport {
     public var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
-    public var authorization: (@MainActor (_ taskID: Int, _ tag: String) async -> String?)?
+    public var authorization: (@MainActor (_ tag: String) async -> String?)?
     private var session: URLSession!
     private var tasks: [Int: URLSessionDownloadTask] = [:]
 
@@ -222,10 +220,9 @@ extension URLSessionDownloadTransport: URLSessionDownloadDelegate {
         willBeginDelayedRequest request: URLRequest,
         completionHandler: @escaping @Sendable (URLSession.DelayedRequestDisposition, URLRequest?) -> Void
     ) {
-        let taskID = task.taskIdentifier
         let tag = task.taskDescription
         Task { @MainActor in
-            guard let tag, let authorization = await self.authorization?(taskID, tag) else {
+            guard let tag, let authorization = await self.authorization?(tag) else {
                 return completionHandler(.continueLoading, nil)
             }
             // The request as the session has it: for a resumed transfer

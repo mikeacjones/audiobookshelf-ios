@@ -15,7 +15,7 @@ final class FakeDownloadTransport: DownloadTransport {
     }
 
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
-    var authorization: (@MainActor (_ taskID: Int, _ tag: String) async -> String?)?
+    var authorization: (@MainActor (_ tag: String) async -> String?)?
     private(set) var started: [Started] = []
     private(set) var active: [Int: TaskTag] = [:]
     private(set) var maxActive = 0
@@ -62,8 +62,8 @@ final class FakeDownloadTransport: DownloadTransport {
         onEvent?(.progress(taskID: id, tag: tag.encoded, written: written, expected: expected))
     }
 
-    /// - Parameter spare: room set aside on disk past the file's end, as
-    ///   the file system leaves with a file that came in slowly.
+    /// - Parameter spare: room set aside past the file's end, as APFS
+    ///   leaves on a file that came in slowly.
     func finish(_ id: Int, bytes: Int, status: Int = 200, expected: Int64? = nil, spare: Int = 0) {
         guard let tag = active.removeValue(forKey: id) else { return }
         let file = staging.appendingPathComponent(UUID().uuidString)
@@ -291,11 +291,18 @@ final class DownloadManagerTests: XCTestCase {
         _ = manager
     }
 
+    /// Persuasion, 1,374,529 bytes, took 2,113,536 on disk.
+    func test_aDownloadedFileTakesNoMoreRoomThanItsLength() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: 1_000_000)
+        transport.finish(try onlyTask("book"), bytes: 1_000_000, spare: 700_000)
+        let record = try XCTUnwrap(store.record(for: "book"))
+        XCTAssertEqual(record.status, .completed)
+        XCTAssertLessThan(store.bytesOnDisk(for: record), 1_100_000)
+    }
+
     // MARK: Retry
 
-    /// A timer in the app stops with the app, and a transfer made when
-    /// it fires is more likely made from the background, where the
-    /// system lets it wait for Wi-Fi.
     func test_aRetryIsHandedOverAtOnceToBeginAfterItsBackoff() async throws {
         let manager = await makeManager()
         manager.retryDelay = { _ in 30 }
@@ -305,26 +312,11 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(transport.started.last).notBefore.timeIntervalSinceNow, 30, accuracy: 10)
     }
 
-    /// The token a request was made with is not always good when the
-    /// transfer goes: a retry has waited, a resumed transfer holds the
-    /// request it was stopped with, and one restarted after a relaunch
-    /// was made with none.
     func test_aTransferLetGoCarriesTheTokenAsItIsThen() async throws {
         let manager = await makeManager(refreshToken: { _ in "token-2" })
         try start(manager, "book", parts: 1, token: "token-1")
-        let header = await transport.authorization?(try onlyTask("book"), TaskTag(recordID: "book", partIndex: 1).encoded)
+        let header = await transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded)
         XCTAssertEqual(header, "Bearer token-2")
-    }
-
-    func test_aTransferThatWasStoppedIsGivenNoToken() async throws {
-        let manager = await makeManager(refreshToken: { _ in "token-2" })
-        try start(manager, "book", parts: 1, token: "token-1")
-        let task = try onlyTask("book")
-        let before = await transport.authorization?(task, TaskTag(recordID: "book", partIndex: 1).encoded)
-        XCTAssertNotNil(before)
-        manager.pause(id: "book", keepingResumeData: false)
-        let after = await transport.authorization?(task, TaskTag(recordID: "book", partIndex: 1).encoded)
-        XCTAssertNil(after)
     }
 
     func test_serverErrorTwiceThenSuccessCompletes() async throws {
