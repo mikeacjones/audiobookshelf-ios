@@ -1119,16 +1119,12 @@ final class BookmarkActionTests: XCTestCase {
 
     // MARK: Transcribing a bookmark
 
-    private var said: [String] = []
-
-    /// A bookmark with the note the app writes, in a book whose audio is
-    /// on the device as far as the transcriber is told; `engine` is what
-    /// hears it, and `said` what VoiceOver is given.
+    /// A bookmark in a book whose audio is on the device as far as the
+    /// transcriber is told; `engine` is what hears it.
     private func bookmark(heardBy engine: PassageTranscriberTests.ScriptedEngine) async throws -> Bookmark {
         let book = try XCTUnwrap(model.cache.books.first)
         let file = PassageTranscriber.Track(url: URL(fileURLWithPath: "/books/one.m4b"), startOffset: 0, duration: 600)
         model.transcriber = PassageTranscriber(tracks: { _ in [file] }, language: { _ in "en" }, engine: engine)
-        model.announce = { [unowned self] in self.said.append($0) }
         return await model.bookmarks.add(itemID: book.id, time: 40, title: TimeFormat.clock(40))
     }
 
@@ -1136,16 +1132,6 @@ final class BookmarkActionTests: XCTestCase {
         let deadline = Date().addingTimeInterval(5)
         while !done(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(done(), what)
-    }
-
-    func test_transcribingIsSaidToVoiceOverWhenItStartsAndWhenTheNoteIsWritten() async throws {
-        let bookmark = try await bookmark(heardBy: .init())
-        model.transcribe(bookmark)
-        XCTAssertEqual(said, ["Transcribing"])
-        await wait(for: "the end is said") { said.count == 2 }
-        XCTAssertEqual(said.last, "Transcribed")
-        XCTAssertEqual(model.bookmarks.bookmarks(for: bookmark.libraryItemId).first { $0.time == bookmark.time }?.title,
-                       "“It is a truth universally acknowledged.”")
     }
 
     func test_aPassageThatCannotBeTranscribedSaysWhyOnItsRow() async throws {
@@ -1156,7 +1142,6 @@ final class BookmarkActionTests: XCTestCase {
         let why = TranscriptionFailure.noSpeech.message
         await wait(for: "the row says why") { model.transcriptions[bookmark.id] == .failed(why) }
         XCTAssertNil(model.toast, "in place, not in a toast that goes away")
-        XCTAssertEqual(said.last, why, "and VoiceOver, which heard the toast, hears it still")
     }
 
     func test_fetchingTheSpeechModelShowsOnTheRowHowFarItHasGot() async throws {

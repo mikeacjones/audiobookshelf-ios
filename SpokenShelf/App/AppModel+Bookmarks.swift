@@ -54,7 +54,7 @@ extension AppModel {
     func transcribe(_ bookmark: Bookmark) {
         if case .running = transcriptions[bookmark.id] { return }
         transcriptions[bookmark.id] = .running()
-        announce("Transcribing")
+        UIAccessibility.post(notification: .announcement, argument: "Transcribing")
         Task {
             do {
                 let text = try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time) { [weak self] fraction in
@@ -71,11 +71,11 @@ extension AppModel {
                 let automatic = current.displayTitle != current.title || current.title.isEmpty
                 await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                announce("Transcribed")
+                UIAccessibility.post(notification: .announcement, argument: "Transcribed")
             } catch {
                 let why = (error as? TranscriptionFailure)?.message ?? "That passage couldn't be transcribed."
                 transcriptions[bookmark.id] = .failed(why)
-                announce(why)
+                UIAccessibility.post(notification: .announcement, argument: why)
             }
         }
     }

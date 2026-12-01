@@ -730,9 +730,6 @@ final class AppModel {
     /// Where transcribing a bookmark stands, by `Bookmark.id`.
     var transcriptions: [String: TranscriptionState] = [:]
 
-    /// Says a line to VoiceOver. A property, so that tests hear it.
-    @ObservationIgnored var announce: (String) -> Void = { UIAccessibility.post(notification: .announcement, argument: $0) }
-
     /// Whether this device can turn audio into text at all.
     var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
 
