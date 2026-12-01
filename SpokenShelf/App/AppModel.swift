@@ -443,6 +443,8 @@ final class AppModel {
     /// The app left the foreground: no socket is kept open behind it.
     func didEnterBackground() {
         player.saveNow()
+        // The widget is about to be what the listener sees.
+        publishWidgetSnapshot(force: true)
         liveUpdates.stop()
     }
 

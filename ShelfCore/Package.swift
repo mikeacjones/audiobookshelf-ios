@@ -16,7 +16,13 @@ let package = Package(
     targets: [
         .target(
             name: "ShelfCore",
-            swiftSettings: [.swiftLanguageMode(.v6)]
+            swiftSettings: [
+                .swiftLanguageMode(.v6),
+                // For size, as the app's own targets are (project.yml).
+                // The package does not take the project's setting, and
+                // its code is in the phone app and the watch app both.
+                .unsafeFlags(["-Osize"], .when(configuration: .release)),
+            ]
         ),
     ]
 )
