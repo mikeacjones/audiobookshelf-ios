@@ -320,20 +320,21 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertEqual(header, "Bearer token-2")
     }
 
-    /// A sign-out stops the book and forgets its token while a transfer's
-    /// token is still being fetched. The answer, arriving late, is the
-    /// ended session's.
+    /// A sign-out stops the book while a transfer's token is still being
+    /// fetched. The answer, arriving late, is the ended session's. The
+    /// book holds no token of its own, as after a relaunch, so there is
+    /// none whose going could show that the sign-in ended.
     func test_aTokenAnsweredAfterTheBookWasStoppedIsNotKept() async throws {
         let calls = Calls()
         let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
-        try start(manager, "book", parts: 1, token: "old-session")
+        try start(manager, "book", parts: 1, token: nil)
         let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
         await waitUntil("the token to be asked for") { calls.answer != nil }
         manager.pause(id: "book", keepingResumeData: false)
         calls.answer?.resume(returning: "old-session")
         _ = await asked.value
         manager.resume(id: "book")
-        XCTAssertNil(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"))
+        XCTAssertEqual(transport.started.dropFirst().map { $0.request.value(forHTTPHeaderField: "Authorization") }, [nil])
     }
 
     /// What a retry is sent with after `change` was made to the book while
