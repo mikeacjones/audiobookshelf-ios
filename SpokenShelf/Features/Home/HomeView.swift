@@ -292,10 +292,7 @@ private struct ShelfBooks: View {
                 }
                 .padding(.horizontal)
             }
-            // A scroll view draws into the safe area along its axis. On
-            // iPhone Duo's outer display the trailing inset is the rail of
-            // clock, toolbar and tabs: end the shelf there, not under it.
-            // Where the sides have no inset this changes nothing.
+            // Else it draws on under the side rail on iPhone Duo's outer display.
             .clipped()
         }
     }
