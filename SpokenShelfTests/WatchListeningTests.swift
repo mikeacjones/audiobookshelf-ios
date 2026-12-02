@@ -81,6 +81,11 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertNil(listening.storageReport.refused[id])
     }
 
+    func test_aFailedDownloadStartedOnTheWatchIsAnsweredAsARefusalOfNoAsking() {
+        listening.downloads.upsert(record("mine", .failed, lastError: "The network connection was lost."))
+        XCTAssertEqual(listening.storageReport.refused["mine"], .init(asked: 0, reason: "The network connection was lost."))
+    }
+
     // MARK: What the phone asked for
 
     private func book(_ id: String, asked: Int = 1) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author", asked: asked) }

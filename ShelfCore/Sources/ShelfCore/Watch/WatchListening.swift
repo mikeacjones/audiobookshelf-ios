@@ -101,12 +101,13 @@ public final class WatchListening {
     /// the room it takes or has reserved, and how far one under way has
     /// got.
     public var storageReport: WatchStorageReport {
-        // A download the phone asked for that failed here is answered as
-        // a refusal of that asking, with why: the phone offers Retry and
-        // Cancel, and a new asking resumes it (`carryOutOnce`).
+        // A download that failed here is answered as a refusal, with why,
+        // of the asking it was, or of none (0) when the listener started
+        // it here: the phone offers Retry and Cancel, and a new asking
+        // resumes it (`carryOutOnce`).
         let failed = downloads.records.values.compactMap { record -> (String, WatchStorageReport.Refusal)? in
-            guard record.status == .failed, let asked = wantedByPhone[record.id] else { return nil }
-            return (record.id, .init(asked: asked, reason: record.lastError ?? "The download failed"))
+            guard record.status == .failed else { return nil }
+            return (record.id, .init(asked: wantedByPhone[record.id] ?? 0, reason: record.lastError ?? "The download failed"))
         }
         return WatchStorageReport(
             books: downloads.records.values.map { record in

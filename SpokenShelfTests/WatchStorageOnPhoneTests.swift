@@ -78,6 +78,13 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertEqual(storage.state(of: "a"), .downloading, "until it has")
     }
 
+    /// Started on the watch itself, then failed: not shown as running, nor
+    /// as on the watch.
+    func test_aDownloadStartedOnTheWatchThatFailedShowsAsRefused() {
+        storage.heard(report([("a", false)], refused: ["a": .init(asked: 0, reason: "The download failed")]))
+        XCTAssertEqual(storage.state(of: "a"), .refused("The download failed"))
+    }
+
     func test_whatWasAskedForIsKeptAcrossLaunches() {
         storage.send(item("a"))
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil, removesFinished: false))
