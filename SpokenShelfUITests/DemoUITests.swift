@@ -653,6 +653,65 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("match.apply").exists, "and the sheet has closed")
     }
 
+    /// A book's tags are edited from its page's menu: add one the library
+    /// has, add one by typing a known name in other letters, create one,
+    /// take one off, and leave a new one in the field when tapping Done.
+    func testEditingABooksTags() {
+        let plain = XCUIApplication.demo()
+        plain.launch()
+        openEmma(in: plain)
+        plain.element("detail.more").tap()
+        XCTAssertTrue(plain.buttons["Add to Playlist…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(plain.buttons["Edit Tags…"].exists, "not without permission to change books")
+        plain.terminate()
+
+        let app = XCUIApplication.demo(["-demo-editing"])
+        app.launch()
+        openEmma(in: app)
+        app.element("detail.more").tap()
+        XCTAssertTrue(app.buttons["Edit Tags…"].waitForExistence(timeout: 5))
+        app.buttons["Edit Tags…"].tap()
+        let field = app.textFields["tags.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("tags.done").isEnabled, "nothing changed yet")
+        app.buttons.matching(NSPredicate(format: "label == 'Book Club' AND selected == true")).firstMatch.tap()
+        field.tap()
+        field.typeText("book club\n")
+        XCTAssertFalse(app.element("tags.done").isEnabled, "taken off and put back is no change")
+
+        app.buttons["Kids"].tap()
+        field.tap()
+        field.typeText("road trip\n")
+        field.tap()
+        field.typeText("Sunday Listening")
+        app.element("tags.add").tap()
+        app.buttons.matching(NSPredicate(format: "label == 'To Listen' AND selected == true")).firstMatch.tap()
+        field.tap()
+        field.typeText("Rainy Days")
+        app.element("tags.done").tap()
+
+        XCTAssertTrue(field.waitForNonExistence(timeout: 15), "the sheet has closed")
+        let chip = app.buttons["Rainy Days"]
+        for _ in 0..<8 where !(chip.exists && chip.isHittable) { app.swipeUp() }
+        for tag in ["Book Club", "Kids", "Road Trip", "Sunday Listening", "Rainy Days"] {
+            XCTAssertTrue(app.buttons[tag].waitForExistence(timeout: 10), "missing \(tag)")
+        }
+        XCTAssertFalse(app.buttons["To Listen"].exists)
+        XCTAssertFalse(app.buttons["road trip"].exists, "typed in other letters, added as the library has it")
+    }
+
+    private func openEmma(in app: XCUIApplication) {
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Emma")
+        XCTAssertTrue(app.element("book.li-emma").waitForExistence(timeout: 5))
+        app.element("book.li-emma").tap()
+        XCTAssertTrue(app.element("detail.more").waitForExistence(timeout: 5))
+    }
+
     /// While downloads are unfinished Home shows a sign of it; a tap
     /// lists them, each with its progress and a way to cancel.
     func testHomeShowsUnfinishedDownloadsAndTheListCancelsThem() {
@@ -838,6 +897,35 @@ final class DemoUITests: XCTestCase {
         add(expanded)
     }
 
+    /// A book's tags: six chips and "3 more" for nine, all nine once
+    /// expanded, and a chip opens the books with that tag.
+    func testABooksTagsExpandAndOneOpensItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Pride")
+        let result = app.element("book.li-pride-and-prejudice")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+
+        let more = app.element("detail.moreTags")
+        for _ in 0..<8 where !(more.exists && more.isHittable) { app.swipeUp() }
+        XCTAssertEqual(more.label, "Show 3 more tags")
+        XCTAssertTrue(app.buttons["Book Club"].exists)
+        XCTAssertFalse(app.buttons["Gift Ideas"].exists, "the ninth tag waits behind 3 more")
+        more.tap()
+        XCTAssertTrue(app.buttons["Gift Ideas"].waitForExistence(timeout: 3))
+        XCTAssertFalse(more.exists)
+
+        app.buttons["Book Club"].tap()
+        XCTAssertTrue(app.navigationBars["Book Club"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("book.li-emma").waitForExistence(timeout: 5), "a book with the tag")
+        XCTAssertFalse(app.element("book.li-dracula").exists, "a book without it")
+    }
+
     /// The leave/sign-out confirmation appears next to the button that asks
     /// for it, not somewhere else in Settings.
     func testSignOutConfirmationAppearsAtItsButton() {
@@ -918,6 +1006,48 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("library.grid").exists)
     }
 
+    /// A tag chosen in the sort-and-filter menu narrows the books, works
+    /// with the filter, is cleared by All Tags, and is kept across a
+    /// relaunch.
+    func testLibraryFiltersByATagWithTheFilterAndRemembersIt() {
+        var app = launchHome()
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        let options = app.element("library.options")
+        func choose(tag: String) {
+            options.tap()
+            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tag'")).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5), "the menu has a Tag row")
+            row.tap()
+            XCTAssertTrue(app.buttons[tag].waitForExistence(timeout: 5), "the Tag menu lists \(tag)")
+            app.buttons[tag].tap()
+        }
+
+        choose(tag: "Kids")
+        XCTAssertTrue(options.waitForValue("Title, All, Kids", timeout: 5))
+        XCTAssertTrue(app.element("book.li-the-adventures-of-tom-sawyer").waitForExistence(timeout: 5), "a book tagged Kids")
+        XCTAssertFalse(app.element("book.li-adventures-of-huckleberry-finn").exists, "an untagged book")
+
+        options.tap()
+        app.buttons["In Progress"].firstMatch.tap()
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5))
+        XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
+
+        choose(tag: "All Tags")
+        XCTAssertTrue(options.waitForValue("Title, In Progress", timeout: 5))
+        choose(tag: "Book Club")
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Book Club", timeout: 5))
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("book.li-emma").exists, "tagged, not in progress")
+
+        app.terminate()
+        app = XCUIApplication.demo(["-demo-keep"])
+        app.launch()
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.options").waitForValue("Title, In Progress, Book Club", timeout: 15), "kept across a relaunch")
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+    }
+
     func testSeriesDetailListsBooksInOrder() {
         let app = launchHome()
         app.tab("Library").tap()
@@ -982,6 +1112,22 @@ final class DemoUITests: XCTestCase {
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 12) + "rousseau")
         let authors = app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] 'Authors'")).firstMatch
         XCTAssertTrue(authors.waitForExistence(timeout: 5), "author section")
+    }
+
+    func testSearchFindsATagAndItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        // Search, as a listener does, so the keyboard is out of the way.
+        field.typeText("road trip\n")
+        XCTAssertTrue(app.element("book.li-treasure-island").waitForExistence(timeout: 5), "a book by its tag")
+        let tag = app.buttons.matching(NSPredicate(format: "label == 'Road Trip'")).firstMatch
+        for _ in 0..<6 where !(tag.exists && tag.isHittable) { app.swipeUp() }
+        XCTAssertTrue(tag.isHittable, "the tag under Tags")
+        tag.tap()
+        XCTAssertTrue(app.navigationBars["Road Trip"].waitForExistence(timeout: 5))
     }
 
     func testBookDetailPlaysAChapter() {

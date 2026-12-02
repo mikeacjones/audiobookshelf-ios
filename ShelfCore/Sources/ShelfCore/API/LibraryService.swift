@@ -223,6 +223,20 @@ public struct LibraryService: Sendable {
         let _: Answer = try await client.patch("/api/items/\(itemID)/media", body: update)
     }
 
+    /// Puts tag changes onto the book as the server has it now and sends
+    /// the result once. The server replaces the whole list, so sending a
+    /// list built from the library's copy would undo tags added elsewhere
+    /// since. Nothing is sent if the book cannot be read, or if the
+    /// changes leave its tags as they are. Returns the book's tags as the
+    /// server now has them.
+    public func saveTags(itemID: String, _ edit: TagEdit) async throws -> [String] {
+        let fresh = try await item(id: itemID).media.tags ?? []
+        let merged = edit.merged(onto: fresh)
+        guard merged != fresh else { return fresh }
+        try await applyMatch(itemID: itemID, MatchUpdate(tags: merged))
+        return merged
+    }
+
     /// Listening recorded without a live session (offline), as sessions.
     public func uploadLocalSessions(_ sessions: [LocalSessionPayload]) async throws -> LocalSessionsResponse {
         try await client.post("/api/session/local-all", body: LocalSessionsRequest(sessions: sessions))

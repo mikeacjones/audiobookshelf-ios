@@ -17,6 +17,13 @@ public struct MeResponse: Decodable, Sendable {
         public var update: Bool?
         /// May add files to the server, covers among them.
         public var upload: Bool?
+        /// False for an account limited to some tags, allowed or blocked.
+        public var accessAllTags: Bool?
+
+        /// May change a book's tags: `update`, and not limited by tag. A
+        /// limited account that took off the tag that lets it see a book
+        /// would lose the book, and be refused putting the tag back.
+        public var mayEditTags: Bool { update == true && accessAllTags != false }
     }
 
     public var progressByItem: [String: MediaProgress] {

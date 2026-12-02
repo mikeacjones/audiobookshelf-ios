@@ -54,6 +54,7 @@ struct BookDetailView: View {
                 ChapterSection(item: item, chapters: chapters(for: item))
                 BookmarkSection(item: item)
                 SeriesSection(item: item)
+                TagSection(tags: item.shownTags) { model.show(.tag($0)) }
                 DetailsFooter(item: item, details: details)
             }
             .padding()
@@ -72,6 +73,7 @@ struct BookDetailView: View {
                         Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                     }
                     Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
+                    EditTagsMenuItem(item: item)
                     FixMatchMenuItem(item: item)
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -192,9 +194,11 @@ private struct PeopleLinks: View {
 }
 
 /// Lays children out left to right at their own widths, wrapping to a new
-/// line when the next one does not fit, with each line centred.
+/// line when the next one does not fit, with each line centred or, with
+/// `centered` false, at the leading edge.
 private struct CenteredFlow: Layout {
     var spacing: CGFloat
+    var centered = true
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] {
         var rows: [(items: [(index: Int, size: CGSize)], width: CGFloat, height: CGFloat)] = []
@@ -222,7 +226,7 @@ private struct CenteredFlow: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
         for row in rows(subviews, width: bounds.width) {
-            var x = bounds.minX + (bounds.width - row.width) / 2
+            var x = bounds.minX + (centered ? (bounds.width - row.width) / 2 : 0)
             for item in row.items {
                 subviews[item.index].place(at: CGPoint(x: x, y: y + (row.height - item.size.height) / 2),
                                            proposal: ProposedViewSize(item.size))
@@ -666,6 +670,51 @@ private struct SeriesSection: View {
         if !others.isEmpty {
             Shelf(title: "More in the Series", items: others, id: "series")
                 .padding(.horizontal, -Spacing.l)
+        }
+    }
+}
+
+/// The book's tags as chips; a tap shows the books with that tag.
+private struct TagSection: View {
+    let tags: [String]
+    let show: (String) -> Void
+    @State private var showsAll = false
+
+    /// Chips shown before "N more", collapsed as `PeopleLinks` does.
+    static let collapsedCount = 6
+
+    var body: some View {
+        if !tags.isEmpty {
+            let collapses = tags.count > Self.collapsedCount + 1 && !showsAll
+            let shown = collapses ? Array(tags.prefix(Self.collapsedCount)) : tags
+            VStack(alignment: .leading, spacing: 0) {
+                SectionHeader(title: "Tags")
+                CenteredFlow(spacing: Spacing.s, centered: false) {
+                    ForEach(shown, id: \.self) { tag in
+                        Button(tag) { show(tag) }
+                            .buttonStyle(.bordered)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.small)
+                            .lineLimit(1)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                            .accessibilityHint("Shows books with this tag")
+                    }
+                    if collapses {
+                        Button("\(tags.count - shown.count) more") {
+                            withAnimation { showsAll = true }
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .accessibilityLabel("Show \(tags.count - shown.count) more tags")
+                        .accessibilityIdentifier("detail.moreTags")
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .card()
         }
     }
 }

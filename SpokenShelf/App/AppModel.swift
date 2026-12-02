@@ -12,6 +12,8 @@ enum Route: Hashable {
     case series(String)
     case author(String)
     case narrator(String)
+    /// The books carrying a tag, by its exact name.
+    case tag(String)
     case collection(String)
     /// Every saved account's library, side by side.
     case allAccounts
@@ -69,14 +71,21 @@ final class AppModel {
     var addingToList: LibraryItem?
     /// The book whose match is being fixed, while that sheet is up.
     var fixingMatch: LibraryItem?
+    /// The book whose tags are being edited, while that sheet is up.
+    var editingTags: LibraryItem?
     /// The player or a sheet is up, over whatever page the tabs show.
     /// Every full-screen cover and sheet `AppShell` presents belongs here.
-    var coversPages: Bool { isPlayerPresented || isSettingsPresented || addingToList != nil || fixingMatch != nil }
+    var coversPages: Bool {
+        isPlayerPresented || isSettingsPresented || addingToList != nil || fixingMatch != nil || editingTags != nil
+    }
     /// Showing how to put the app on a paired watch that lacks it.
     var isExplainingWatchInstall = false
     /// Whether the account may add files to the server, covers among
     /// them. Known offline too, from the last time the server said.
     private(set) var canUploadCovers = false
+    /// Whether the account may change a book's tags
+    /// (`MeResponse.Permissions.mayEditTags`). Known offline too.
+    private(set) var canEditTags = false
     /// Bumped to ask the Search tab to put the cursor in its field.
     var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
@@ -168,6 +177,8 @@ final class AppModel {
         self.auth = auth
         self.settings = settings
         self.cache = cache
+        let settingsDefaults = environment.settingsDefaults
+        cache.onTagsGone = { LibraryOptions.forget(tags: $1, libraryID: $0, defaults: settingsDefaults) }
         self.player = engine
         self.downloads = downloads
         self.downloadManager = manager
@@ -184,6 +195,7 @@ final class AppModel {
         // Known offline too, from the last time the server said.
         self.bookLists.canEditCollections = environment.defaults.bool(forKey: Self.canEditCollectionsKey)
         self.canUploadCovers = environment.defaults.bool(forKey: Self.canUploadCoversKey)
+        self.canEditTags = environment.defaults.bool(forKey: Self.canEditTagsKey)
         LibraryService.loadCoverRevisions(from: environment.defaults)
 
         engine.progressStore = progressStore
@@ -559,9 +571,14 @@ final class AppModel {
             canUploadCovers = mayUpload
             defaults.set(mayUpload, forKey: Self.canUploadCoversKey)
         }
+        if let permissions = me.permissions {
+            canEditTags = permissions.mayEditTags
+            defaults.set(canEditTags, forKey: Self.canEditTagsKey)
+        }
     }
 
     static let canEditCollectionsKey = "account.canEditCollections"
+    static let canEditTagsKey = "account.canEditTags"
     static let canUploadCoversKey = "account.canUploadCovers"
 
     // MARK: Fixing a book's match
@@ -581,6 +598,23 @@ final class AppModel {
         try await service.applyMatch(itemID: item.id, update)
         if update.url != nil { LibraryService.coverChanged(for: item.id, in: defaults) }
         await syncNow(full: true)
+    }
+
+    /// Saves tag changes to a book on the server and shows its tags as
+    /// the server now has them. Throws when the server does not take
+    /// them, or its answer does not arrive.
+    func setTags(_ edit: TagEdit, for item: LibraryItem) async throws {
+        await showSaved(tags: try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
+    }
+
+    /// Saved tags, shown wherever the book is: its row in its own
+    /// library, and the downloaded copy, which a book page shows for a
+    /// book outside the library on screen.
+    func showSaved(tags: [String], ofBook id: String) async {
+        await cache.setTags(tags, ofBook: id)
+        guard var copy = downloads.cachedItem(for: id) else { return }
+        copy.media.tags = tags
+        downloads.cacheMetadata(for: [copy])
     }
 
     // MARK: Playback actions
@@ -680,6 +714,8 @@ final class AppModel {
         systemSearch.forget()
         bookLists.canEditCollections = false
         defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        canEditTags = false
+        defaults.removeObject(forKey: Self.canEditTagsKey)
         canUploadCovers = false
         defaults.removeObject(forKey: Self.canUploadCoversKey)
         bookLists.refresh()
@@ -1007,6 +1043,7 @@ final class AppModel {
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
+                                 tag: options.tag(in: cache.tags),
                                  progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
             : []
         let home = homeSections()

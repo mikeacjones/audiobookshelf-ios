@@ -69,6 +69,19 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNil(item.seriesName, "Empty seriesName should be nil")
         XCTAssertEqual(item.duration, 23813.68, accuracy: 0.01)
         XCTAssertTrue(item.coverAvailable)
+        XCTAssertEqual(item.shownTags, ["Science"])
+    }
+
+    /// Tags may be edited with `update`, unless the account is limited
+    /// to some tags.
+    func test_permissionToEditTags() throws {
+        func mayEdit(_ permissions: String) throws -> Bool {
+            try decode(MeResponse.self, from: #"{"id":"u","username":"u","permissions":\#(permissions)}"#).permissions?.mayEditTags ?? false
+        }
+        XCTAssertTrue(try mayEdit(#"{"update":true,"accessAllTags":true}"#))
+        XCTAssertFalse(try mayEdit(#"{"update":true,"accessAllTags":false}"#))
+        XCTAssertFalse(try mayEdit(#"{"update":false,"accessAllTags":true}"#))
+        XCTAssertTrue(try mayEdit(#"{"update":true}"#), "a server that does not say is not limiting")
     }
 
     func test_paged_response_decodes() throws {

@@ -641,6 +641,20 @@ final class AppModelTests: XCTestCase {
         saved[book] = nil
         environment.settingsDefaults.set(saved, forKey: SpeedStore.speedKey)
     }
+
+    /// A downloaded book from a library not on screen shows its
+    /// downloaded copy; saved tags show on that copy too.
+    func test_savedTagsShowOnTheDownloadedCopyOfABookFromAnotherLibrary() async throws {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let elsewhere = ShelfCore.LibraryItem(id: "elsewhere", libraryId: "other", mediaType: "book", addedAt: 1, updatedAt: nil,
+                                    media: book.media, numFiles: nil, size: nil)
+        model.downloads.upsert(DownloadRecord(id: elsewhere.id, title: "", author: "", duration: 600, fileName: "b.m4a", remoteURL: "",
+                                              totalBytes: 1, downloadedBytes: 1, status: .completed, lastError: nil,
+                                              startedAt: Date(), completedAt: Date(), cachedItem: elsewhere))
+        defer { model.downloads.remove(id: elsewhere.id) }
+        await model.showSaved(tags: ["Saved"], ofBook: elsewhere.id)
+        XCTAssertEqual(model.downloads.cachedItem(for: elsewhere.id)?.shownTags, ["Saved"])
+    }
 }
 
 /// A book downloaded to this phone and never played on it, which another

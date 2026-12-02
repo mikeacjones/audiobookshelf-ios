@@ -26,10 +26,13 @@ final class LiveRedesignTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    private func signedInAuth() async throws -> AuthStore {
+    /// Signed in as the suite's user, or with `account` "2" or "3" as
+    /// `SPOKENSHELF_LIVE_USER2`/`PASS2` (`reader`) or `USER3` (`limited`).
+    private func signedInAuth(_ account: String = "") async throws -> AuthStore {
         let env = ProcessInfo.processInfo.environment
-        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"] else {
-            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run live server tests")
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER\(account)"],
+              let pass = env["SPOKENSHELF_LIVE_PASS\(account)"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER\(account)/PASS\(account) to run live server tests")
         }
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
         await auth.signIn(url: url, username: user, password: pass)
@@ -203,6 +206,56 @@ final class LiveRedesignTests: XCTestCase {
         let restored = try await service.item(id: before.id)
         XCTAssertEqual(restored.title, before.title)
         XCTAssertEqual(restored.seriesMemberships.map(\.name), before.seriesMemberships.map(\.name))
+        auth.signOut()
+    }
+
+    /// The server takes the tags `saveTags` sends and changes nothing
+    /// else on the book. The book's tags are put back afterwards.
+    func test_savedTagsReachTheServerAndChangeNothingElse() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
+        let before = try await service.item(id: XCTUnwrap(page.results.first).id)
+        let added = before.shownTags + ["SpokenShelf Test"]
+        let saved = try await service.saveTags(itemID: before.id, TagEdit(from: before.shownTags, to: added))
+        let after = try await service.item(id: before.id)
+        XCTAssertEqual(after.shownTags, added)
+        XCTAssertEqual(saved, after.media.tags, "the tags the app shows are the server's")
+        XCTAssertEqual(after.title, before.title)
+        XCTAssertEqual(after.authorName, before.authorName)
+        XCTAssertEqual(after.seriesMemberships.map(\.name), before.seriesMemberships.map(\.name))
+        try await service.applyMatch(itemID: before.id, MatchUpdate(tags: before.media.tags ?? []))
+        auth.signOut()
+    }
+
+    /// `reader`, without `update`, is not offered editing and is refused.
+    func test_anAccountThatMayNotUpdateIsRefusedSavingTags() async throws {
+        let auth = try await signedInAuth("2")
+        let service = LibraryService(client: auth.client)
+        let me = try await service.me()
+        XCTAssertEqual(me.permissions?.mayEditTags, false)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
+        let book = try XCTUnwrap(page.results.first)
+        do {
+            _ = try await service.saveTags(itemID: book.id, TagEdit(from: [], to: ["SpokenShelf Test"]))
+            XCTFail("the server took it")
+        } catch APIError.http(let status, _) {
+            XCTAssertEqual(status, 403)
+        }
+        auth.signOut()
+    }
+
+    /// `limited` may change books but sees only those tagged Classics, so
+    /// it is never offered tag editing.
+    func test_aTagLimitedAccountMayNotEditTags() async throws {
+        let auth = try await signedInAuth("3")
+        let permissions = try await LibraryService(client: auth.client).me().permissions
+        XCTAssertEqual(permissions?.update, true)
+        XCTAssertEqual(permissions?.mayEditTags, false)
         auth.signOut()
     }
 

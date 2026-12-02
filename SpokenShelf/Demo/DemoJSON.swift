@@ -114,7 +114,7 @@ extension DemoCatalog {
             "id": mediaID(book),
             "metadata": metadata,
             "coverPath": coverPath(of: book),
-            "tags": [String](),
+            "tags": book.tags,
         ]
         media.merge(counts(book)) { _, new in new }
         var item = top(book)
@@ -200,7 +200,7 @@ extension DemoCatalog {
             "id": mediaID(book),
             "libraryItemId": book.id,
             "coverPath": coverPath(of: book),
-            "tags": [String](),
+            "tags": book.tags,
             "audioFiles": files.map { audioFileJSON(book, $0) },
             "chapters": chaptersJSON(book),
             "ebookFile": NSNull(),
