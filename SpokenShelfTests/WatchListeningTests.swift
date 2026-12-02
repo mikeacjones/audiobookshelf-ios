@@ -392,11 +392,11 @@ final class WatchListeningTests: XCTestCase {
 
     /// Puts the first book on the watch, which has never played it, with
     /// the server holding the place another device reached in it.
-    private func bookHeardElsewhere() async throws -> (id: String, place: Double) {
+    private func bookHeardElsewhere(at place: (Double) -> Double = { ($0 / 2).rounded(.down) }) async throws -> (id: String, place: Double) {
         addTeardownBlock { DemoServer.reset() }
         let id = try await downloadedBook()
         let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
-        let place = (length / 2).rounded(.down)
+        let place = place(length)
         try await LibraryService(client: auth.client).updateProgress(
             itemId: id, update: MediaProgressUpdate(duration: length, currentTime: place, progress: place / length))
         // A rewind after a long pause is not what is being looked at.
@@ -526,6 +526,34 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, place - 30, accuracy: 2)
         let onServer = try await serverPlace(id)
         XCTAssertEqual(onServer, place - 30, accuracy: 2)
+    }
+
+    /// Made again from where the book stands, a skip back past 0:00 went
+    /// below it, and the chapter after that was the first.
+    func test_movesMadeBeforeTheServerSaysWhereTheBookStandsStayWithinTheBook() async throws {
+        let (id, _) = try await bookHeardElsewhere(at: { _ in 20 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        let second = try XCTUnwrap(listening.player.chapters.dropFirst().first)
+        listening.player.skipBackward(seconds: 30)
+        listening.player.nextChapter()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, second.start, accuracy: 1)
+    }
+
+    /// Made again near the end, skips past it took the book to its end,
+    /// and finished it.
+    func test_movesMadeBeforeTheServerSaysWhereTheBookStandsDoNotFinishIt() async throws {
+        let (id, place) = try await bookHeardElsewhere(at: { $0 - 60 })
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        for _ in 0..<3 { listening.player.skipForward(seconds: 30) }
+        listening.player.skipBackward(seconds: 10)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, min(place + 90, length) - 10, accuracy: 2)
     }
 
     /// Previous and next chapter step from where the book stands, not

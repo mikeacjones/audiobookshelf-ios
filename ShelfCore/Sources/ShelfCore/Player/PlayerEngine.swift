@@ -441,8 +441,11 @@ public final class PlayerEngine {
         guard let wait = unsettled, wait.id == hold else { return }
         unsettled = nil
         if let server, serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 {
-            let place = wait.moves.reduce(server.currentTime) { $1($0) ?? $0 }
-            seek(to: place, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
+            // Each move from where the one before left it, kept within the
+            // book as when it was made; never to the very end, which
+            // would finish a book the listener only skipped about in.
+            let place = wait.moves.reduce(server.currentTime) { inBook($1($0) ?? $0) }
+            seek(to: min(place, max(duration - 1, 0)), cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
         }
         if wait.saveAsked { requestSync() }
     }
@@ -883,7 +886,7 @@ public final class PlayerEngine {
         // AVPlayer throw.
         guard seconds.isFinite else { return }
         let from = currentTime
-        let clamped = min(max(seconds, 0), max(duration, 0))
+        let clamped = inBook(seconds)
         currentTime = clamped
         if let item = loadedItem {
             // An undo is recorded too, so the undo can itself be undone.
@@ -945,6 +948,8 @@ public final class PlayerEngine {
         unsettled?.moves.append(target)
         move(to: to, cause: cause)
     }
+
+    private func inBook(_ time: Double) -> Double { min(max(time, 0), max(duration, 0)) }
 
     public func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
 
