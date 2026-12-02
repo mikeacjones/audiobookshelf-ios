@@ -101,25 +101,22 @@ public final class WatchListening {
     /// the room it takes or has reserved, and how far one under way has
     /// got.
     public var storageReport: WatchStorageReport {
-        // A download the phone asked for that stopped here is answered as
-        // a refusal of that asking, with why: the phone offers to retry
-        // or cancel it, and a new asking resumes it (`carryOutOnce`).
-        let stopped = downloads.records.values.compactMap { record -> (String, WatchStorageReport.Refusal)? in
-            guard let asked = wantedByPhone[record.id], record.status == .failed || record.status == .paused else { return nil }
-            return (record.id, .init(asked: asked, reason: record.status == .paused ? "Paused on your watch" : record.lastError ?? "The download failed"))
+        // A download the phone asked for that failed here is answered as
+        // a refusal of that asking, with why: the phone offers Retry and
+        // Cancel, and a new asking resumes it (`carryOutOnce`).
+        let failed = downloads.records.values.compactMap { record -> (String, WatchStorageReport.Refusal)? in
+            guard record.status == .failed, let asked = wantedByPhone[record.id] else { return nil }
+            return (record.id, .init(asked: asked, reason: record.lastError ?? "The download failed"))
         }
         return WatchStorageReport(
             books: downloads.records.values.map { record in
                 let done = record.status == .completed
-                // A figure only while the download runs: a failed or
-                // paused one is not getting anywhere.
-                let running = record.status == .queued || record.status == .downloading
                 return .init(id: record.id, title: record.title,
                              bytes: done ? record.downloadedBytes : max(record.totalBytes ?? 0, record.downloadedBytes),
-                             isComplete: done, progress: running ? record.progress : nil)
+                             isComplete: done, progress: record.isActive ? record.progress : nil)
             },
             policy: storagePolicy,
-            refused: refused.merging(stopped) { kept, _ in kept },
+            refused: refused.merging(failed) { kept, _ in kept },
             dropped: dropped,
             carriedOut: carriedOutRevision
         )
@@ -169,12 +166,9 @@ public final class WatchListening {
 
     private func carryOutOnce(_ requests: WatchRequests) async {
         let wanted = Dictionary(requests.wanted.map { ($0.id, $0.asked) }, uniquingKeysWith: { _, later in later })
-        // Asked anew for a book whose download stopped here: the phone's
+        // Asked anew for a book whose download failed here: the phone's
         // Retry.
-        let retried = requests.wanted.filter { book in
-            let status = downloads.record(for: book.id)?.status
-            return (status == .failed || status == .paused) && wantedByPhone[book.id] != book.asked
-        }
+        let retried = requests.wanted.filter { downloads.record(for: $0.id)?.status == .failed && wantedByPhone[$0.id] != $0.asked }
         // Remembered for as long as the book is here, not only while
         // these requests ask for it: the phone may be on another account
         // for now, and a book taken off here meanwhile must still be

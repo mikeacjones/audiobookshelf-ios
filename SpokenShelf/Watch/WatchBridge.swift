@@ -118,7 +118,7 @@ final class WatchStorageOnPhone {
         case waiting
         case downloading
         case onWatch
-        /// Asked for and turned down, or its download there stopped, with
+        /// Asked for and turned down, or its download there failed, with
         /// the watch's reason.
         case refused(String)
     }
@@ -129,7 +129,7 @@ final class WatchStorageOnPhone {
         let wanted = requests.wanted.first { $0.id == id }
         // Refused, if that is the watch's answer to this asking and not
         // to an earlier one: it could not take the book, or its download
-        // there stopped.
+        // there failed.
         if let wanted, let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
         if book != nil { return .downloading }
         return wanted == nil ? .notOnWatch : .waiting

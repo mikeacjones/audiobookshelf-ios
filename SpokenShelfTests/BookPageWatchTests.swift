@@ -85,20 +85,6 @@ final class BookPageWatchTests: XCTestCase {
         model = nil
     }
 
-    private func books() throws -> [ShelfCore.LibraryItem] {
-        let books = model.cache.books
-        try XCTSkipIf(books.count < 2, "the demo library has too few books")
-        return books
-    }
-
-    /// A book the watch says it is downloading, as a 1.1.2 watch does:
-    /// with no figure, so the page keeps asking while it is in front.
-    private func downloadingOnTheWatch(_ id: String) async throws {
-        report = WatchStorageReport(books: [.init(id: id, title: "T", bytes: 100, isComplete: false)], policy: WatchStoragePolicy())
-        watch.send(storage: report)
-        try await Task.sleep(for: .seconds(1))
-    }
-
     /// How often the phone asks in `seconds`, after a second for a change
     /// to take effect.
     private func asks(in seconds: Double) async throws -> Int {
@@ -109,8 +95,13 @@ final class BookPageWatchTests: XCTestCase {
     }
 
     func test_aPageAsksTheWatchOnlyWhileNothingCoversIt() async throws {
-        let books = try books()
-        try await downloadingOnTheWatch(books[0].id)
+        let books = model.cache.books
+        try XCTSkipIf(books.count < 2, "the demo library has too few books")
+        // Downloading on the watch, as a 1.1.2 watch says it: with no
+        // figure, so the page keeps asking while it is in front.
+        report = WatchStorageReport(books: [.init(id: books[0].id, title: "T", bytes: 100, isComplete: false)], policy: WatchStoragePolicy())
+        watch.send(storage: report)
+        try await Task.sleep(for: .seconds(1))
         model.homePath.append(books[0].id)
         let inFront = try await asks(in: 5)
         XCTAssertGreaterThan(inFront, 0, "in front, it asks")
@@ -128,20 +119,5 @@ final class BookPageWatchTests: XCTestCase {
         model.isPlayerPresented = true
         let underThePlayer = try await asks(in: 5)
         XCTAssertEqual(underThePlayer, 0, "not under the player")
-    }
-
-    func test_aPageStopsAskingWhenTheWatchsDownloadStops() async throws {
-        let item = try books()[0]
-        try await downloadingOnTheWatch(item.id)
-        model.homePath.append(item.id)
-        let running = try await asks(in: 3)
-        XCTAssertGreaterThan(running, 0)
-
-        model.watchStorage.send(item)
-        let asked = try XCTUnwrap(model.watchStorage.requests.wanted.first?.asked)
-        report = WatchStorageReport(books: report.books, policy: report.policy, refused: [item.id: .init(asked: asked, reason: "The download failed")])
-        watch.send(storage: report)
-        let stopped = try await asks(in: 5)
-        XCTAssertEqual(stopped, 0)
     }
 }

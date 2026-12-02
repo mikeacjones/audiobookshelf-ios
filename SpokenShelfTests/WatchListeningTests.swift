@@ -52,22 +52,20 @@ final class WatchListeningTests: XCTestCase {
                        downloadedBytes: 37, status: status, lastError: lastError, startedAt: Date(), completedAt: nil)
     }
 
-    /// The phone shows a figure as a download moving: one that failed or
-    /// is paused has none to show.
+    /// The phone shows a figure as a download moving: one that failed has
+    /// none to show.
     func test_onlyARunningDownloadReportsHowFarItHasGot() {
-        for (id, status) in [("running", DownloadRecord.Status.downloading), ("failed", .failed), ("paused", .paused)] {
-            listening.downloads.upsert(record(id, status))
-        }
+        listening.downloads.upsert(record("running", .downloading))
+        listening.downloads.upsert(record("failed", .failed))
         let progress = Dictionary(uniqueKeysWithValues: listening.storageReport.books.map { ($0.id, $0.progress) })
         XCTAssertEqual(progress["running"], 0.37)
         XCTAssertEqual(progress["failed"], .some(nil))
-        XCTAssertEqual(progress["paused"], .some(nil))
     }
 
-    /// A download the phone asked for that fails or is paused here: the
-    /// phone is told why, against the asking it was, which also makes the
-    /// report news to send; asked anew, the watch resumes it.
-    func test_aStoppedDownloadIsAnsweredAsARefusalAndResumedWhenAskedAnew() async throws {
+    /// A download the phone asked for that fails here: the phone is told
+    /// why, against the asking it was, which also makes the report news
+    /// to send; asked anew, the watch resumes it.
+    func test_aFailedDownloadIsAnsweredAsARefusalAndResumedWhenAskedAnew() async throws {
         let id = try await firstBookID()
         listening.downloads.upsert(record(id, .downloading))
         await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))
@@ -77,8 +75,6 @@ final class WatchListeningTests: XCTestCase {
         listening.downloads.upsert(record(id, .failed, lastError: "The network connection was lost."))
         XCTAssertEqual(listening.storageReport.refused[id], .init(asked: 1, reason: "The network connection was lost."))
         XCTAssertNotEqual(listening.storageReport.withoutFigures, running.withoutFigures, "a report the watch sends by itself")
-        listening.downloads.upsert(record(id, .paused))
-        XCTAssertEqual(listening.storageReport.refused[id]?.reason, "Paused on your watch")
 
         await listening.carryOut(WatchRequests(wanted: [book(id, asked: 2)], revision: 2))
         XCTAssertTrue(logContains("Download resumed"), "the phone's Retry")
