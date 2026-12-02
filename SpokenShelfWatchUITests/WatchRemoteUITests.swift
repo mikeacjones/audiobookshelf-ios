@@ -16,23 +16,8 @@ final class WatchRemoteUITests: XCTestCase {
         app.launch()
     }
 
-    /// Opens a shelf book's page. On a watch simulator that has only just
-    /// started, the first tap after launch is sometimes not delivered:
-    /// the row is there and nothing happens. So the tap is made until the
-    /// page opens, a few times at most; a row that never opens still
-    /// fails the test.
     @discardableResult
-    private func open(_ bookID: String) -> XCUIElement {
-        let row = app.buttons["watch.shelf.book.\(bookID)"]
-        XCTAssertTrue(row.waitForExistence(timeout: 15), "the shelf lists the book")
-        let play = app.buttons["watch.book.play"]
-        for _ in 0..<4 where !play.exists {
-            if row.exists, row.isHittable { row.tap() }
-            _ = play.waitForExistence(timeout: 5)
-        }
-        XCTAssertTrue(play.exists, "the book's page opened")
-        return play
-    }
+    private func open(_ bookID: String) -> XCUIElement { app.openBook(bookID) }
 
     /// Opens a shelf book and starts it "on the phone", which lands on
     /// Now Playing.
@@ -125,6 +110,143 @@ final class WatchRemoteUITests: XCTestCase {
         off.tap()
         let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: status)
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 10), .completed, "turning the timer off clears the line")
+    }
+}
+
+extension XCUIApplication {
+    /// Opens a shelf book's page. On a watch simulator that has only just
+    /// started, the first tap after launch is sometimes not delivered:
+    /// the row is there and nothing happens. So the tap is made until the
+    /// page opens, a few times at most; a row that never opens still
+    /// fails the test.
+    @discardableResult
+    func openBook(_ bookID: String) -> XCUIElement {
+        let row = buttons["watch.shelf.book.\(bookID)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 15), "the shelf lists the book")
+        let play = buttons["watch.book.play"]
+        let account = staticTexts["watch.account"]
+        for _ in 0..<8 where !play.exists {
+            // A row under the account line at the foot takes no tap
+            // there: it is scrolled up first.
+            if row.exists, account.exists, row.frame.maxY > account.frame.minY {
+                nudgeUp()
+            } else if row.exists, row.isHittable {
+                row.tap()
+            }
+            _ = play.waitForExistence(timeout: 5)
+        }
+        XCTAssertTrue(play.exists, "the book's page opened")
+        return play
+    }
+
+    /// Scrolls a fifth of the screen, held still before letting go: a
+    /// swipe flings a short list from its top to its end, past the rows
+    /// between.
+    func nudgeUp() {
+        coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            .press(forDuration: 0.1, thenDragTo: coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    /// Scrolls down until the element is among a lazy list's rows.
+    func scroll(to element: XCUIElement) {
+        for _ in 0..<10 where !element.exists { nudgeUp() }
+    }
+}
+
+/// What the shelf says about the watch itself: how books get onto it,
+/// which are there, why one cannot be downloaded, and where the Device
+/// Log is. The demo phone with `-demo-empty` publishes no books; with
+/// `-demo-watch` the watch holds books in each download state and waits
+/// for the phone to sign it in.
+@MainActor
+final class WatchShelfUITests: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+    }
+
+    private func launch(_ argument: String) {
+        app.launchArguments = ["-demo", argument]
+        app.launch()
+    }
+
+    /// Kept with the results, to look at each screen on each watch size.
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func value(_ element: XCUIElement) -> String { element.value as? String ?? "" }
+
+    func testAnEmptyShelfSaysHowToGetABookOnTheWatch() {
+        launch("-demo-empty")
+        let text = app.staticTexts["On your iPhone, start a book, or tap Apple Watch on a book's page to download it here."]
+        XCTAssertTrue(text.waitForExistence(timeout: 15), "the empty shelf names the iPhone's Apple Watch button")
+        capture("EmptyShelf")
+    }
+
+    func testDeviceLogIsTheLastRowOfStorage() {
+        launch("-demo-empty")
+        // With no books, the foot of the screen links to Storage.
+        let storage = app.buttons["watch.storage"]
+        XCTAssertTrue(storage.waitForExistence(timeout: 15))
+        storage.tap()
+        let empty = app.staticTexts["No books are on this watch."]
+        let log = app.buttons["watch.deviceLog"]
+        app.scroll(to: log)
+        for _ in 0..<2 where !log.isHittable { app.nudgeUp() }
+        XCTAssertTrue(log.isHittable, "Storage lists the Device Log")
+        XCTAssertGreaterThan(log.frame.minY, empty.frame.maxY, "below the books on the watch")
+        capture("StorageEnd")
+        log.tap()
+        XCTAssertTrue(app.buttons["watch.deviceLog.check"].waitForExistence(timeout: 10), "the Device Log opened")
+    }
+
+    func testShelfRowsMarkTheBooksOnTheWatch() {
+        launch("-demo-watch")
+        let pride = app.buttons["watch.shelf.book.pride"]
+        XCTAssertTrue(pride.waitForExistence(timeout: 15))
+        capture("ShelfMarks")
+        XCTAssertFalse(value(app.buttons["watch.shelf.book.island"]).contains("download"), value(app.buttons["watch.shelf.book.island"]))
+        XCTAssertTrue(value(pride).hasSuffix(", downloaded"), value(pride))
+        let holmes = app.buttons["watch.shelf.book.holmes"]
+        app.scroll(to: holmes)
+        XCTAssertTrue(value(holmes).hasSuffix(", downloading, 40 percent"), value(holmes))
+
+        // Books on the watch that the phone's shelf does not list.
+        let dracula = app.buttons["watch.onWatch.book.dracula"]
+        app.scroll(to: dracula)
+        XCTAssertEqual(value(dracula), "download failed")
+        let emma = app.buttons["watch.onWatch.book.emma"]
+        app.scroll(to: emma)
+        XCTAssertEqual(value(emma), "download paused")
+        // To the end of the list, where no row is under the account line.
+        for _ in 0..<3 { app.nudgeUp() }
+        capture("OnThisWatchMarks")
+        XCTAssertFalse(app.buttons["watch.deviceLog"].exists, "the Device Log is not on the shelf")
+    }
+
+    func testABookPageSaysWhyItCannotBeDownloadedWhileSignedOut() {
+        launch("-demo-watch")
+        app.openBook("island")
+        let line = app.descendants(matching: .any)["watch.book.downloadBlocked"]
+        app.scroll(to: line)
+        app.nudgeUp()
+        capture("SignedOutBook")
+        XCTAssertEqual(line.label, "Bring your iPhone near to download to this watch.")
+    }
+
+    func testABookOnTheWatchGetsNoSignedOutLine() {
+        launch("-demo-watch")
+        app.openBook("pride")
+        let chapters = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "watch.book.chapter."))
+        app.scroll(to: chapters.firstMatch)
+        XCTAssertTrue(chapters.firstMatch.exists, "scrolled past where the line would be")
+        XCTAssertFalse(app.descendants(matching: .any)["watch.book.downloadBlocked"].exists, "a book already here is left as it was")
     }
 }
 

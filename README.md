@@ -72,7 +72,7 @@ Pull requests run the unit tests and the UI smoke tests (`.github/workflows/ci.y
 
 ### Watch app
 
-Launch the watch app with `-demo` to run it with no iPhone: a scripted phone in memory (`SpokenShelfWatch/Demo/DemoPhone.swift`) publishes a small shelf and answers the controls, through the same link code the real phone uses. The watch UI tests run this way.
+Launch the watch app with `-demo` to run it with no iPhone: a scripted phone in memory (`SpokenShelfWatch/Demo/DemoPhone.swift`) publishes a small shelf and answers the controls, through the same link code the real phone uses. The watch UI tests run this way. With it, `-demo-empty` gives the phone an empty shelf, and `-demo-watch` puts books on the watch in each download state, with the watch waiting for the phone to sign it in.
 
 To try the real link, use a paired pair of simulators (`xcrun simctl list pairs`): run the iPhone app on the phone (with `-demo` for a library) and the watch app on its watch. One UI test drives that end to end and is skipped unless asked for; the iPhone app must already be running on the paired phone:
 
@@ -86,7 +86,7 @@ The watch signs in for itself: when the iPhone app is signed in with a password,
 
 Once signed in, a book's page on the watch offers "Download to Watch" and then "Play on Watch": the watch downloads straight from the server with its own background `URLSession` and plays with its own player, phone not needed, and its listening is sent to the server when it can be reached. That player has its own speed (starting at the phone's for the book) and sleep timer, and is published to the system's Now Playing, which is how headphone presses reach it. `WatchLiveServerUITests` drives that against a real server when given `TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER` and `_PASS` (the watch signs in directly; debug builds only).
 
-"Device Log", at the foot of the Shelf, lists what the watch did while downloading and playing (transfer times and speeds, audio route changes, interruptions) and has a "Check Server" button that records how the watch reaches the server right now. The same lines reach the iPhone's diagnostics export when it is in reach. It is how the questions only a real watch can answer get answered.
+"Device Log", the last row of the Shelf's Storage screen, lists what the watch did while downloading and playing (transfer times and speeds, audio route changes, interruptions) and has a "Check Server" button that records how the watch reaches the server right now. The same lines reach the iPhone's diagnostics export when it is in reach. It is how the questions only a real watch can answer get answered.
 
 The simulators carry the shelf, the player state and commands. They do not deliver file transfers, so covers (sent with `WCSession.transferFile`) only show on real devices; `log stream --predicate 'category == "watchlink"'` shows each cover being sent and received.
 
