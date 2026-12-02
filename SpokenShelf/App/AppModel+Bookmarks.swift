@@ -103,7 +103,8 @@ extension AppModel {
     /// or when its download ends, which is asked for unless it is already
     /// on its way (asking again would start it over). Once asked, that
     /// happens whichever screen is showing: the wait is the model's, kept
-    /// in memory, and only `settleTranscriptions` or signing out ends it.
+    /// in memory, and ends only as `settleTranscriptions`,
+    /// `failTranscriptions(awaiting:)` or signing out ends it.
     func transcribeWhenDownloaded(_ bookmark: Bookmark) {
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
         guard let item = knownBook(id: bookmark.libraryItemId) else {
