@@ -646,12 +646,9 @@ enum DiagnosticsExport {
 /// waiting.
 private struct WatchStorageSettingsView: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.scenePhase) private var scenePhase
     /// When the watch was last asked how far it has got: a figure older
     /// than ten seconds by this is no longer shown.
     @State private var now = Date()
-    /// False while a picker is pushed over this page.
-    @State private var isShown = false
 
     var body: some View {
         let storage = model.watchStorage
@@ -659,7 +656,6 @@ private struct WatchStorageSettingsView: View {
         let policy = storage.policy
         let books = storage.books
         let kept = model.watchLists.listIDs.compactMap { model.bookLists.list(id: $0) }
-        let asksWatch = isShown && scenePhase == .active && books.contains { storage.state(of: $0.id) == .downloading }
         ThemedForm {
             if storage.needsWatchApp {
                 Section {
@@ -740,21 +736,8 @@ private struct WatchStorageSettingsView: View {
         .toolbar {
             if !books.isEmpty || !kept.isEmpty { EditButton() }
         }
-        .onAppear {
-            isShown = true
-            storage.refresh()
-        }
-        .onDisappear { isShown = false }
-        // As on a book's page: the watch says how far it has got only
-        // when asked, so it is asked while a download is in front.
-        .task(id: asksWatch) {
-            guard asksWatch else { return }
-            while !Task.isCancelled {
-                storage.refresh()
-                now = .now
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
+        .onAppear { storage.refresh() }
+        .asksWatchForProgress(while: books.contains { storage.state(of: $0.id) == .downloading }, now: $now)
     }
 }
 

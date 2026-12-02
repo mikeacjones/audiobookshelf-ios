@@ -70,7 +70,7 @@ Books…" or "Add List…".
 **How do I take a book off my watch?**
 Choose "Remove from Apple Watch" from the same menu, or "Cancel Download to
 Apple Watch" while the book is still waiting. Settings, Apple Watch lists
-the books on your watch; swipe one, or tap Edit, to remove it.
+the books on your watch.
 
 ## Privacy
 

@@ -186,6 +186,42 @@ extension AppModel {
     }
 }
 
+extension View {
+    /// Asks the watch every two seconds how far it has got, while
+    /// `downloading` and this page is in front with the app active, and
+    /// sets `now` at each asking so a figure gone stale stops showing.
+    /// The watch reports progress only when asked, so it sends nothing
+    /// unless a page showing its download is in front. Out of reach,
+    /// asking sends nothing either.
+    func asksWatchForProgress(while downloading: Bool, now: Binding<Date>) -> some View {
+        modifier(WatchProgressAsking(downloading: downloading, now: now))
+    }
+}
+
+private struct WatchProgressAsking: ViewModifier {
+    let downloading: Bool
+    @Binding var now: Date
+    @Environment(AppModel.self) private var model
+    @Environment(\.scenePhase) private var scenePhase
+    /// False while another page is pushed over this one.
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        let asks = downloading && isShown && scenePhase == .active
+        content
+            .onAppear { isShown = true }
+            .onDisappear { isShown = false }
+            .task(id: asks) {
+                guard asks else { return }
+                while !Task.isCancelled {
+                    model.watchStorage.refresh()
+                    now = .now
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+    }
+}
+
 /// Where a book stands with the Apple Watch, beside its download mark:
 /// tinted once it is there, grey while it is on its way, orange when it
 /// could not download there (turned down, or its download failed),

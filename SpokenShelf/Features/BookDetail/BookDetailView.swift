@@ -313,19 +313,15 @@ private struct DownloadRow: View {
     @Environment(AppModel.self) private var model
     @Environment(DownloadStore.self) private var downloads
     @Environment(\.dynamicTypeSize) private var typeSize
-    @Environment(\.scenePhase) private var scenePhase
     /// When the watch was last asked how far it has got: a figure older
     /// than ten seconds by this is no longer shown.
     @State private var now = Date()
-    /// False while another page is pushed over this one.
-    @State private var isShown = false
 
     var body: some View {
         let watch = model.watchStorage
         let showsWatch = model.showsWatchBooks
         let watchState = model.watchState(of: item.id)
         let watchProgress = watch.progress(of: item.id, now: now)
-        let asksWatch = watchState == .downloading && isShown && !model.coversPages && scenePhase == .active
         let record = downloads.record(for: item.id)
         let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.s)) : AnyLayout(HStackLayout(spacing: Spacing.s))
         VStack(alignment: .leading, spacing: Spacing.s) {
@@ -361,20 +357,8 @@ private struct DownloadRow: View {
                 TipView(WatchInstallTip()) { _ in model.isExplainingWatchInstall = true }
             }
         }
-        // The watch reports how far it has got only when asked, so it
-        // sends nothing unless a page showing its download is in front:
-        // not under another page, the player or a sheet, nor with the app
-        // in the background. Out of reach, asking sends nothing either.
-        .onAppear { isShown = true }
-        .onDisappear { isShown = false }
-        .task(id: asksWatch) {
-            guard asksWatch else { return }
-            while !Task.isCancelled {
-                watch.refresh()
-                now = .now
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
+        // Not under the player or a sheet either.
+        .asksWatchForProgress(while: watchState == .downloading && !model.coversPages, now: $now)
         .animation(.default, value: record?.status)
     }
 }
