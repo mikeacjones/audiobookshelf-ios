@@ -591,8 +591,9 @@ public final class DownloadManager {
         else { return nil }
         // Only the part's transfer as it is now keeps the answer: one
         // stopped meanwhile, as for a sign-out, asked under that sign-in
-        // even when the book holds no token to show it ended.
-        guard running[key] == taskID else { return "Bearer \(token)" }
+        // even when the book holds no token to show it ended. A part with
+        // none recorded is one not yet taken back after a relaunch.
+        guard (running[key] ?? taskID) == taskID else { return "Bearer \(token)" }
         // Nor does the answer replace a token the book was given in that
         // time, by a resume or another part's 401: that one is newer, and
         // is the one sent, so a 401 here refreshes what was sent.

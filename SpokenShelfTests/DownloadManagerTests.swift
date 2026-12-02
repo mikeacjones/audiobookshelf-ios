@@ -369,6 +369,27 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer new-session")
     }
 
+    /// After a relaunch a transfer can be let go before the manager has
+    /// taken it back. Its token was not kept, so its 401 refreshed
+    /// nothing and the retry was sent the token just refused.
+    func test_aTokenAnsweredBeforeARelaunchedTransferIsTakenBackIsKept() async throws {
+        let first = await makeManager()
+        try start(first, "book", parts: 1, token: "token-1")
+        let transfer = try onlyTask("book")
+        let relaunched = FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging"), firstID: 500)
+        relaunched.existing = [DownloadTransportTask(id: transfer, tag: TaskTag(recordID: "book", partIndex: 1).encoded)]
+        store = DownloadStore(directory: store.directory)
+        transport = relaunched
+        let manager = DownloadManager(store: store, transport: relaunched, refreshToken: { rejected in rejected == nil ? "token-1" : "token-2" },
+                                      retryDelay: { _ in 0 }, relaunchGrace: 0)
+        XCTAssertEqual(manager.activeTransferCount, 0, "taken back already")
+        _ = await relaunched.letGo(transfer)
+        await settle()
+        relaunched.finish(transfer, bytes: 10, status: 401)
+        await waitUntil("the part to start again") { relaunched.started.count == 1 }
+        XCTAssertEqual(relaunched.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer token-2")
+    }
+
     /// Another part's 401 refreshed the token while this transfer's was
     /// fetched. This one was sent the older token, so its own 401 would
     /// have refreshed the newer one, needlessly, a second time.
