@@ -73,7 +73,6 @@ python3 -I "$HERE/server_state.py" "$SERVER" "$ROOT_PASSWORD" "$LISTENER" "$LIST
 
 python3 -I "$HERE/slow_proxy.py" "$PROXY_PORT" "${SERVER##*:}" "$DOWNLOAD_RATE" >/dev/null 2>&1 &
 PROXY=$!
-OWN="$OWN $PROXY"
 until [ "$(listener)" = "$PROXY" ]; do
   kill -0 "$PROXY" 2>/dev/null || { echo "The download proxy could not listen on 127.0.0.1:$PROXY_PORT" >&2; exit 1; }
   sleep 0.2
@@ -84,4 +83,4 @@ export TEST_RUNNER_SCREENSHOT_SERVER_URL="http://127.0.0.1:$PROXY_PORT"
 export TEST_RUNNER_SCREENSHOT_SERVER_USER="$LISTENER"
 export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$LISTENER_PASSWORD"
 echo "Server: $SERVER (root / $ROOT_PASSWORD)  Sign in: http://127.0.0.1:$PROXY_PORT ($LISTENER / $LISTENER_PASSWORD)" >&2
-run_command "$@"
+"$@"

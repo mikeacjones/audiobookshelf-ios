@@ -11,22 +11,12 @@ RUN="spokenshelf.run=$$/$(started $$)"
 
 # What the script itself started (the command, the screenshot proxy) goes
 # first: a run ending on a signal must not leave it going against servers
-# that are about to go. Only these pids: after an `exec`, the script's
+# that are about to go. Only its own jobs: after an `exec`, the script's
 # shell may have other children that are not the run's.
-OWN=
 end_run() {
-  # shellcheck disable=SC2086 # one pid a word
-  [ -z "$OWN" ] || kill -TERM $OWN 2>/dev/null || true
+  # shellcheck disable=SC2046 # one pid a word
+  kill -TERM $(jobs -p) 2>/dev/null || true
   docker ps -aq --filter "label=$RUN" | xargs docker rm -f -v >/dev/null
-}
-
-# Runs the command with this shell's input and returns its status. In the
-# background so that its pid is known, and a signal ends the script (and,
-# through end_run, the command) at once.
-run_command() { # command [args...]
-  "$@" <&0 &
-  OWN="$OWN $!"
-  wait $!
 }
 
 # By container id only, the label read from that id: nothing in a label
