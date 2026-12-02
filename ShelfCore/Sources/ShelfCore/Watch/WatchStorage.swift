@@ -73,10 +73,11 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
     /// Largest first.
     public var books: [Book]
     public var policy: WatchStoragePolicy
-    /// An asking the watch could not meet, and why in a sentence (over
-    /// the limit, no room, not found).
+    /// An asking the watch could not meet, or a download that failed
+    /// there, and why in a sentence (over the limit, no room, not found).
     public struct Refusal: Codable, Equatable, Sendable {
-        /// The `WatchRequests.Book.asked` it answers.
+        /// The `WatchRequests.Book.asked` it answers, or 0 for a download
+        /// the listener started on the watch, which no asking numbers.
         public var asked: Int
         public var reason: String
 
@@ -86,7 +87,8 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         }
     }
 
-    /// Books the phone asked for that the watch could not take.
+    /// Books the phone asked for that the watch could not take, and
+    /// books whose download failed there.
     public var refused: [String: Refusal]
     /// Books the phone asked for that the listener has since taken off
     /// the watch there, or that the watch removed as finished, each with
