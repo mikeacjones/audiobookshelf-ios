@@ -100,7 +100,7 @@ Live server tests in the unit suite (sign-in, token refresh, multi-file playback
 
 ### Local test servers
 
-The one way to run against live servers is `scripts/live_servers.sh run <command>`. It starts two fresh Audiobookshelf servers in Docker on free ports, runs the command with those variables set to them, and removes both with all their data when the command ends, however it ends; a run killed outright is cleaned up by the next one.
+The one way to run against live servers is `scripts/live_servers.sh run <command>`. It starts two fresh Audiobookshelf servers in Docker on free ports, runs the command with those variables set to them, and removes both with all their data when the command ends, however it ends; a run killed outright is cleaned up by the next one. A run that ends on a signal stops the command too, but not anything the command left running in the background.
 
 ```sh
 scripts/live_servers.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \

@@ -122,4 +122,4 @@ export TEST_RUNNER_SPOKENSHELF_LIVE2_URL="$URL_B"
 export TEST_RUNNER_SPOKENSHELF_LIVE2_USER=root
 export TEST_RUNNER_SPOKENSHELF_LIVE2_PASS="$PASSWORD"
 echo "Server A: $URL_A (root, reader, limited)  Server B: $URL_B (root)  password $PASSWORD" >&2
-"$@"
+run_command "$@"
