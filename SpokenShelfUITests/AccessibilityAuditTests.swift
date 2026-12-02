@@ -17,7 +17,13 @@ final class AccessibilityAuditTests: XCTestCase {
     /// `testLargestTextSizeScreens` instead, by screenshot.
     static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait]
 
-    private func audit(_ app: XCUIApplication, _ screen: String) throws {
+    /// Whether the tabs, toolbar and clock are a rail at the side (iPhone
+    /// Duo's outer display) rather than bars.
+    private var sideRail = false
+
+    /// `clockAlone`: a screen with none of its own controls in the side
+    /// rail, which leaves the system clock there by itself.
+    private func audit(_ app: XCUIApplication, _ screen: String, clockAlone: Bool = false) throws {
         var unplaced: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
             // Ignore issues in system-drawn views we don't control (the
@@ -57,8 +63,14 @@ final class AccessibilityAuditTests: XCTestCase {
         // text that was only half under the bar is not.
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
+        let clockInRail = sideRail && clockAlone
         try app.performAccessibilityAudit(for: .elementDetection) { issue in
-            if issue.element == nil { XCTFail("\(screen): \(issue.compactDescription), also with the page moved") }
+            // Alone in the rail, the system clock reads to the audit as
+            // the app's text with nothing behind it; with the status bar
+            // hidden the player passes.
+            if issue.element == nil, !clockInRail {
+                XCTFail("\(screen): \(issue.compactDescription), also with the page moved")
+            }
             return true
         }
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 90)))
@@ -69,6 +81,7 @@ final class AccessibilityAuditTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         try audit(app, "Home")
+        sideRail = app.tab("Home").frame.minX > app.frame.midX
 
         app.tab("Library").tap()
         if !app.element("library.grid").waitForExistence(timeout: 5) { app.tab("Library").tap() }
@@ -84,10 +97,10 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("mini.playPause").tap()
         app.element("mini.player").tap()
         XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
-        try audit(app, "Player")
+        try audit(app, "Player", clockAlone: true)
         app.element("player.bookmark").tap()
         XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5))
-        try audit(app, "Bookmarks sheet")
+        try audit(app, "Bookmarks sheet", clockAlone: true)
         app.element("bookmarks.close").tap()
         app.element("player.dismiss").tap()
 
@@ -117,7 +130,9 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("library.bookmarksButton").tap()
         XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
         try audit(app, "Bookmarks")
-        app.navigationBars.buttons.firstMatch.tap()
+        // Back by the tab: on iPhone Duo's outer display the back button
+        // is in the side rail, not the navigation bar.
+        app.tab("Library").tap()
         // Lists, a list's page, and the Add to Playlist sheet.
         app.buttons["Lists"].firstMatch.tap()
         XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
@@ -127,7 +142,7 @@ final class AccessibilityAuditTests: XCTestCase {
             aList.tap()
             XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 5))
             try audit(app, "List page")
-            app.navigationBars.buttons.firstMatch.tap()
+            app.tab("Library").tap()
         }
         app.buttons["Books"].firstMatch.tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 5))
