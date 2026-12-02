@@ -85,6 +85,22 @@ final class LiveRedesignTests: XCTestCase {
         auth.signOut()
     }
 
+    /// A book's genres reach the library as the server has them
+    /// (`scripts/live_servers.sh` seeds them on server A).
+    func test_aSyncBringsTheBooksGenres() async throws {
+        let auth = try await signedInAuth()
+        let service = LibraryService(client: auth.client)
+        let database = try LibraryDatabase.temporary()
+        _ = try await LibrarySync(database: database).sync(service: service)
+        let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir))
+        let book = try XCTUnwrap(cache.books.first { $0.title == "Pride and Prejudice" })
+        let onServer = try await service.item(id: book.id)
+        XCTAssertEqual(book.shownGenres, ["Classics", "Romance"])
+        XCTAssertEqual(book.shownGenres, onServer.media.metadata.genres)
+        XCTAssertEqual(cache.genres.names, ["Classics", "Mystery", "Romance", "Short Stories"])
+        auth.signOut()
+    }
+
     /// A session's close reaches the server and its answer is lost, so
     /// the phone still holds that listening as unsent; or the close never
     /// arrived. Sent again later, the time is counted once either way.

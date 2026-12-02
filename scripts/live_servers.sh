@@ -34,18 +34,20 @@ trap end_run EXIT
 name() { echo "spokenshelf-live-$$-$1"; }
 
 # A book a line: its server; its folder, which the server reads as
-# Author/Title or Author/Series/"N - Title"; its number of files; its tags.
+# Author/Title or Author/Series/"N - Title"; its number of files; its tags;
+# its genres. A book seeded without genres has none: the server reads them
+# only from an audio file's genre tag, and the clip has none.
 # One title is on both servers. A's Sherlock Holmes is six files and over
 # ten minutes long: the live tests want a book with three or more files
 # and one longer than ten minutes. Every file is the demo library's
 # public-domain Pride and Prejudice clip (SpokenShelf/Demo/SOURCES.md); the
 # other titles are test data, not credits. Every cover is the app's icon.
-BOOKS='a|Jane Austen/Pride and Prejudice|1|Classics,Romance,Book Club
-a|Arthur Conan Doyle/Sherlock Holmes/1 - A Study in Scarlet|1|
-a|Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes|6|Classics,Mystery
-b|Jane Austen/Emma|1|Classics,Romance
-b|Jane Austen/Persuasion|1|
-b|Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes|2|Mystery,Short Stories'
+BOOKS='a|Jane Austen/Pride and Prejudice|1|Classics,Romance,Book Club|Classics,Romance
+a|Arthur Conan Doyle/Sherlock Holmes/1 - A Study in Scarlet|1||Mystery
+a|Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes|6|Classics,Mystery|Mystery,Short Stories
+b|Jane Austen/Emma|1|Classics,Romance|Classics,Romance
+b|Jane Austen/Persuasion|1||
+b|Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes|2|Mystery,Short Stories|Mystery'
 clip=demo-audio-pride-and-prejudice.m4a
 
 for s in a b; do
@@ -95,13 +97,14 @@ setup() { # address library-name server
     items=$(curl -fsS "$base/api/libraries/$lib/items" -H "Authorization: Bearer $t")
     total=$(jq -r ".results | length" <<<"$items")
   done
-  grep "^$3|.*|.*|." <<<"$BOOKS" | while IFS='|' read -r _ dir _ tags; do
+  grep "^$3|" <<<"$BOOKS" | while IFS='|' read -r _ dir _ tags genres; do
+    [ -n "$tags$genres" ] || continue
     title=${dir##*/}; title=${title#* - }
     id=$(jq -r --arg title "$title" '.results[] | select(.media.metadata.title == $title) | .id' <<<"$items")
-    [ -n "$id" ] || { echo "Server $3 ($base) has no book titled \"$title\" to tag" >&2; exit 1; }
+    [ -n "$id" ] || { echo "Server $3 ($base) has no book titled \"$title\" to label" >&2; exit 1; }
     curl -fsS -X PATCH "$base/api/items/$id/media" \
       -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
-      -d "$(jq -cn --arg t "$tags" '{tags: ($t / ",")}')" >/dev/null
+      -d "$(jq -cn --arg t "$tags" --arg g "$genres" '{tags: ($t / ","), metadata: {genres: ($g / ",")}}')" >/dev/null
   done
   [ "$3" = a ] || return 0
   user reader
