@@ -452,16 +452,23 @@ public final class PlayerEngine {
     private func settle(_ hold: UUID?, at server: MediaProgress?) async {
         guard let wait = unsettled, wait.id == hold else { return }
         unsettled = nil
-        if let server, serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 {
+        if let server, let news = news(server, under: wait) {
             // Each move from where the one before left it, kept within the
             // book as when it was made.
-            let place = wait.moves.reduce(server.currentTime) { inBook($1($0) ?? $0) }
+            let place = wait.moves.reduce(news) { inBook($1($0) ?? $0) }
             seek(to: place, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
         }
         // At the end, stopped there under the hold: finished now, as the
-        // end of a book is.
-        if currentTime >= duration, !isPlaying { return await handleTrackEnded() }
+        // end of a book is. Not a book opened at the end it finished at.
+        if currentTime >= duration, !isPlaying, !loadedIsMarkedPlayed { return await handleTrackEnded() }
         if wait.saveAsked { requestSync() }
+    }
+
+    /// The server's place for a held book, where it stands and is not the
+    /// place the hold began at: another device's news.
+    private func news(_ server: MediaProgress, under wait: Unsettled) -> Double? {
+        guard serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 else { return nil }
+        return server.currentTime
     }
 
     private func serverStands(_ server: MediaProgress, readAfterSending: Bool = false) -> Bool {
@@ -1297,11 +1304,11 @@ public final class PlayerEngine {
                 // what it sent, and counted here as well it would be
                 // sent, and added, a second time.
                 // A close sets the book's place. Held, it is the server's
-                // where that is news (not the place the hold began at),
-                // and where the hold has settled since, that.
+                // where that is news, and where the hold has settled
+                // since, that.
                 var place = position
                 if let held {
-                    if let copy = try? await svc.me().progressByItem[item.id], abs(copy.currentTime - held.loadedAt) > 1 { place = copy.currentTime }
+                    if let copy = try? await svc.me().progressByItem[item.id], let news = self?.news(copy, under: held) { place = news }
                     if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
                 }
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []

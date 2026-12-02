@@ -656,6 +656,17 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.progressStore.record(for: id)?.currentTime ?? 0, place, accuracy: 0.05)
     }
 
+    /// Opened again at the end it was finished at, a book was finished
+    /// again once the server answered, spending an end-of-book timer.
+    func test_aFinishedBookOpenedAgainIsNotFinishedAgain() async throws {
+        let (id, end) = try await bookHeardElsewhere(at: { $0 })
+        listening.player.progressStore.save(itemId: id, duration: end, currentTime: end, isFinished: true, pendingSync: false)
+        listening.sleepTimer.startEndOfBook()
+        await listening.player.load(item: try XCTUnwrap(listening.downloads.cachedItem(for: id)))
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.sleepTimer.mode, .endOfBook)
+    }
+
     /// Reopened after half a day while the server was asked where a book
     /// played again stands: it went back to where it had been paused.
     func test_aStreamReopenedDuringACheckCarriesOnFromWhereTheListenerWas() async throws {
