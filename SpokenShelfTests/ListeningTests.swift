@@ -8,6 +8,15 @@ final class PositionHistoryTests: XCTestCase {
         PositionHistory(database: try LibraryDatabase.temporary(), now: now)
     }
 
+    /// A time stamped as playback stops can be a moment ahead of the clock
+    /// reading it, which once showed as "Played in 0 seconds".
+    func test_aMomentAgoOrAheadReadsJustNow() {
+        let now = Date()
+        XCTAssertEqual(TimeFormat.relative(now, now: now), "just now")
+        XCTAssertEqual(TimeFormat.relative(now.addingTimeInterval(0.4), now: now), "just now")
+        XCTAssertEqual(TimeFormat.relative(now.addingTimeInterval(-120), now: now), "2 minutes ago")
+    }
+
     func test_thresholdAndCauses() throws {
         let history = try makeHistory()
         XCTAssertNil(history.record(itemID: "b", from: 100, to: 130, cause: .scrub), "under a minute")
