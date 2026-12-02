@@ -751,10 +751,13 @@ private struct WatchBookPicker: View {
     var body: some View {
         let cache = model.cache
         ThemedForm {
-            if let room = model.watchStorage.room {
-                Text(room).foregroundStyle(.secondary).accessibilityIdentifier("watch.add.room")
-            }
             if query.isEmpty {
+                // Not while searching: the matches start at the top, where
+                // the largest text sizes leave room for little else above
+                // the keyboard.
+                if let room = model.watchStorage.room {
+                    Text(room).foregroundStyle(.secondary).accessibilityIdentifier("watch.add.room")
+                }
                 let home = model.homeSections()
                 let inProgress = home.continueListening
                 let upNext = home.upNext.filter { book in !inProgress.contains { $0.id == book.id } }

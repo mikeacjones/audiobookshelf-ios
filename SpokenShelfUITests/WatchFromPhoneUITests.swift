@@ -236,6 +236,26 @@ final class WatchFromPhoneUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "no longer kept")
     }
 
+    /// At the largest text size a book found by search is wholly in view
+    /// above the keyboard, where it can be tapped.
+    func testASearchedBookIsInViewAboveTheKeyboardAtTheLargestTextSize() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 15))
+        openWatchPage(app)
+        app.element("watch.settings.addBooks").tap()
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 3) { app.swipeDown() }
+        field.tap()
+        field.typeText("Eighty")
+        let row = app.buttons.matching(identifier: "watch.add.book").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        XCTAssertTrue(row.label.contains("Around the World in Eighty Days"))
+        XCTAssertLessThanOrEqual(row.frame.maxY, app.keyboards.firstMatch.frame.minY, "above the keyboard")
+        XCTAssertTrue(row.isHittable)
+    }
+
     private func openWatchPage(_ app: XCUIApplication) {
         app.element("home.settings").tap()
         let row = app.element("settings.watch")
