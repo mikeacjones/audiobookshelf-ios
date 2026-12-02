@@ -96,9 +96,10 @@ setup() { # address library-name server
     total=$(jq -r ".results | length" <<<"$items")
   done
   grep "^$3|.*|.*|." <<<"$BOOKS" | while IFS='|' read -r _ dir _ tags; do
-    title=${dir##*/}
-    curl -fsS -X PATCH "$base/api/items/$(jq -r --arg title "${title#* - }" \
-      '.results[] | select(.media.metadata.title == $title) | .id' <<<"$items")/media" \
+    title=${dir##*/}; title=${title#* - }
+    id=$(jq -r --arg title "$title" '.results[] | select(.media.metadata.title == $title) | .id' <<<"$items")
+    [ -n "$id" ] || { echo "Server $3 ($base) has no book titled \"$title\" to tag" >&2; exit 1; }
+    curl -fsS -X PATCH "$base/api/items/$id/media" \
       -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
       -d "$(jq -cn --arg t "$tags" '{tags: ($t / ",")}')" >/dev/null
   done
