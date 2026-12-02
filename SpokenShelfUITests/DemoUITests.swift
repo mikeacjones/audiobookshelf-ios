@@ -737,6 +737,12 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(row.isSelected, "the playing book cannot be chosen")
         app.buttons["Select All"].tap()
         XCTAssertTrue(app.element("storage.selected").label.hasPrefix("2 books,"), app.element("storage.selected").label)
+
+        // With only the playing book left there is nothing to select.
+        app.buttons["storage.delete"].tap()
+        app.buttons["Delete 2 Downloads"].tap()
+        XCTAssertTrue(row.exists)
+        XCTAssertTrue(app.buttons["storage.select"].waitForNonExistence(timeout: 5))
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {

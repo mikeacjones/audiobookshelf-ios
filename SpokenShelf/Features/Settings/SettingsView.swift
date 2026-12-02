@@ -519,7 +519,7 @@ struct StorageView: View {
         .environment(\.editMode, $editMode)
         .navigationTitle("Storage")
         .toolbar {
-            if !summary.books.isEmpty {
+            if !deletable.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(editMode.isEditing ? "Done" : "Select") { setEditing(!editMode.isEditing) }
                         .accessibilityIdentifier("storage.select")
@@ -527,8 +527,9 @@ struct StorageView: View {
             }
             if editMode.isEditing {
                 ToolbarItem(placement: .bottomBar) {
-                    Button(chosen.count == deletable.count ? "Deselect All" : "Select All") {
-                        selection = chosen.count == deletable.count ? [] : Set(deletable.map(\.id))
+                    let all = !chosen.isEmpty && chosen.count == deletable.count
+                    Button(all ? "Deselect All" : "Select All") {
+                        selection = all ? [] : Set(deletable.map(\.id))
                     }
                 }
                 ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -558,7 +559,7 @@ struct StorageView: View {
                 }
             }
         }
-        .onChange(of: summary.books.isEmpty) { _, empty in if empty { setEditing(false) } }
+        .onChange(of: deletable.isEmpty) { _, empty in if empty { setEditing(false) } }
     }
 
     private func setEditing(_ on: Bool) {
