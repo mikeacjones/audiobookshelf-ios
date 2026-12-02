@@ -338,7 +338,7 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         storage.heard(report([]))
         XCTAssertEqual(storage.room, "2 GB left of 2 GB")
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil))
-        storage.heard(WatchStorageReport(books: [.init(id: "a", title: "a", bytes: 1_500_000_000, isComplete: true)], policy: storage.policy,
+        storage.heard(WatchStorageReport(books: [.init(id: "a", title: "a", bytes: 3 * WatchStoragePolicy.gigabyte / 2, isComplete: true)], policy: storage.policy,
                                          carriedOut: storage.requests.revision))
         XCTAssertEqual(storage.room, "1.5 GB used", "with no limit, only what is used")
     }

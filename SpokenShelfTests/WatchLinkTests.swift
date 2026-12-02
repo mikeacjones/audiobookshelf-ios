@@ -401,6 +401,12 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(WatchStorageReport.limitName(2 * WatchStoragePolicy.gigabyte), "2 GB")
     }
 
+    func test_whatIsUsedIsStatedInTheUnitsTheLimitIsNamedIn() {
+        let report = WatchStorageReport(books: [.init(id: "a", title: "a", bytes: 3 * WatchStoragePolicy.gigabyte / 2, isComplete: true)],
+                                        policy: WatchStoragePolicy(limitBytes: 2 * WatchStoragePolicy.gigabyte))
+        XCTAssertEqual(report.summary, "1.5 GB of 2 GB")
+    }
+
     func test_thePhoneHearsWhatIsOnTheWatchAndCanAskForABookToGo() async {
         startBoth()
         var heard: [WatchStorageReport] = []

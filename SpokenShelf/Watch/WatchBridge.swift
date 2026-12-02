@@ -165,13 +165,11 @@ final class WatchStorageOnPhone {
     }
 
     /// "1.2 GB left of 2 GB", or with no limit "1.2 GB used"; nil until
-    /// the watch has reported. What is left is counted in the binary
-    /// gigabytes the limits are named in, so an empty watch has "2 GB
-    /// left of 2 GB".
+    /// the watch has reported.
     var room: String? {
         guard let used = report?.usedBytes else { return nil }
         guard let limit = policy.limitBytes else { return "\(WatchStorageReport.size(used)) used" }
-        return "\(ByteCountFormatter.string(fromByteCount: max(limit - used, 0), countStyle: .binary)) left of \(WatchStorageReport.limitName(limit))"
+        return "\(WatchStorageReport.size(max(limit - used, 0))) left of \(WatchStorageReport.limitName(limit))"
     }
 
     /// A tap in Add Books: asks for a book not asked for, and takes back

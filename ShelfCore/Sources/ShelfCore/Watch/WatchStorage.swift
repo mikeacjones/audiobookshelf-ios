@@ -131,8 +131,10 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         return "\(used) of \(Self.size(limit))"
     }
 
+    /// In the binary units the limits are named in (`limitName`), so a
+    /// 2 GB limit reads "2 GB" and not "2.15 GB" beside it.
     public static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
     }
 
     /// "No Limit", "2 GB".
