@@ -7,9 +7,25 @@ final class OfflineURLProtocol: URLProtocol {
     nonisolated(unsafe) static var responseBody = Data()
     /// `@Sendable` because it runs on a URL-loading thread: a handler that
     /// inherited a test's main-actor isolation would trap in Swift 6.
-    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
-    nonisolated(unsafe) static var receivedRequests: [URLRequest] = []
-    nonisolated(unsafe) static var receivedBodies: [Data] = []
+    /// Behind a lock, as are the requests: a request from a player of an
+    /// earlier test can arrive while a test sets them, and a handler
+    /// released under a reader crashed the tests.
+    static var handler: (@Sendable (URLRequest) -> (Int, Data))? {
+        get { lock.withLock { _handler } }
+        set { lock.withLock { _handler = newValue } }
+    }
+    static var receivedRequests: [URLRequest] {
+        get { lock.withLock { _requests } }
+        set { lock.withLock { _requests = newValue } }
+    }
+    static var receivedBodies: [Data] {
+        get { lock.withLock { _bodies } }
+        set { lock.withLock { _bodies = newValue } }
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _handler: (@Sendable (URLRequest) -> (Int, Data))?
+    nonisolated(unsafe) private static var _requests: [URLRequest] = []
+    nonisolated(unsafe) private static var _bodies: [Data] = []
     /// A status for `handler` to answer with: see `startLoading`.
     static let hangs = Int.min
 
@@ -22,9 +38,10 @@ final class OfflineURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
-        Self.receivedRequests.append(request)
-        if let body = request.capturedBody {
-            Self.receivedBodies.append(body)
+        let body = request.capturedBody
+        Self.lock.withLock {
+            Self._requests.append(request)
+            if let body { Self._bodies.append(body) }
         }
 
         if let handler = Self.handler {
@@ -1169,5 +1186,7 @@ final class PendingProgressSyncTests: XCTestCase {
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(server.place, 50)
         engine.teardown()
+        // Its close, landing in the next test, would close that one's session.
+        await engine.waitForPendingServerCalls()
     }
 }

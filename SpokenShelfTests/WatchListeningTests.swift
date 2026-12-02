@@ -596,8 +596,8 @@ final class WatchListeningTests: XCTestCase {
         listening.player.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
         listening.player.play()
         await eventually("it plays again") { listening.player.state == .playing }
-        await listening.player.waitForPendingServerCalls()
         XCTAssertEqual(listening.player.currentTime, moved, accuracy: 2)
+        await listening.player.waitForPendingServerCalls()
     }
 
     /// Another book chosen while one plays with its place held: what was
@@ -654,6 +654,52 @@ final class WatchListeningTests: XCTestCase {
         await listening.player.load(item: try XCTUnwrap(listening.downloads.cachedItem(for: id)))
         await listening.player.waitForPendingServerCalls()
         XCTAssertEqual(listening.player.progressStore.record(for: id)?.currentTime ?? 0, place, accuracy: 0.05)
+    }
+
+    /// Reopened after half a day while the server was asked where a book
+    /// played again stands: it went back to where it had been paused.
+    func test_aStreamReopenedDuringACheckCarriesOnFromWhereTheListenerWas() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let item = try await LibraryService(client: auth.client).item(id: try await firstBookID(), expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: item)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .seconds(1.5))
+        listening.player.pause()
+        let heard = listening.player.currentTime
+        listening.player.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        listening.player.play()
+        await eventually("it plays again") { listening.player.state == .playing }
+        XCTAssertGreaterThanOrEqual(listening.player.currentTime, heard - 0.3)
+        await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Left (an account switch) while the server was asked where a book
+    /// played again stands: what was heard meanwhile was never reported.
+    func test_whatIsHeardDuringACheckGoesWithTheClose() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me", "close"]
+        LatePlayURLProtocol.delay = 2
+        LatePlayURLProtocol.bodies = [:]
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(1.5))
+        listening.player.saveNow()
+        listening.player.teardown()
+        await listening.player.waitForPendingServerCalls()
+        let close = try XCTUnwrap(LatePlayURLProtocol.bodies["close"].flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertGreaterThan(close["timeListened"] as? Double ?? 0, 1)
     }
 
     /// Previous and next chapter step from where the book stands, not

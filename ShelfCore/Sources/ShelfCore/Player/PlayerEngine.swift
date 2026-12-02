@@ -309,11 +309,15 @@ public final class PlayerEngine {
             }
         }
         needsLoadOnPlay = false
-        // Before the hold goes: the close must not send a held place.
+        let heardAt = currentTime
         closeSession()
-        unsettled = nil
-        // What a hold kept unsaved was heard of that book, not this one.
-        if loadedItem?.id != item.id { listenedSinceEntry = 0 }
+        // Opened again, the same book stays held, and its new session
+        // settles the hold as the check would have. Another book's
+        // hold, and what was heard under it, are not this one's.
+        if loadedItem?.id != item.id {
+            unsettled = nil
+            listenedSinceEntry = 0
+        }
         sessionTask?.cancel()
         state = .loading
         loadedItem = item
@@ -352,14 +356,19 @@ public final class PlayerEngine {
             duration = Self.sane(sess.duration).flatMap { $0 > 0 ? $0 : nil } ?? Self.sane(item.duration) ?? 0
             let local = progressStore.record(for: item.id)
             let server = sess.copy.flatMap { serverStands($0, readAfterSending: true) ? $0.currentTime : nil }
-            if let local, let server { history?.record(itemID: item.id, from: local.currentTime, to: server, cause: .sync) }
-            currentTime = min(Self.sane(server ?? local?.currentTime ?? 0) ?? 0, duration)
+            if unsettled != nil {
+                currentTime = min(heardAt, duration)
+            } else {
+                if let local, let server { history?.record(itemID: item.id, from: local.currentTime, to: server, cause: .sync) }
+                currentTime = min(Self.sane(server ?? local?.currentTime ?? 0) ?? 0, duration)
+            }
 
             let streaming = try configurePlayer(session: sess, service: svc, startTime: currentTime)
             isStreaming = streaming
             state = .ready
             nowPlaying?.refreshMetadata()
             if streaming { onStreamingLoad?(item) }
+            await settle(unsettled?.id, at: sess.copy)
         } catch {
             guard loadedItem?.id == item.id else { return }
             let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
@@ -1261,14 +1270,15 @@ public final class PlayerEngine {
     /// caller is moving on to another book or shutting the player down.
     private func closeSession() {
         guard let session, sessionIsOpen, let item = loadedItem else { return }
-        // A close sets the book's place. Held, the place is not this
-        // device's to send: the session's listening goes up later with
-        // the journal, closed at the server's place where that stands.
-        guard unsettled == nil else { return sessionIsOpen = false }
-        saveLocal()
+        let held = unsettled
+        if held == nil { saveLocal() }
         sessionIsOpen = false
         let position = currentTime
         let length = duration
+        // Heard under a hold, and so in no journal entry: it goes with
+        // the close.
+        let heard = held == nil ? 0 : listenedSinceEntry
+        if held != nil { listenedSinceEntry = 0 }
         let svc = service()
         let journal = journal
         // After any sync still in flight, so the close carries the final
@@ -1286,14 +1296,26 @@ public final class PlayerEngine {
                 // Read only now: the sync that was in flight has marked
                 // what it sent, and counted here as well it would be
                 // sent, and added, a second time.
+                // A close sets the book's place. Held, it is the server's
+                // where that is news (not the place the hold began at),
+                // and where the hold has settled since, that.
+                var place = position
+                if let held {
+                    if let copy = try? await svc.me().progressByItem[item.id], abs(copy.currentTime - held.loadedAt) > 1 { place = copy.currentTime }
+                    if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
+                }
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
-                let body = SessionCloseBody(currentTime: position, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: length)
+                let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(heard) { $0 + $1.listened }, duration: length)
                 try await svc.closeSession(sessionId: session.id, body: body)
                 journal?.markSynced(pending.map(\.seq))
             } catch {
                 // Left unsynced: the entries go up later as a local session.
             }
         }
+    }
+
+    private func placeSettled(after hold: UUID, of itemID: String) -> Double? {
+        loadedItem?.id == itemID && unsettled?.id != hold ? progressStore.record(for: itemID)?.currentTime : nil
     }
 
     /// Uploads local progress the server hasn't acknowledged. When the
