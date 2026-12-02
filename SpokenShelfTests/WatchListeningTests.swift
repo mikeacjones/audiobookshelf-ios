@@ -494,18 +494,44 @@ final class WatchListeningTests: XCTestCase {
 
     /// The server slow to open the session: a skip and a pause before it
     /// had said where the book stands sent the place played from 0:00.
-    /// The skip is the listener's, and counts from where the book stands.
+    /// The skip is the listener's, and counts from where the book stands,
+    /// back past the 0:00 it was made at.
     func test_aSkipBeforeTheServerSaysWhereTheBookStandsIsMeasuredFromThere() async throws {
         let (id, place) = try await bookHeardElsewhere()
         LatePlayURLProtocol.delay = 0.5
         defer { LatePlayURLProtocol.delay = 0 }
         _ = await listening.play(bookID: id)
-        listening.player.skipForward(seconds: 30)
+        listening.player.skipBackward(seconds: 30)
         listening.pause()
         await listening.player.waitForPendingServerCalls()
-        XCTAssertEqual(listening.player.currentTime, place + 30, accuracy: 2)
+        XCTAssertEqual(listening.player.currentTime, place - 30, accuracy: 2)
         let onServer = try await serverPlace(id)
-        XCTAssertEqual(onServer, place + 30, accuracy: 2)
+        XCTAssertEqual(onServer, place - 30, accuracy: 2)
+    }
+
+    /// Previous and next chapter step from where the book stands, not
+    /// from the 0:00 it was loaded at.
+    func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        let chapters = listening.player.chapters
+        let current = try XCTUnwrap(chapters.last { $0.start <= place })
+        listening.player.previousChapter()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, current.start, accuracy: 1)
+    }
+
+    func test_nextChapterBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        let next = try XCTUnwrap(listening.player.chapters.first { $0.start > place })
+        listening.player.nextChapter()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, next.start, accuracy: 1)
     }
 
     /// A place chosen then (a chapter, a bookmark) is where the listener

@@ -174,8 +174,9 @@ public final class PlayerEngine {
         /// place was chosen read the server before that place was sent.
         let id = UUID()
         let loadedAt: Double
-        /// Skips count from where the server says the book stands.
-        var skipped = 0.0
+        /// Skips and chapter steps, made again from where the server
+        /// says the book stands.
+        var moves: [(Double) -> Double?] = []
         var saveAsked = false
     }
     @ObservationIgnored private var unsettled: Unsettled?
@@ -424,7 +425,8 @@ public final class PlayerEngine {
         guard let wait = unsettled, wait.id == hold else { return }
         unsettled = nil
         if let server, serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 {
-            seek(to: server.currentTime + wait.skipped, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
+            let place = wait.moves.reduce(server.currentTime) { $1($0) ?? $0 }
+            seek(to: place, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
         }
         if wait.saveAsked { requestSync() }
     }
@@ -905,30 +907,32 @@ public final class PlayerEngine {
         skip(by: -(seconds ?? skipBackInterval), cause: cause)
     }
 
-    /// A skip made before the server has said where the book stands is
-    /// measured, once it has, from there.
     private func skip(by seconds: Double, cause: SeekCause) {
-        let from = currentTime
-        move(to: from + seconds, cause: cause)
-        unsettled?.skipped += currentTime - from
+        step(cause: cause) { $0 + seconds }
+    }
+
+    /// A move counted from where the book stands. Made before the server
+    /// has said where that is, it is made again from there once it has.
+    private func step(cause: SeekCause, _ target: @escaping (Double) -> Double?) {
+        guard let to = target(currentTime) else { return }
+        unsettled?.moves.append(target)
+        move(to: to, cause: cause)
     }
 
     public func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
 
     public func nextChapter(cause: SeekCause = .chapter) {
-        guard let index = currentChapterIndex, chapters.indices.contains(index + 1) else { return }
-        seekToChapter(chapters[index + 1], cause: cause)
+        step(cause: cause) { [chapters] time in
+            chapters.firstIndex { $0.start > time }.map { chapters[$0].start }
+        }
     }
 
     /// To the start of the current chapter, or the previous one when within
     /// three seconds of the start.
     public func previousChapter(cause: SeekCause = .chapter) {
-        guard let index = currentChapterIndex else { return }
-        let chapter = chapters[index]
-        if currentTime - chapter.start > 3 || index == 0 {
-            seekToChapter(chapter, cause: cause)
-        } else {
-            seekToChapter(chapters[index - 1], cause: cause)
+        step(cause: cause) { [chapters] time in
+            guard let chapter = chapters.chapter(at: time), let index = chapters.firstIndex(of: chapter) else { return nil }
+            return time - chapter.start > 3 || index == 0 ? chapter.start : chapters[index - 1].start
         }
     }
 
