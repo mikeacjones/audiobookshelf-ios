@@ -1284,19 +1284,23 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertEqual(model.bookmarks.bookmarks(for: other.id).first { $0.time == 40 }?.title, "mine\n“It is a truth universally acknowledged.”")
     }
 
-    /// They used to run in the order of a dictionary's keys.
+    /// They used to run in the order of a dictionary's keys, and then,
+    /// sorted, still raced one another to the transcriber: several
+    /// rounds, as an order that holds by chance holds for one.
     func test_bookmarksWaitingForOneBookAreTranscribedInTimeOrder() async throws {
         let engine = PassageTranscriberTests.ScriptedEngine()
-        var waiting: [Bookmark] = []
-        for time in [300.0, 100, 450, 50, 250, 500, 150, 400, 200, 350] {
-            waiting.append(try await bookmark(heardBy: engine, at: time))
+        for round in 0..<5 {
+            var waiting: [Bookmark] = []
+            for time in [300.0, 100, 450, 50, 250, 500, 150, 400, 200, 350] {
+                waiting.append(try await bookmark(heardBy: engine, at: time + Double(round)))
+            }
+            download(of: waiting[0], is: .downloading)
+            waiting.forEach { model.transcribeWhenDownloaded($0) }
+            download(of: waiting[0], is: .completed)
+            await wait(for: "every passage is heard") { engine.calls.count == (round + 1) * waiting.count && model.transcriptions.isEmpty }
+            let starts = engine.calls.suffix(waiting.count).map(\.start)
+            XCTAssertEqual(starts, starts.sorted(), "round \(round)")
         }
-        download(of: waiting[0], is: .downloading)
-        waiting.forEach { model.transcribeWhenDownloaded($0) }
-        download(of: waiting[0], is: .completed)
-        await wait(for: "every passage is heard") { engine.calls.count == waiting.count && model.transcriptions.isEmpty }
-        let starts = engine.calls.map(\.start)
-        XCTAssertEqual(starts, starts.sorted())
     }
 
     /// Asked for again while its run was going, after the book's

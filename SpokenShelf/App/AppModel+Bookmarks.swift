@@ -66,7 +66,10 @@ extension AppModel {
         UIAccessibility.post(notification: .announcement, argument: "Transcribing bookmark")
         let (figures, installing) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         Task { [transcriber] in
-            async let heard = transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing)
+            // A task, not `async let`: begun here on the main actor, runs
+            // reach the transcriber, which takes them one at a time, in
+            // the order they were asked for.
+            let heard = Task { try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing) }
             // The figures end when the fetch does, whatever the last one
             // was: from there the row is listening, with no bar.
             for await figure in figures where !figure.isNaN {
@@ -74,7 +77,7 @@ extension AppModel {
             }
             transcriptions[bookmark.id]?.state = .running()
             let outcome: Result<String, Error>
-            do { outcome = .success(try await heard) } catch { outcome = .failure(error) }
+            do { outcome = .success(try await heard.value) } catch { outcome = .failure(error) }
             // The bookmark as it is now: its note may have been edited
             // meanwhile. One deleted meanwhile is left alone, and unsaid.
             guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
