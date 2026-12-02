@@ -371,7 +371,6 @@ public final class PlayerEngine {
     /// book stands now.
     public func restore(item: LibraryItem, chapters cachedChapters: [BookChapter]) {
         guard loadedItem == nil else { return }
-        unsettled = nil
         loadedItem = item
         loadedIsMarkedPlayed = progressStore.record(for: item.id)?.isFinished == true
         duration = Self.sane(item.duration) ?? 0

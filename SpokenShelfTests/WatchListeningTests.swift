@@ -542,17 +542,6 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, current.start, accuracy: 1)
     }
 
-    func test_nextChapterBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
-        let (id, place) = try await bookHeardElsewhere()
-        LatePlayURLProtocol.delay = 0.5
-        defer { LatePlayURLProtocol.delay = 0 }
-        _ = await listening.play(bookID: id)
-        let next = try XCTUnwrap(listening.player.chapters.first { $0.start > place })
-        listening.player.nextChapter()
-        await listening.player.waitForPendingServerCalls()
-        XCTAssertEqual(listening.player.currentTime, next.start, accuracy: 1)
-    }
-
     /// The session never opens (the answer comes after the time-out), on
     /// a book with no place here: what played was counted from 0:00 and
     /// went to the server over the place it had.

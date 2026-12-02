@@ -25,7 +25,7 @@ public enum ProgressVerdict: Equatable, Sendable {
     public init(ours: PlaybackProgressRecord?, theirs: MediaProgress?, isLateWord: Bool = false, sending: Bool = false,
                 readAfterSending: Bool = false) {
         let unsent = ours?.pendingSync == true
-        let later = ours.map { (!unsent && readAfterSending) || (theirs?.lastUpdate ?? .min) > $0.updatedAt } ?? true
+        let later = ours.map { readAfterSending || (theirs?.lastUpdate ?? .min) > $0.updatedAt } ?? true
         if theirs != nil, !isLateWord, later, !unsent || sending {
             self = .theirs
         } else {
