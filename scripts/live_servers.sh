@@ -9,11 +9,14 @@
 # both with all their data when it ends, however it ends. The exit status
 # is the command's. `scripts/live_servers.sh run bash` gives a shell.
 #
-# Server A: Pride and Prejudice, A Study in Scarlet, The Adventures of
-#   Sherlock Holmes (six files); users root and reader.
-# Server B: Emma, Persuasion, The Adventures of Sherlock Holmes; user root.
+# Server A: Pride and Prejudice (tags Classics, Romance, Book Club), A
+#   Study in Scarlet (none), The Adventures of Sherlock Holmes (six files;
+#   Classics, Mystery); users root, reader, and limited (may edit, sees
+#   only books tagged Classics: _USER3/_PASS3).
+# Server B: Emma (Classics, Romance), Persuasion (none), The Adventures of
+#   Sherlock Holmes (Mystery, Short Stories); user root.
 #   One title is on both, so "the same book on two servers" is covered; A's
-#   second user covers "two users on one server".
+#   other users cover "two users on one server".
 #
 # Every file is the demo library's public-domain Pride and Prejudice clip
 # (SpokenShelf/Demo/SOURCES.md); the other titles are test data, not
@@ -28,7 +31,7 @@ IMAGE="${LIVE_SERVERS_IMAGE:-ghcr.io/advplyr/audiobookshelf:2.38.0}"
 PASSWORD="${LIVE_SERVERS_PASSWORD:-spokenshelf-test}"
 
 if [ "${1:-}" != run ] || [ $# -lt 2 ]; then
-  sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+  sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2
 fi
 shift
 
@@ -86,8 +89,33 @@ docker start "$(name a)" "$(name b)" >/dev/null
 URL_A="http://$(docker port "$(name a)" 80/tcp | head -1)"
 URL_B="http://$(docker port "$(name b)" 80/tcp | head -1)"
 
-setup() { # address library-name books [second-user]
-  local base=$1 t lib total=0 deadline=$((SECONDS + 60))
+# As root on one server, with its items listed: users and tags.
+user() { # name [fields to add, as JSON]
+  # A new user is inactive unless asked for otherwise, and an inactive
+  # user cannot sign in.
+  curl -fsS -X POST "$base/api/users" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
+    -d "$(jq -cn --arg u "$1" --arg p "$PASSWORD" --argjson more "${2:-"{}"}" \
+      '{username: $u, password: $p, type: "user", isActive: true} + $more')" >/dev/null
+}
+tag() { # title tag...
+  local id; id=$(jq -r --arg t "$1" '.results[] | select(.media.metadata.title == $t) | .id' <<<"$items"); shift
+  curl -fsS -X PATCH "$base/api/items/$id/media" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
+    -d "$(jq -cn '{tags: $ARGS.positional}' --args "$@")" >/dev/null
+}
+seed_a() {
+  user reader
+  # Sees only the books tagged Classics, and may edit them.
+  user limited '{"permissions": {"update": true, "accessAllTags": false, "selectedTagsNotAccessible": false}, "itemTagsSelected": ["Classics"]}'
+  tag "Pride and Prejudice" Classics Romance "Book Club"
+  tag "The Adventures of Sherlock Holmes" Classics Mystery
+}
+seed_b() {
+  tag "Emma" Classics Romance
+  tag "The Adventures of Sherlock Holmes" Mystery "Short Stories"
+}
+
+setup() { # address library-name server
+  local base=$1 t lib items total=0 deadline=$((SECONDS + 60))
   until curl -fsS "$base/status" >/dev/null 2>&1; do
     [ $SECONDS -lt $deadline ] || { echo "No server answered at $base" >&2; exit 1; }
     sleep 0.2
@@ -99,22 +127,18 @@ setup() { # address library-name books [second-user]
   lib=$(curl -fsS -X POST "$base/api/libraries" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
     -d "{\"name\":\"$2\",\"folders\":[{\"fullPath\":\"/audiobooks\"}],\"mediaType\":\"book\",\"provider\":\"audible\"}" | jq -r .id)
   curl -fsS -X POST "$base/api/libraries/$lib/scan" -H "Authorization: Bearer $t" >/dev/null
-  until [ "$total" -ge "$3" ]; do
-    [ $SECONDS -lt $deadline ] || { echo "$base lists $total books, expected $3" >&2; exit 1; }
+  until [ "$total" -ge 3 ]; do
+    [ $SECONDS -lt $deadline ] || { echo "$base lists $total books, expected 3" >&2; exit 1; }
     sleep 0.2
     # Counted from the list: a paged request's "total" is cached by the
     # server, so one asked for mid-scan can stay short for good.
-    total=$(curl -fsS "$base/api/libraries/$lib/items" -H "Authorization: Bearer $t" | jq -r ".results | length")
+    items=$(curl -fsS "$base/api/libraries/$lib/items" -H "Authorization: Bearer $t")
+    total=$(jq -r ".results | length" <<<"$items")
   done
-  if [ -n "${4:-}" ]; then
-    # A new user is inactive unless asked for otherwise, and an inactive
-    # user cannot sign in.
-    curl -fsS -X POST "$base/api/users" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
-      -d "{\"username\":\"$4\",\"password\":\"$PASSWORD\",\"type\":\"user\",\"isActive\":true}" >/dev/null
-  fi
+  "seed_$3"
 }
-setup "$URL_A" "Shelf A" 3 reader & A=$!
-setup "$URL_B" "Shelf B" 3 & B=$!
+setup "$URL_A" "Shelf A" a & A=$!
+setup "$URL_B" "Shelf B" b & B=$!
 wait $A; wait $B
 
 export TEST_RUNNER_SPOKENSHELF_LIVE_URL="$URL_A"
@@ -122,8 +146,10 @@ export TEST_RUNNER_SPOKENSHELF_LIVE_USER=root
 export TEST_RUNNER_SPOKENSHELF_LIVE_PASS="$PASSWORD"
 export TEST_RUNNER_SPOKENSHELF_LIVE_USER2=reader
 export TEST_RUNNER_SPOKENSHELF_LIVE_PASS2="$PASSWORD"
+export TEST_RUNNER_SPOKENSHELF_LIVE_USER3=limited
+export TEST_RUNNER_SPOKENSHELF_LIVE_PASS3="$PASSWORD"
 export TEST_RUNNER_SPOKENSHELF_LIVE2_URL="$URL_B"
 export TEST_RUNNER_SPOKENSHELF_LIVE2_USER=root
 export TEST_RUNNER_SPOKENSHELF_LIVE2_PASS="$PASSWORD"
-echo "Server A: $URL_A (root, reader)  Server B: $URL_B (root)  password $PASSWORD" >&2
+echo "Server A: $URL_A (root, reader, limited)  Server B: $URL_B (root)  password $PASSWORD" >&2
 "$@"

@@ -110,10 +110,10 @@ scripts/live_servers.sh run bash    # a shell with the servers, to work by hand;
 
 | | Users | Books |
 | --- | --- | --- |
-| Server A | `root`, `reader` | Pride and Prejudice, A Study in Scarlet, The Adventures of Sherlock Holmes |
-| Server B | `root` | Emma, Persuasion, The Adventures of Sherlock Holmes |
+| Server A | `root`, `reader`, `limited` | Pride and Prejudice (`Classics`, `Romance`, `Book Club`), A Study in Scarlet (no tags), The Adventures of Sherlock Holmes (`Classics`, `Mystery`) |
+| Server B | `root` | Emma (`Classics`, `Romance`), Persuasion (no tags), The Adventures of Sherlock Holmes (`Mystery`, `Short Stories`) |
 
-One title is on both servers, and server A has a second user (who may not edit collections), so "the same book on two servers" and "two users on one server" are both covered. Every password is `spokenshelf-test`. The audio is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`) in every file; the other titles are test data, not credits. The servers run with the sign-in rate limit lifted. It needs Docker, `curl` and `jq`. The simulator reaches the servers at the same `127.0.0.1` addresses.
+`limited` (`TEST_RUNNER_SPOKENSHELF_LIVE_USER3`, `_PASS3`) may edit books but sees only those tagged `Classics`. One title is on both servers, and server A has a second user (who may not edit collections), so "the same book on two servers" and "two users on one server" are both covered. Every password is `spokenshelf-test`. The audio is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`) in every file; the other titles are test data, not credits. The servers run with the sign-in rate limit lifted. It needs Docker, `curl` and `jq`. The simulator reaches the servers at the same `127.0.0.1` addresses.
 
 ## App Store listing
 
