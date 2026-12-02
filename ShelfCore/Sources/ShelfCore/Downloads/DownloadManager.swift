@@ -107,7 +107,7 @@ public final class DownloadManager {
         self.retryDelay = retryDelay
         self.relaunchGrace = relaunchGrace
         self.transport.onEvent = { [weak self] event in self?.handle(event) }
-        self.transport.authorization = { [weak self] tag in await self?.authorization(tag: tag) }
+        self.transport.authorization = { [weak self] taskID, tag in await self?.authorization(taskID: taskID, tag: tag) }
         adoptExistingTasks()
     }
 
@@ -582,20 +582,22 @@ public final class DownloadManager {
     /// The token as it is when the transport lets a transfer go: the one
     /// in its request may be an hour old by then, or missing after a
     /// relaunch. Kept, so a 401 refreshes the token that was sent.
-    private func authorization(tag: String) async -> String? {
-        guard let recordID = TaskTag(tag)?.recordID else { return nil }
-        let held = tokens[recordID]
+    private func authorization(taskID: Int, tag: String) async -> String? {
+        guard let tag = TaskTag(tag) else { return nil }
+        let key = PartKey(recordID: tag.recordID, partIndex: tag.partIndex)
+        let held = tokens[key.recordID]
         guard let token = await refreshToken?(nil), !token.isEmpty,
-              // Stopped for a sign-out while the token was fetched: that
-              // session's token is not put back for the next resume.
-              store.record(for: recordID)?.isActive == true
+              store.record(for: key.recordID)?.isActive == true
         else { return nil }
-        // Nor does it replace one the book was given in that time, when
-        // it was taken up again under another sign-in. The transfer has
-        // the answer all the same: of several asking at once, only the
-        // first finds the token as it left it.
-        if tokens[recordID] == held { tokens[recordID] = token }
-        return "Bearer \(token)"
+        // Only the part's transfer as it is now keeps the answer: one
+        // stopped meanwhile, as for a sign-out, asked under that sign-in
+        // even when the book holds no token to show it ended.
+        guard running[key] == taskID else { return "Bearer \(token)" }
+        // Nor does the answer replace a token the book was given in that
+        // time, by a resume or another part's 401: that one is newer, and
+        // is the one sent, so a 401 here refreshes what was sent.
+        if tokens[key.recordID] == held { tokens[key.recordID] = token }
+        return "Bearer \(tokens[key.recordID] ?? token)"
     }
 
     private func updateProgress(_ key: PartKey, written: Int64, expected: Int64?) {

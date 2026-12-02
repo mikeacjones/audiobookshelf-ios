@@ -15,7 +15,7 @@ final class FakeDownloadTransport: DownloadTransport {
     }
 
     var onEvent: (@MainActor (DownloadTransportEvent) -> Void)?
-    var authorization: (@MainActor (_ tag: String) async -> String?)?
+    var authorization: (@MainActor (_ taskID: Int, _ tag: String) async -> String?)?
     private(set) var started: [Started] = []
     private(set) var active: [Int: TaskTag] = [:]
     private(set) var maxActive = 0
@@ -53,6 +53,12 @@ final class FakeDownloadTransport: DownloadTransport {
 
     // MARK: Driving events
 
+    /// Lets a transfer go, asking for its header as the system does.
+    func letGo(_ id: Int) async -> String? {
+        guard let tag = active[id] else { return nil }
+        return await authorization?(id, tag.encoded)
+    }
+
     func task(for recordID: String, part: Int) -> Int? {
         active.first { $0.value.recordID == recordID && $0.value.partIndex == part }?.key
     }
@@ -89,6 +95,7 @@ final class FakeDownloadTransport: DownloadTransport {
 private final class Calls {
     var rejected: [String?] = []
     var answer: CheckedContinuation<String?, Never>?
+    var answers: [CheckedContinuation<String?, Never>] = []
 }
 
 @MainActor
@@ -206,6 +213,7 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertFalse(onDisk.contains("resume-\(first)"), "resume data is not in downloads.json")
 
         manager.resume(id: "book")
+        await waitUntil("the part to start again") { self.transport.started.count == 2 }
         let second = try onlyTask("book")
         XCTAssertNotEqual(second, first)
         XCTAssertEqual(transport.started.last?.resumeData, Data("resume-\(first)".utf8), "resumed from resume data, not from zero")
@@ -316,7 +324,7 @@ final class DownloadManagerTests: XCTestCase {
     func test_aTransferLetGoCarriesTheTokenAsItIsThen() async throws {
         let manager = await makeManager(refreshToken: { _ in "token-2" })
         try start(manager, "book", parts: 1, token: "token-1")
-        let header = await transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded)
+        let header = await transport.letGo(try onlyTask("book"))
         XCTAssertEqual(header, "Bearer token-2")
     }
 
@@ -328,13 +336,58 @@ final class DownloadManagerTests: XCTestCase {
         let calls = Calls()
         let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
         try start(manager, "book", parts: 1, token: nil)
-        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        let transfer = try onlyTask("book")
+        let asked = Task { await self.transport.letGo(transfer) }
         await waitUntil("the token to be asked for") { calls.answer != nil }
         manager.pause(id: "book", keepingResumeData: false)
         calls.answer?.resume(returning: "old-session")
         _ = await asked.value
         manager.resume(id: "book")
         XCTAssertEqual(transport.started.dropFirst().map { $0.request.value(forHTTPHeaderField: "Authorization") }, [nil])
+    }
+
+    /// Stopped for a sign-out and taken up again with no token given, as
+    /// the watch does, while the first transfer's token was fetched: its
+    /// answer, the ended session's, came first and was kept, so the next
+    /// transfer's answer was taken for one from another sign-in.
+    func test_aTokenAnsweredToATransferStoppedMeanwhileIsNotKept() async throws {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answers.append($0) } })
+        try start(manager, "book", parts: 1, token: nil)
+        let first = try onlyTask("book")
+        let old = Task { await self.transport.letGo(first) }
+        await waitUntil("the first transfer to ask") { calls.answers.count == 1 }
+        manager.pause(id: "book", keepingResumeData: false)
+        manager.resume(id: "book")
+        let second = try onlyTask("book")
+        let new = Task { await self.transport.letGo(second) }
+        await waitUntil("the second transfer to ask") { calls.answers.count == 2 }
+        calls.answers[0].resume(returning: "old-session")
+        _ = await old.value
+        calls.answers[1].resume(returning: "new-session")
+        _ = await new.value
+        transport.fail(second)
+        XCTAssertEqual(transport.started.last?.request.value(forHTTPHeaderField: "Authorization"), "Bearer new-session")
+    }
+
+    /// Another part's 401 refreshed the token while this transfer's was
+    /// fetched. This one was sent the older token, so its own 401 would
+    /// have refreshed the newer one, needlessly, a second time.
+    func test_aTransferLetGoWhileAnotherPartRefreshedTheTokenCarriesTheRefreshedOne() async throws {
+        let calls = Calls()
+        let manager = await makeManager(refreshToken: { rejected in
+            if rejected != nil { return "token-2" }
+            return await withCheckedContinuation { calls.answer = $0 }
+        })
+        try start(manager, "book", parts: 2, token: "token-1")
+        let first = try onlyTask("book", part: 1)
+        let asked = Task { await self.transport.letGo(first) }
+        await waitUntil("the token to be asked for") { calls.answer != nil }
+        transport.finish(try onlyTask("book", part: 2), bytes: 10, status: 401)
+        await waitUntil("the other part to start again") { self.transport.started.count == 3 }
+        calls.answer?.resume(returning: "token-1")
+        let header = await asked.value
+        XCTAssertEqual(header, "Bearer token-2")
     }
 
     /// What a retry is sent with after `change` was made to the book while
@@ -344,7 +397,8 @@ final class DownloadManagerTests: XCTestCase {
         let calls = Calls()
         let manager = await makeManager(refreshToken: { _ in await withCheckedContinuation { calls.answer = $0 } })
         try start(manager, "book", parts: 1, token: token)
-        let asked = Task { await self.transport.authorization?(TaskTag(recordID: "book", partIndex: 1).encoded) }
+        let transfer = try onlyTask("book")
+        let asked = Task { await self.transport.letGo(transfer) }
         await waitUntil("the token to be asked for") { calls.answer != nil }
         try change(manager)
         calls.answer?.resume(returning: token)
