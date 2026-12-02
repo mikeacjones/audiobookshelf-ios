@@ -28,7 +28,9 @@ public final class LibraryCache {
     public private(set) var collections: [CollectionEntry] = []
     public private(set) var narrators: [NarratorEntry] = []
     /// The tags of the selected library's books.
-    public private(set) var tags = TagIndex(books: [])
+    public private(set) var tags = LabelIndex(books: [], \.shownTags)
+    /// The genres of the selected library's books.
+    public private(set) var genres = LabelIndex(books: [], \.shownGenres)
     /// Server progress merged with local, unsynced progress.
     public private(set) var progress: [String: MediaProgress] = [:]
     public private(set) var syncStatus: SyncStatus = .idle
@@ -59,13 +61,14 @@ public final class LibraryCache {
     @ObservationIgnored public let localProgress: PlaybackProgressStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var syncTask: Task<Void, Never>?
-    /// Told of tags this cache saw go: the library's tags when a refresh
-    /// began that are not among them once it has succeeded, in the same
-    /// library. Called at most once a refresh, never with an empty set.
-    /// Nothing else is taken as a tag going: not a load, a switch of
-    /// library, an erase, or a sync that failed, since each of those can
-    /// show a list without a tag that is still on the server.
-    @ObservationIgnored public var onTagsGone: ((_ libraryID: String, _ names: Set<String>) -> Void)?
+    /// Told of tags and genres this cache saw go: the library's tags or
+    /// genres when a refresh began that are not among them once it has
+    /// succeeded, in the same library. Called at most once a refresh, and
+    /// only when either set has a name. Nothing else is taken as a label
+    /// going: not a load, a switch of library, an erase, or a sync that
+    /// failed, since each of those can show a list without a label that
+    /// is still on the server.
+    @ObservationIgnored public var onLabelsGone: ((_ libraryID: String, _ tags: Set<String>, _ genres: Set<String>) -> Void)?
     @ObservationIgnored private static let selectedLibraryKey = "library.selectedID"
     @ObservationIgnored private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "cache")
 
@@ -125,7 +128,8 @@ public final class LibraryCache {
                             bookIDs: $0.bookIDs.filter { known.contains($0) })
         }
         narrators = Self.narrators(from: snap.books)
-        tags = TagIndex(books: snap.books)
+        tags = LabelIndex(books: snap.books, \.shownTags)
+        genres = LabelIndex(books: snap.books, \.shownGenres)
         localProgress.standOverLateWords(snap.progress.values)
         progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
         builtIndex = nil
@@ -183,7 +187,7 @@ public final class LibraryCache {
             guard let self else { return }
             self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
             self.lastSyncedUser = nil
-            let before = (libraryID: self.selectedLibraryID, tags: self.tags)
+            let before = (libraryID: self.selectedLibraryID, tags: self.tags, genres: self.genres)
             do {
                 let report = try await self.sync.sync(service: service, full: full, changed: changed) { fraction in
                     Task { @MainActor in
@@ -196,7 +200,7 @@ public final class LibraryCache {
                 self.lastSyncError = nil
                 self.lastSyncAt = Date()
                 self.lastSyncedUser = report.user
-                self.reload(tellingOfTagsGoneSince: before)
+                self.reload(tellingOfLabelsGoneSince: before)
             } catch is CancellationError {
             } catch {
                 self.isOffline = await Self.isConnectivityError(error, client: service.client)
@@ -285,19 +289,20 @@ public final class LibraryCache {
     public func setTags(_ tags: [String], ofBook id: String) async {
         if let syncTask { await syncTask.value }
         guard var book = booksByID[id] ?? (try? database.book(id: id)) else { return }
-        let before = (libraryID: selectedLibraryID, tags: self.tags)
+        let before = (libraryID: selectedLibraryID, tags: self.tags, genres: genres)
         book.media.tags = tags
         try? database.upsertBooks([book])
-        reload(tellingOfTagsGoneSince: before)
+        reload(tellingOfLabelsGoneSince: before)
     }
 
-    /// Reloads, then tells `onTagsGone` of the selected library's tags
-    /// at `before` that it has no longer.
-    private func reload(tellingOfTagsGoneSince before: (libraryID: String?, tags: TagIndex)) {
+    /// Reloads, then tells `onLabelsGone` of the selected library's tags
+    /// and genres at `before` that it has no longer.
+    private func reload(tellingOfLabelsGoneSince before: (libraryID: String?, tags: LabelIndex, genres: LabelIndex)) {
         reload()
         guard let id = selectedLibraryID, id == before.libraryID else { return }
-        let gone = Set(before.tags.names.filter { !tags.contains($0) })
-        if !gone.isEmpty { onTagsGone?(id, gone) }
+        let goneTags = Set(before.tags.names.filter { !tags.contains($0) })
+        let goneGenres = Set(before.genres.names.filter { !genres.contains($0) })
+        if !goneTags.isEmpty || !goneGenres.isEmpty { onLabelsGone?(id, goneTags, goneGenres) }
     }
 
     public func upsert(items: [LibraryItem]) {

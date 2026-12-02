@@ -12,6 +12,8 @@ enum Route: Hashable {
     case series(String)
     case author(String)
     case narrator(String)
+    /// The books in a genre, by its exact name.
+    case genre(String)
     /// The books carrying a tag, by its exact name.
     case tag(String)
     case collection(String)
@@ -178,7 +180,7 @@ final class AppModel {
         self.settings = settings
         self.cache = cache
         let settingsDefaults = environment.settingsDefaults
-        cache.onTagsGone = { LibraryOptions.forget(tags: $1, libraryID: $0, defaults: settingsDefaults) }
+        cache.onLabelsGone = { LibraryOptions.forget(tags: $1, genres: $2, libraryID: $0, defaults: settingsDefaults) }
         self.player = engine
         self.downloads = downloads
         self.downloadManager = manager
@@ -1043,7 +1045,7 @@ final class AppModel {
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
-                                 tag: options.tag(in: cache.tags),
+                                 genre: options.genre(in: cache.genres), tag: options.tag(in: cache.tags),
                                  progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
             : []
         let home = homeSections()

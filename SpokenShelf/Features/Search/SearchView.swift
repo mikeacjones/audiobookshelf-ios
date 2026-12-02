@@ -139,6 +139,15 @@ struct SearchView: View {
                 }
             }
         }
+        if !results.genreNames.isEmpty {
+            Section("Genres") {
+                ForEach(results.genreNames, id: \.self) { name in
+                    NavigationLink(value: Route.genre(name)) {
+                        Label(name, systemImage: "theatermasks")
+                    }
+                }
+            }
+        }
         if !results.tagNames.isEmpty {
             Section("Tags") {
                 ForEach(results.tagNames, id: \.self) { name in

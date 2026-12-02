@@ -108,10 +108,10 @@ scripts/live_servers.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme Sp
 scripts/live_servers.sh run bash    # a shell with the servers, to work by hand; they go when it exits
 ```
 
-| | Users | Books |
+| | Users | Books: tags; genres |
 | --- | --- | --- |
-| Server A | `root`, `reader`, `limited` | Pride and Prejudice (`Classics`, `Romance`, `Book Club`), A Study in Scarlet (no tags), The Adventures of Sherlock Holmes (`Classics`, `Mystery`) |
-| Server B | `root` | Emma (`Classics`, `Romance`), Persuasion (no tags), The Adventures of Sherlock Holmes (`Mystery`, `Short Stories`) |
+| Server A | `root`, `reader`, `limited` | Pride and Prejudice (`Classics`, `Romance`, `Book Club`; `Classics`, `Romance`), A Study in Scarlet (no tags; `Mystery`), The Adventures of Sherlock Holmes (`Classics`, `Mystery`; `Mystery`, `Short Stories`) |
+| Server B | `root` | Emma (`Classics`, `Romance`; `Classics`, `Romance`), Persuasion (none of either), The Adventures of Sherlock Holmes (`Mystery`, `Short Stories`; `Mystery`) |
 
 `reader` may not edit; `limited` may edit books but sees only those tagged `Classics`. Every password is `spokenshelf-test`. Every file is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`); the other titles are test data, not credits. The servers run with the sign-in rate limit lifted, and the simulator reaches them at the same `127.0.0.1` addresses. It needs Docker, `curl`, `jq` and macOS's `tar`.
 

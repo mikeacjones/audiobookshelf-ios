@@ -54,7 +54,8 @@ struct BookDetailView: View {
                 ChapterSection(item: item, chapters: chapters(for: item))
                 BookmarkSection(item: item)
                 SeriesSection(item: item)
-                TagSection(tags: item.shownTags) { model.show(.tag($0)) }
+                LabelSection(title: "Genres", names: item.shownGenres, hint: "Shows books in this genre") { model.show(.genre($0)) }
+                LabelSection(title: "Tags", names: item.shownTags, hint: "Shows books with this tag") { model.show(.tag($0)) }
                 DetailsFooter(item: item, details: details)
             }
             .padding()
@@ -674,9 +675,12 @@ private struct SeriesSection: View {
     }
 }
 
-/// The book's tags as chips; a tap shows the books with that tag.
-private struct TagSection: View {
-    let tags: [String]
+/// The book's genres or tags as chips; a tap shows the books with that
+/// one.
+private struct LabelSection: View {
+    let title: String
+    let names: [String]
+    let hint: String
     let show: (String) -> Void
     @State private var showsAll = false
 
@@ -684,32 +688,32 @@ private struct TagSection: View {
     static let collapsedCount = 6
 
     var body: some View {
-        if !tags.isEmpty {
-            let collapses = tags.count > Self.collapsedCount + 1 && !showsAll
-            let shown = collapses ? Array(tags.prefix(Self.collapsedCount)) : tags
+        if !names.isEmpty {
+            let collapses = names.count > Self.collapsedCount + 1 && !showsAll
+            let shown = collapses ? Array(names.prefix(Self.collapsedCount)) : names
             VStack(alignment: .leading, spacing: 0) {
-                SectionHeader(title: "Tags")
+                SectionHeader(title: title)
                 CenteredFlow(spacing: Spacing.s, centered: false) {
-                    ForEach(shown, id: \.self) { tag in
-                        Button(tag) { show(tag) }
+                    ForEach(shown, id: \.self) { name in
+                        Button(name) { show(name) }
                             .buttonStyle(.bordered)
                             .buttonBorderShape(.capsule)
                             .controlSize(.small)
                             .lineLimit(1)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
-                            .accessibilityHint("Shows books with this tag")
+                            .accessibilityHint(hint)
                     }
                     if collapses {
-                        Button("\(tags.count - shown.count) more") {
+                        Button("\(names.count - shown.count) more") {
                             withAnimation { showsAll = true }
                         }
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
-                        .accessibilityLabel("Show \(tags.count - shown.count) more tags")
-                        .accessibilityIdentifier("detail.moreTags")
+                        .accessibilityLabel("Show \(names.count - shown.count) more \(title.lowercased())")
+                        .accessibilityIdentifier("detail.more\(title)")
                     }
                 }
             }

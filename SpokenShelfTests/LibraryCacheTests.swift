@@ -13,6 +13,7 @@ final class FakeLibraryServer: @unchecked Sendable {
         var updatedAt: Int64
         var addedAt: Int64 = 1
         var tags: [String] = []
+        var genres: [String] = []
     }
 
     /// A second book library, "lib2", with these books.
@@ -111,7 +112,7 @@ final class FakeLibraryServer: @unchecked Sendable {
         [
             "id": b.id, "libraryId": library, "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
             "media": ["id": "m-\(b.id)", "duration": 3600, "tags": b.tags,
-                      "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "",
+                      "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "", "genres": b.genres,
                                    "titleIgnorePrefix": SortKey.ignoringArticle(b.title)]],
         ]
     }
@@ -627,11 +628,12 @@ final class SeriesNameParserTests: XCTestCase {
 
 final class SearchIndexTests: XCTestCase {
     private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil,
-                      tags: [String] = []) -> ShelfCore.LibraryItem {
+                      tags: [String] = [], genres: [String] = []) -> ShelfCore.LibraryItem {
         let json: [String: Any] = [
             "id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
             "media": ["id": "m\(id)", "tags": tags,
-                      "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? ""]],
+                      "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? "",
+                                   "genres": genres]],
         ]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -679,6 +681,23 @@ final class SearchIndexTests: XCTestCase {
         XCTAssertTrue(index.search("kids").isEmpty)
     }
 
+    func test_aGenreIsFoundWithItsBooksAtTheTagsRank() {
+        let index = SearchIndex(books: [
+            book("genre", "Quiet", genres: ["Mystery", "Short Stories"]),
+            book("title", "Mystery Days"),
+            book("lower", "Other", genres: ["mystery"]),
+            book("split", "Again", genres: ["Short", "Stories"]),
+            book("both", "Home", tags: ["Family"], genres: ["Family"]),
+        ])
+        let found = index.search("mystery")
+        XCTAssertEqual(found.genreNames, ["mystery", "Mystery"], "two genres, folded alike, kept apart")
+        XCTAssertEqual(found.bookIDs, ["title", "genre", "lower"], "a title match first")
+        XCTAssertEqual(index.search("short stories").bookIDs, ["genre"], "the words within one genre, not across two")
+        let family = index.search("family")
+        XCTAssertEqual(family.genreNames, ["Family"])
+        XCTAssertEqual(family.tagNames, ["Family"])
+    }
+
     func test_twoThousandBooksSearchWellUnderBudget() {
         let books = (0..<2000).map { book("\($0)", "Book number \($0) of the long saga", author: "Author \($0 % 50)") }
         let index = SearchIndex(books: books)
@@ -690,9 +709,11 @@ final class SearchIndexTests: XCTestCase {
 
 @MainActor
 final class LibraryQueryTests: XCTestCase {
-    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100, tags: [String] = []) -> ShelfCore.LibraryItem {
+    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100, tags: [String] = [],
+                      genres: [String] = []) -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": added,
-                                   "media": ["id": "m\(id)", "duration": duration, "tags": tags, "metadata": ["title": title, "authorName": "A"]]]
+                                   "media": ["id": "m\(id)", "duration": duration, "tags": tags,
+                                             "metadata": ["title": title, "authorName": "A", "genres": genres]]]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -705,7 +726,7 @@ final class LibraryQueryTests: XCTestCase {
         let books = [book("1", "A"), book("2", "B"), book("3", "C"), book("4", "D")]
         let p = ["1": progress("1", time: 10), "2": progress("2", time: 100, finished: true)]
         func ids(_ f: LibraryOptions.Filter) -> [String] {
-            LibraryQuery.books(books, sort: .title, filter: f, tag: nil, progress: p, isDownloaded: { $0 == "4" },
+            LibraryQuery.books(books, sort: .title, filter: f, genre: nil, tag: nil, progress: p, isDownloaded: { $0 == "4" },
                                watch: { ["2": .waiting, "3": .onWatch, "4": .downloading][$0] ?? .notOnWatch }).map(\.id)
         }
         XCTAssertEqual(ids(.inProgress), ["1"])
@@ -732,7 +753,7 @@ final class LibraryQueryTests: XCTestCase {
     func test_twoThousandBooksSortAndFilterUnderBudget() {
         let books = (0..<2000).map { book("\($0)", "Title \(2000 - $0)", added: Int64($0)) }
         let start = Date()
-        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, tag: nil, progress: [:], isDownloaded: { _ in false },
+        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, genre: nil, tag: nil, progress: [:], isDownloaded: { _ in false },
                                         watch: { _ in .notOnWatch })
         XCTAssertEqual(result.count, 2000)
         TestClock.assertNotRunaway(since: start, "sorting and filtering 2,000 books")
@@ -764,7 +785,7 @@ final class LibraryQueryTests: XCTestCase {
                      book("3", "A", duration: 500, tags: ["Road Trip"]), book("4", "D", duration: 1, tags: ["Kids"])]
         let p = ["1": progress("1", time: 10), "2": progress("2", time: 10), "3": progress("3", time: 10)]
         func ids(_ f: LibraryOptions.Filter, _ sort: LibraryOptions.Sort, _ tag: String?) -> [String] {
-            LibraryQuery.books(books, sort: sort, filter: f, tag: tag, progress: p, isDownloaded: { _ in false }, watch: { _ in .notOnWatch }).map(\.id)
+            LibraryQuery.books(books, sort: sort, filter: f, genre: nil, tag: tag, progress: p, isDownloaded: { _ in false }, watch: { _ in .notOnWatch }).map(\.id)
         }
         XCTAssertEqual(ids(.all, .title, "Kids"), ["2", "1", "4"])
         XCTAssertEqual(ids(.inProgress, .duration, "Kids"), ["2", "1"])
@@ -773,16 +794,37 @@ final class LibraryQueryTests: XCTestCase {
         XCTAssertEqual(ids(.all, .title, nil).count, 4)
     }
 
+    /// A genre narrows the books as a tag does, and both must hold.
+    func test_aGenreCombinesWithTheTagTheFilterAndTheSort() {
+        let books = [book("1", "C", duration: 5, tags: ["Kids"], genres: ["Mystery"]), book("2", "B", duration: 50, genres: ["Mystery"]),
+                     book("3", "A", duration: 500, tags: ["Kids"], genres: ["mystery"]), book("4", "D", duration: 1, genres: ["Mystery"])]
+        let p = ["1": progress("1", time: 10), "2": progress("2", time: 10), "3": progress("3", time: 10)]
+        func ids(_ sort: LibraryOptions.Sort, _ genre: String?, _ tag: String?) -> [String] {
+            LibraryQuery.books(books, sort: sort, filter: .inProgress, genre: genre, tag: tag, progress: p, isDownloaded: { _ in false },
+                               watch: { _ in .notOnWatch }).map(\.id)
+        }
+        XCTAssertEqual(ids(.duration, "Mystery", nil), ["2", "1"], "in the genre exactly, in progress, by duration")
+        XCTAssertEqual(ids(.title, "Mystery", "Kids"), ["1"], "in the genre and carrying the tag")
+    }
+
     /// The saved tag is in force only while the library lists it, and is
     /// kept meanwhile.
     func test_aSavedTagIsInForceOnlyWhileTheLibraryHasIt() {
         var options = LibraryOptions()
         options.tag = "Kids"
-        XCTAssertEqual(options.tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])), "Kids")
-        XCTAssertNil(options.tag(in: TagIndex(books: [book("1", "A", tags: ["kids"])])))
-        XCTAssertNil(options.tag(in: TagIndex(books: [])), "an empty or unloaded cache")
+        XCTAssertEqual(options.tag(in: LabelIndex(books: [book("1", "A", tags: ["Kids"])], \.shownTags)), "Kids")
+        XCTAssertNil(options.tag(in: LabelIndex(books: [book("1", "A", tags: ["kids"])], \.shownTags)))
+        XCTAssertNil(options.tag(in: LabelIndex(books: [], \.shownTags)), "an empty or unloaded cache")
         XCTAssertEqual(options.tag, "Kids", "the choice is left alone")
-        XCTAssertNil(LibraryOptions().tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])))
+        XCTAssertNil(LibraryOptions().tag(in: LabelIndex(books: [book("1", "A", tags: ["Kids"])], \.shownTags)))
+    }
+
+    func test_aSavedGenreIsInForceOnlyWhileTheLibraryHasIt() {
+        var options = LibraryOptions()
+        options.genre = "Mystery"
+        XCTAssertEqual(options.genre(in: LabelIndex(books: [book("1", "A", genres: ["Mystery"])], \.shownGenres)), "Mystery")
+        XCTAssertNil(options.genre(in: LabelIndex(books: [book("1", "A", genres: ["mystery"])], \.shownGenres)))
+        XCTAssertEqual(options.genre, "Mystery", "the choice is left alone")
     }
 
     func test_optionsSavedByVersion112LoadWithoutATagAndNoTagIsWrittenAsNoKey() throws {
@@ -791,11 +833,18 @@ final class LibraryQueryTests: XCTestCase {
         XCTAssertEqual(options.sort, .duration)
         XCTAssertEqual(options.filter, .inProgress)
         XCTAssertNil(options.tag)
+        XCTAssertNil(options.genre)
         let written = try XCTUnwrap(String(data: JSONEncoder().encode(options), encoding: .utf8))
         XCTAssertFalse(written.contains("tag"), written)
+        XCTAssertFalse(written.contains("genre"), written)
         var tagged = options
         tagged.tag = "Kids"
+        tagged.genre = "Mystery"
         XCTAssertEqual(try JSONDecoder().decode(LibraryOptions.self, from: JSONEncoder().encode(tagged)), tagged)
+        // What 1.1.2 reads of a value saved here, through iCloud.
+        let read = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(tagged)) as? NSDictionary)
+        let blob = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(saved.utf8)) as? NSDictionary)
+        for key in ["scope", "sort", "filter", "grid"] { XCTAssertEqual(read[key] as? NSObject, blob[key] as? NSObject, key) }
     }
 
     func test_forgettingTagsClearsOnlyANamedTagInThatLibrary() {
@@ -806,14 +855,33 @@ final class LibraryQueryTests: XCTestCase {
         options.save(libraryID: "x", defaults: defaults)
         options.save(libraryID: "y", defaults: defaults)
 
-        LibraryOptions.forget(tags: ["Road Trip"], libraryID: "x", defaults: defaults)
+        LibraryOptions.forget(tags: ["Road Trip"], genres: [], libraryID: "x", defaults: defaults)
         XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).tag, "Kids", "not named")
-        LibraryOptions.forget(tags: ["Kids"], libraryID: "x", defaults: defaults)
+        LibraryOptions.forget(tags: ["Kids"], genres: [], libraryID: "x", defaults: defaults)
         XCTAssertNil(LibraryOptions.load(libraryID: "x", defaults: defaults).tag)
         XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).sort, .duration, "the rest is kept")
         XCTAssertEqual(LibraryOptions.load(libraryID: "y", defaults: defaults).tag, "Kids", "another library's")
-        LibraryOptions.forget(tags: ["Kids"], libraryID: "z", defaults: defaults)
+        LibraryOptions.forget(tags: ["Kids"], genres: [], libraryID: "z", defaults: defaults)
         XCTAssertNil(defaults.data(forKey: "library.options.z"), "nothing saved where nothing was")
+    }
+
+    func test_forgettingGenresClearsOnlyANamedGenreInThatLibrary() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var options = LibraryOptions()
+        options.genre = "Mystery"
+        options.tag = "Kids"
+        options.save(libraryID: "x", defaults: defaults)
+        options.save(libraryID: "y", defaults: defaults)
+
+        LibraryOptions.forget(tags: [], genres: ["Romance"], libraryID: "x", defaults: defaults)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).genre, "Mystery", "not named")
+        LibraryOptions.forget(tags: [], genres: ["Mystery"], libraryID: "x", defaults: defaults)
+        XCTAssertNil(LibraryOptions.load(libraryID: "x", defaults: defaults).genre)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).tag, "Kids", "the tag is kept")
+        LibraryOptions.forget(tags: ["Kids"], genres: ["Mystery"], libraryID: "y", defaults: defaults)
+        let both = LibraryOptions.load(libraryID: "y", defaults: defaults)
+        XCTAssertNil(both.genre, "one of each, together")
+        XCTAssertNil(both.tag, "one of each, together")
     }
 }
 
@@ -823,7 +891,7 @@ final class LibraryQueryTests: XCTestCase {
 final class TagsGoneTests: XCTestCase {
     private var server: FakeLibraryServer!
     private var cache: LibraryCache!
-    private var told: [(library: String, names: Set<String>)] = []
+    private var told: [(library: String, names: Set<String>, genres: Set<String>)] = []
     private var saving: Task<Void, Never>?
 
     override func setUp() async throws {
@@ -834,7 +902,7 @@ final class TagsGoneTests: XCTestCase {
         cache = LibraryCache(database: try LibraryDatabase.temporary(),
                              localProgress: PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
                              defaults: UserDefaults(suiteName: UUID().uuidString)!)
-        cache.onTagsGone = { [unowned self] in told.append(($0, $1)) }
+        cache.onLabelsGone = { [unowned self] in told.append(($0, $1, $2)) }
     }
 
     override func tearDown() async throws {
@@ -853,6 +921,20 @@ final class TagsGoneTests: XCTestCase {
         await cache.refresh(service: service, full: true)
         XCTAssertEqual(told.map(\.library), ["lib"])
         XCTAssertEqual(told.map(\.names), [["Road Trip"]])
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(told.count, 1)
+    }
+
+    func test_aTagAndAGenreGoneInOneSyncAreToldTogether() async {
+        server.books[0].genres = ["Mystery", "Classics"]
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.genres.names, ["Classics", "Mystery"])
+        server.books[0].tags = ["Kids"]
+        server.books[0].genres = ["Classics"]
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(told.map(\.library), ["lib"])
+        XCTAssertEqual(told.map(\.names), [["Road Trip"]])
+        XCTAssertEqual(told.map(\.genres), [["Mystery"]])
         await cache.refresh(service: service, full: true)
         XCTAssertEqual(told.count, 1)
     }
