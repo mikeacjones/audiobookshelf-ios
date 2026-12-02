@@ -24,10 +24,16 @@ struct EditTagsSheet: View {
     @Environment(AuthStore.self) private var auth
     @Environment(\.dismiss) private var dismiss
 
-    @State private var edit = TagEdit()
+    /// The book's tags as the sheet shows them, new ones last.
+    @State private var chosen: [String]
     @State private var text = ""
     @State private var isSaving = false
     @State private var message: String?
+
+    init(item: LibraryItem) {
+        self.item = item
+        _chosen = State(initialValue: item.shownTags)
+    }
 
     var body: some View {
         let unavailable = cache.isOffline || auth.sessionEnded
@@ -52,7 +58,7 @@ struct EditTagsSheet: View {
                             ProgressView()
                         } else {
                             Button("Done") { save() }
-                                .disabled(edit.isEmpty && typed == nil)
+                                .disabled(chosen == item.shownTags && typed == nil)
                                 .accessibilityIdentifier("tags.done")
                         }
                     }
@@ -60,14 +66,12 @@ struct EditTagsSheet: View {
             }
         }
         .interactiveDismissDisabled(isSaving)
-        .accessibilityIdentifier("tags.sheet")
     }
 
     /// The field's text as it would be added.
     private var typed: String? { cache.tags.spelling(for: text) }
 
     @ViewBuilder private var choices: some View {
-        let chosen = edit.chosen(from: item.shownTags)
         let onBook = chosen.filter { SearchIndex.matches(text, in: $0) }
         let others = cache.tags.names.filter { !chosen.contains($0) && SearchIndex.matches(text, in: $0) }
         Section {
@@ -86,7 +90,7 @@ struct EditTagsSheet: View {
             Section("On This Book") {
                 ForEach(onBook, id: \.self) { tag in
                     Button {
-                        edit.remove(tag)
+                        chosen.removeAll { $0 == tag }
                     } label: {
                         HStack {
                             Text(tag).foregroundStyle(.primary)
@@ -112,13 +116,13 @@ struct EditTagsSheet: View {
     }
 
     private func choose(_ tag: String) {
-        edit.add(tag, to: item.shownTags)
+        if !chosen.contains(tag) { chosen.append(tag) }
         text = ""
     }
 
     private func save() {
-        guard !isSaving else { return }
         if let typed { choose(typed) }
+        let edit = TagEdit(from: item.shownTags, to: chosen)
         guard !edit.isEmpty else { return dismiss() }
         isSaving = true
         message = nil

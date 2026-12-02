@@ -36,33 +36,14 @@ final class TagsTests: XCTestCase {
         XCTAssertNil(index.spelling(for: "   "))
     }
 
-    /// The sheet's choices: what is on the book, added and taken off.
-    func test_anEditAddsAndRemovesAgainstTheBooksTags() {
-        let current = ["Kids", "Road Trip"]
-        var edit = TagEdit()
-        edit.add("Kids", to: current)
-        XCTAssertTrue(edit.isEmpty, "already on the book")
-        edit.add("New", to: current)
-        edit.add("Book Club", to: current)
-        edit.remove("Kids")
-        XCTAssertEqual(edit.chosen(from: current), ["Road Trip", "New", "Book Club"])
-        edit.remove("New")
-        edit.add("Kids", to: current)
-        XCTAssertEqual(edit.chosen(from: current), ["Kids", "Road Trip", "Book Club"])
-        XCTAssertEqual(edit.added, ["Book Club"])
-        XCTAssertEqual(edit.removed, [])
-    }
-
     /// Saving puts the changes onto the tags the server has now, keeping
     /// what the sheet never saw.
     func test_anEditMergesOntoTheTagsAsTheyAreNow() {
-        var edit = TagEdit()
-        edit.add("Book Club", to: ["Kids", "Road Trip"])
-        edit.add("Bedtime", to: ["Kids", "Road Trip"])
-        edit.remove("Kids")
+        let edit = TagEdit(from: ["Kids", "Road Trip"], to: ["Road Trip", "Book Club", "Bedtime"])
         let fresh = ["Kids", "Added Elsewhere", "", "Kids", "Road Trip", "Road Trip", "Bedtime"]
         XCTAssertEqual(edit.merged(onto: fresh), ["Added Elsewhere", "", "Road Trip", "Road Trip", "Bedtime", "Book Club"])
-        XCTAssertEqual(TagEdit().merged(onto: fresh), fresh)
+        let reordered = TagEdit(from: ["Kids", "Road Trip"], to: ["Road Trip", "Kids"])
+        XCTAssertTrue(reordered.isEmpty, "a tag taken off and put back is no change")
     }
 
     // MARK: Saving, on the stub server
@@ -86,8 +67,7 @@ final class TagsTests: XCTestCase {
     }
 
     func test_savingReadsTheBookThenSendsTheMergedTagsOnce() async throws {
-        var edit = TagEdit()
-        edit.add("Book Club", to: ["Kids"])
+        let edit = TagEdit(from: ["Kids"], to: ["Kids", "Book Club"])
         try await service(tags: ["Kids", "Added Elsewhere"]).saveTags(itemID: "b1", edit)
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.map { "\($0.httpMethod!) \($0.url!.path)" },
                        ["GET /api/items/b1", "PATCH /api/items/b1/media"])
@@ -97,8 +77,7 @@ final class TagsTests: XCTestCase {
     }
 
     func test_nothingIsSentWhenTheBookCannotBeReadOrWouldNotChange() async throws {
-        var edit = TagEdit()
-        edit.add("Book Club", to: [])
+        let edit = TagEdit(from: [], to: ["Book Club"])
         do {
             try await service(tags: [], readStatus: 500).saveTags(itemID: "b1", edit)
             XCTFail("a failed read is a failed save")

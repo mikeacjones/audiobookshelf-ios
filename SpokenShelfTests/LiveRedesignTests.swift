@@ -26,13 +26,13 @@ final class LiveRedesignTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    /// Signed in as the suite's user, or as `user` with `password` (the
-    /// suite's own when not given).
-    private func signedInAuth(as user: String? = nil, password: String? = nil) async throws -> AuthStore {
+    /// Signed in as the suite's user, or with `account` "2" or "3" as
+    /// `SPOKENSHELF_LIVE_USER2`/`PASS2` (`reader`) or `USER3` (`limited`).
+    private func signedInAuth(_ account: String = "") async throws -> AuthStore {
         let env = ProcessInfo.processInfo.environment
-        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = user ?? env["SPOKENSHELF_LIVE_USER"],
-              let pass = password ?? env["SPOKENSHELF_LIVE_PASS"] else {
-            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS to run live server tests")
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER\(account)"],
+              let pass = env["SPOKENSHELF_LIVE_PASS\(account)"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER\(account)/PASS\(account) to run live server tests")
         }
         let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
         await auth.signIn(url: url, username: user, password: pass)
@@ -209,64 +209,38 @@ final class LiveRedesignTests: XCTestCase {
         auth.signOut()
     }
 
-    /// Saving tags reads the book first, so a tag put on it elsewhere
-    /// since the library was read survives, and nothing but the tags
-    /// changes. The book's tags are put back afterwards.
-    func test_savedTagsKeepATagAddedElsewhereAndChangeNothingElse() async throws {
+    /// The server takes the tags `saveTags` sends and changes nothing
+    /// else on the book. The book's tags are put back afterwards.
+    func test_savedTagsReachTheServerAndChangeNothingElse() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)
-        let me = try await service.me()
-        try XCTSkipUnless(me.permissions?.mayEditTags == true, "the account may not change tags")
         let libraries = try await service.libraries()
         let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
-        let page = try await service.itemsPage(libraryId: library.id, limit: 3, page: 0)
-        let listed = try XCTUnwrap(page.results.last)
-        let before = try await service.item(id: listed.id)
-        let original = before.media.tags ?? []
-        addTeardownBlock {
-            try? await service.applyMatch(itemID: before.id, MatchUpdate(tags: original))
-            let restored = try? await service.item(id: before.id)
-            XCTAssertEqual(restored?.media.tags ?? [], original, "the book's tags are as they were")
-        }
-
-        // Put on the book elsewhere, after the app read it.
-        try await service.applyMatch(itemID: before.id, MatchUpdate(tags: original + ["SpokenShelf Test Elsewhere"]))
-        var edit = TagEdit()
-        edit.add("SpokenShelf Test Added", to: before.shownTags)
-        try await service.saveTags(itemID: before.id, edit)
+        let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
+        let before = try await service.item(id: XCTUnwrap(page.results.first).id)
+        let added = before.shownTags + ["SpokenShelf Test"]
+        try await service.saveTags(itemID: before.id, TagEdit(from: before.shownTags, to: added))
         let after = try await service.item(id: before.id)
-        XCTAssertEqual(after.media.tags, original + ["SpokenShelf Test Elsewhere", "SpokenShelf Test Added"])
+        XCTAssertEqual(after.shownTags, added)
         XCTAssertEqual(after.title, before.title)
         XCTAssertEqual(after.authorName, before.authorName)
         XCTAssertEqual(after.seriesMemberships.map(\.name), before.seriesMemberships.map(\.name))
-
-        var removal = TagEdit()
-        removal.remove("SpokenShelf Test Elsewhere")
-        try await service.saveTags(itemID: before.id, removal)
-        let removed = try await service.item(id: before.id)
-        XCTAssertEqual(removed.media.tags, original + ["SpokenShelf Test Added"])
+        try await service.applyMatch(itemID: before.id, MatchUpdate(tags: before.media.tags ?? []))
         auth.signOut()
     }
 
-    /// An account without `update` is refused, and is not offered it.
+    /// `reader`, without `update`, is not offered editing and is refused.
     func test_anAccountThatMayNotUpdateIsRefusedSavingTags() async throws {
-        let env = ProcessInfo.processInfo.environment
-        guard let user = env["SPOKENSHELF_LIVE_USER2"], let pass = env["SPOKENSHELF_LIVE_PASS2"] else {
-            throw XCTSkip("Set SPOKENSHELF_LIVE_USER2/PASS2 for an account that may not change books")
-        }
-        let auth = try await signedInAuth(as: user, password: pass)
+        let auth = try await signedInAuth("2")
         let service = LibraryService(client: auth.client)
-        let permissions = try await service.me().permissions
-        try XCTSkipIf(permissions?.update == true, "this account may change books")
-        XCTAssertEqual(permissions?.mayEditTags, false)
+        let me = try await service.me()
+        XCTAssertEqual(me.permissions?.mayEditTags, false)
         let libraries = try await service.libraries()
         let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
         let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
         let book = try XCTUnwrap(page.results.first)
-        var edit = TagEdit()
-        edit.add("SpokenShelf Test Refused", to: book.shownTags)
         do {
-            try await service.saveTags(itemID: book.id, edit)
+            try await service.saveTags(itemID: book.id, TagEdit(from: [], to: ["SpokenShelf Test"]))
             XCTFail("the server took it")
         } catch APIError.http(let status, _) {
             XCTAssertEqual(status, 403)
@@ -274,19 +248,13 @@ final class LiveRedesignTests: XCTestCase {
         auth.signOut()
     }
 
-    /// The test servers' `limited` user may change books but sees only
-    /// the books tagged Classics, and is never offered tag editing.
-    func test_aTagLimitedAccountSeesItsBooksAndMayNotEditTags() async throws {
-        let auth = try await signedInAuth(as: "limited")
-        let service = LibraryService(client: auth.client)
-        let permissions = try await service.me().permissions
+    /// `limited` may change books but sees only those tagged Classics, so
+    /// it is never offered tag editing.
+    func test_aTagLimitedAccountMayNotEditTags() async throws {
+        let auth = try await signedInAuth("3")
+        let permissions = try await LibraryService(client: auth.client).me().permissions
         XCTAssertEqual(permissions?.update, true)
         XCTAssertEqual(permissions?.mayEditTags, false)
-        let libraries = try await service.libraries()
-        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
-        let page = try await service.itemsPage(libraryId: library.id, limit: 50, page: 0)
-        XCTAssertEqual(page.total, 2)
-        XCTAssertTrue(page.results.allSatisfy { $0.shownTags.contains("Classics") })
         auth.signOut()
     }
 

@@ -29,14 +29,12 @@ public struct SearchIndex: Sendable {
             bookIDs: [String] = [],
             seriesNames: [String] = [],
             authorNames: [String] = [],
-            narratorNames: [String] = [],
-            tagNames: [String] = []
+            narratorNames: [String] = []
         ) {
             self.bookIDs = bookIDs
             self.seriesNames = seriesNames
             self.authorNames = authorNames
             self.narratorNames = narratorNames
-            self.tagNames = tagNames
         }
 
         public var isEmpty: Bool {

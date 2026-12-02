@@ -33,45 +33,23 @@ public struct TagIndex: Equatable, Sendable {
         guard !trimmed.isEmpty else { return nil }
         return names.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame } ?? trimmed
     }
-
-    /// A book's tags as they are shown and matched: in the server's
-    /// order, without blanks or repeats.
-    public static func shown(_ raw: [String]?) -> [String] {
-        var seen = Set<String>()
-        return (raw ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
-    }
 }
 
 /// Changes made to one book's tags, kept as additions and removals so
 /// that they can be put onto the tags the book has when they are sent:
 /// the server replaces the whole list, and the library's copy of it can
 /// be hours old.
-public struct TagEdit: Equatable, Sendable {
-    public private(set) var added: [String] = []
-    public private(set) var removed: Set<String> = []
+public struct TagEdit: Sendable {
+    private let added: [String]
+    private let removed: Set<String>
 
-    public init() {}
+    /// What turns the book's tags as shown into the ones chosen.
+    public init(from shown: [String], to chosen: [String]) {
+        added = chosen.filter { !shown.contains($0) }
+        removed = Set(shown).subtracting(chosen)
+    }
 
     public var isEmpty: Bool { added.isEmpty && removed.isEmpty }
-
-    /// The book's tags with these changes: `current` (its shown tags)
-    /// less the removals, then the additions in the order made.
-    public func chosen(from current: [String]) -> [String] {
-        current.filter { !removed.contains($0) } + added
-    }
-
-    /// Puts a tag on the book: takes back its removal, or adds it if
-    /// the book does not have it.
-    public mutating func add(_ tag: String, to current: [String]) {
-        if removed.remove(tag) != nil || current.contains(tag) || added.contains(tag) { return }
-        added.append(tag)
-    }
-
-    /// Takes a tag off the book: an addition is dropped, a tag the book
-    /// had is removed.
-    public mutating func remove(_ tag: String) {
-        if let index = added.firstIndex(of: tag) { added.remove(at: index) } else { removed.insert(tag) }
-    }
 
     /// `fresh` with every exact copy of a removed tag dropped and the
     /// additions appended unless already there; everything else is kept
@@ -84,7 +62,11 @@ public struct TagEdit: Equatable, Sendable {
 }
 
 extension LibraryItem {
-    /// The book's tags, by `TagIndex.shown(_:)`. A book has a tag when
-    /// this contains its exact name.
-    public var shownTags: [String] { TagIndex.shown(media.tags) }
+    /// The book's tags as they are shown and matched: in the server's
+    /// order, without blanks or repeats. A book has a tag when this
+    /// contains its exact name.
+    public var shownTags: [String] {
+        var seen = Set<String>()
+        return (media.tags ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
+    }
 }
