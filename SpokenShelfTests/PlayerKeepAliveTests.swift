@@ -434,6 +434,19 @@ final class HeldPlaceTests: XCTestCase {
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
     }
 
+    /// Home and the book page follow the place a close during a check
+    /// saved, as they follow any saved place.
+    func test_aCloseDuringACheckTellsTheLibraryItsPlace() async throws {
+        var saved: [String] = []
+        engine.onPositionSaved = { saved.append($0) }
+        await playedAgainWhileTheServerIsSlow()
+        engine.skipForward(seconds: 30)
+        saved = []
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        await engine.waitForPendingServerCalls()
+        XCTAssertTrue(saved.contains("book-1"), "\(saved)")
+    }
+
     /// The same after a report that got no answer, when the server says
     /// the old session is gone: the close stopped there, having kept
     /// nothing.

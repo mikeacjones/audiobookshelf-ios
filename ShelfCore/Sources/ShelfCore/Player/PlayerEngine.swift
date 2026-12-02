@@ -1320,6 +1320,7 @@ public final class PlayerEngine {
                 store.save(itemId: item.id, duration: length, currentTime: place, isFinished: false, pendingSync: true)
                 journal?.append(itemID: item.id, position: place, duration: length, listened: heard, sessionID: session.id, sessionOpen: true)
                 store.noteSent(itemId: item.id, place: place)
+                self?.onPositionSaved?(item.id)
             }
             do {
                 if self?.unansweredSessionID == session.id {
