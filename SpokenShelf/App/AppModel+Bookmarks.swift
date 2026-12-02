@@ -106,6 +106,9 @@ extension AppModel {
     /// in memory, and ends only as `settleTranscriptions`,
     /// `failTranscriptions(awaiting:)` or signing out ends it.
     func transcribeWhenDownloaded(_ bookmark: Bookmark) {
+        // A run under way is left to finish: made a wait again, it would
+        // run a second time when the book next arrived.
+        if case .running = transcriptions[bookmark.id]?.state { return }
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
         guard let item = knownBook(id: bookmark.libraryItemId) else {
             transcriptions[bookmark.id] = (bookmark, .failed("That book is no longer in your library."))
@@ -134,7 +137,9 @@ extension AppModel {
     /// has the note it had, and one about the download until the book is
     /// here.
     func settleTranscriptions() {
-        for (id, entry) in transcriptions {
+        // By time in the book: the runs this starts listen one after
+        // another, in the order they are started here.
+        for (id, entry) in transcriptions.sorted(by: { $0.value.bookmark.time < $1.value.bookmark.time }) {
             guard let now = bookmarks.bookmarks(for: entry.bookmark.libraryItemId).first(where: { $0.time == entry.bookmark.time }) else {
                 transcriptions[id] = nil
                 continue

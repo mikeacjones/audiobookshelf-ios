@@ -1284,6 +1284,49 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertEqual(model.bookmarks.bookmarks(for: other.id).first { $0.time == 40 }?.title, "mine\n“It is a truth universally acknowledged.”")
     }
 
+    /// They used to run in the order of a dictionary's keys.
+    func test_bookmarksWaitingForOneBookAreTranscribedInTimeOrder() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        var waiting: [Bookmark] = []
+        for time in [300.0, 100, 450, 50, 250, 500, 150, 400, 200, 350] {
+            waiting.append(try await bookmark(heardBy: engine, at: time))
+        }
+        download(of: waiting[0], is: .downloading)
+        waiting.forEach { model.transcribeWhenDownloaded($0) }
+        download(of: waiting[0], is: .completed)
+        await wait(for: "every passage is heard") { engine.calls.count == waiting.count && model.transcriptions.isEmpty }
+        let starts = engine.calls.map(\.start)
+        XCTAssertEqual(starts, starts.sorted())
+    }
+
+    /// Asked for again while its run was going, after the book's
+    /// download had been removed and queued again, a bookmark went back
+    /// to waiting, and the book's arrival started a second run.
+    func test_aBookmarkAskedForAgainWhileItIsTranscribedIsListenedToOnce() async throws {
+        let (steps, step) = AsyncStream<Void>.makeStream()
+        let (runs, run) = AsyncStream<Void>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { _ in
+            run.yield()
+            var steps = steps.makeAsyncIterator()
+            await steps.next()
+            return "Heard."
+        })
+        download(of: bookmark, is: .downloading)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .completed)
+        download(of: bookmark, is: .queued)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .completed)
+        step.yield()
+        await wait(for: "the note is written") { state(of: bookmark) == nil }
+        try await Task.sleep(for: .milliseconds(300))
+        run.finish()
+        step.finish()
+        var count = 0
+        for await _ in runs { count += 1 }
+        XCTAssertEqual(count, 1, "the passage was listened to twice")
+    }
+
     func test_aDownloadThatFailsSaysSoOnTheWaitingRow() async throws {
         let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
         download(of: bookmark, is: .downloading)
