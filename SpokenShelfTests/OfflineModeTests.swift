@@ -133,16 +133,20 @@ final class DemoReach: @unchecked Sendable {
     }()
 }
 
-/// Answers the demo server's requests to open a playback session after
-/// `delay`, as a slow server does, on the thread that asked.
+/// Answers the demo server's requests to open a playback session (or
+/// whatever `path` ends in) after `delay`, as a slow server does, on the
+/// thread that asked.
 final class LatePlayURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var delay: TimeInterval = 0
     /// A status to refuse with instead, as for a book the server no
     /// longer has.
     nonisolated(unsafe) static var refusal: Int?
+    nonisolated(unsafe) static var path = "play"
+    /// How many such requests have been answered, for tests of order.
+    nonisolated(unsafe) static var answered = 0
 
     override class func canInit(with request: URLRequest) -> Bool {
-        (delay > 0 || refusal != nil) && DemoMode.isDemoURL(request.url) && request.url?.lastPathComponent == "play"
+        (delay > 0 || refusal != nil) && DemoMode.isDemoURL(request.url) && request.url?.lastPathComponent == path
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -161,6 +165,7 @@ final class LatePlayURLProtocol: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: response.body)
         client?.urlProtocolDidFinishLoading(self)
+        Self.answered += 1
     }
 
     override func stopLoading() {}

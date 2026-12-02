@@ -556,6 +556,21 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, min(place + 90, length) - 10, accuracy: 2)
     }
 
+    /// A report held up on its way: syncing waited for it.
+    func test_aReportOnItsWayHoldsUpNothingElse() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.path = "sync"
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.path = "play"; LatePlayURLProtocol.delay = 0 }
+        let answered = LatePlayURLProtocol.answered
+        listening.pause()
+        await listening.syncListening()
+        XCTAssertEqual(LatePlayURLProtocol.answered, answered, "done before the report was answered")
+        await listening.player.waitForPendingServerCalls()
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {

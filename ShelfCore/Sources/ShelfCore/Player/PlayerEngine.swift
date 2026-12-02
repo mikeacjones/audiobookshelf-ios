@@ -1183,7 +1183,13 @@ public final class PlayerEngine {
             if !sessionSynced || finished {
                 try await svc.updateProgress(itemId: item.id, update: record.update)
             }
-            if progressStore.record(for: item.id)?.updatedAt == record.updatedAt {
+            if let now = progressStore.record(for: item.id), now.updatedAt != record.updatedAt {
+                // A newer place was saved, and maybe sent, while this one
+                // was on its way: this one may have landed after it and
+                // taken the server back, so it goes again, to land last.
+                progressStore.noteSent(itemId: item.id, place: now.currentTime)
+                try await svc.updateProgress(itemId: item.id, update: now.update)
+            } else {
                 progressStore.markSynced(itemId: item.id)
                 onPositionSaved?(item.id)
             }
@@ -1281,9 +1287,6 @@ public final class PlayerEngine {
     /// local position is kept in the position history so it can be
     /// reached again.
     public func syncPendingProgress() async {
-        // After the sync in flight: its earlier place, landing after
-        // this one, took the server back.
-        await syncTask?.value
         await upload.send()
     }
 
