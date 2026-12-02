@@ -1302,6 +1302,20 @@ public final class PlayerEngine {
         let inFlight = syncTask
         closeTask = Task { [weak self] in
             await inFlight?.value
+            // A close sets the book's place. Held, it is the one the hold
+            // would settle on, and where it has settled since, that.
+            var place = position
+            if let held {
+                if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
+                if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
+                // Saved, and heard, here before anything is sent, as a
+                // close without a hold saves: failed, said back or never
+                // sent, the close leaves the book where it was going to
+                // send it, and its listening.
+                store.save(itemId: item.id, duration: length, currentTime: place, isFinished: false, pendingSync: true)
+                journal?.append(itemID: item.id, position: place, duration: length, listened: heard, sessionID: session.id, sessionOpen: true)
+                store.noteSent(itemId: item.id, place: place)
+            }
             do {
                 if self?.unansweredSessionID == session.id {
                     let open = try await Self.markAlreadyCounted(sessionID: session.id, itemID: item.id, journal: journal, service: svc)
@@ -1311,20 +1325,6 @@ public final class PlayerEngine {
                 // Read only now: the sync that was in flight has marked
                 // what it sent, and counted here as well it would be
                 // sent, and added, a second time.
-                // A close sets the book's place. Held, it is the one the
-                // hold would settle on, and where it has settled since,
-                // that.
-                var place = position
-                if let held {
-                    if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
-                    if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
-                    // Saved, and heard, here before it goes, as a close
-                    // without a hold saves: failed or said back, the close
-                    // leaves the book where it was sent, and its listening.
-                    store.save(itemId: item.id, duration: length, currentTime: place, isFinished: false, pendingSync: true)
-                    journal?.append(itemID: item.id, position: place, duration: length, listened: heard, sessionID: session.id, sessionOpen: true)
-                    store.noteSent(itemId: item.id, place: place)
-                }
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
                 let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: length)
                 try await svc.closeSession(sessionId: session.id, body: body)

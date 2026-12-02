@@ -220,13 +220,15 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var sessionBook: [String: String] = [:]
     /// A close answered 500, not taken.
     nonisolated(unsafe) static var closeFails = false
+    /// The next sync taken and its answer lost.
+    nonisolated(unsafe) static var syncUnanswered = false
     static let lock = NSLock()
 
     static func reset() {
         lock.withLock {
             place = ["book-1": 10, "book-2": 10]
             stamp = ["book-1": PlaybackProgressStore.nowMillis(), "book-2": PlaybackProgressStore.nowMillis()]
-            delays = [:]; opened = 0; sessionBook = [:]; closeFails = false
+            delays = [:]; opened = 0; sessionBook = [:]; closeFails = false; syncUnanswered = false
         }
     }
 
@@ -284,9 +286,11 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
                 answer = { (500, Data()) }
             } else if kind == "sync" || kind == "close" {
                 let sid = parts[3]
+                let lost = kind == "sync" && Self.syncUnanswered
+                if lost { Self.syncUnanswered = false }
                 answer = {
                     Self.lock.withLock { if let time, let id = Self.sessionBook[sid] { Self.place[id] = time; Self.stamp[id] = PlaybackProgressStore.nowMillis() } }
-                    return (200, Data("{}".utf8))
+                    return (lost ? 0 : 200, Data("{}".utf8))
                 }
             } else if path.hasPrefix("/api/me/progress"), let time {
                 Self.place[parts.last ?? ""] = time
@@ -302,6 +306,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
             let (status, data) = respond()
             CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) {
+                guard status != 0 else { return self.client?.urlProtocol(self, didFailWithError: URLError(.timedOut)) ?? () }
                 guard let url = self.request.url, let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) else { return }
                 self.client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
                 self.client?.urlProtocol(self, didLoad: data)
@@ -413,5 +418,25 @@ final class HeldPlaceTests: XCTestCase {
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime ?? 0, skippedTo, accuracy: 1)
         XCTAssertGreaterThan(engine.journal?.unsynced(itemID: "book-1").reduce(0) { $0 + $1.listened } ?? 0, 0.5)
+    }
+
+    /// The same after a report that got no answer, when the server says
+    /// the old session is gone: the close stopped there, having kept
+    /// nothing.
+    func test_aCloseAfterAnUnansweredReportKeepsThePlace() async throws {
+        await engine.load(item: HeldPlaceServer.item("book-1"))
+        engine.seek(to: 40)
+        engine.play()
+        await until { engine.isPlaying && engine.currentTime > 41.5 }
+        HeldPlaceServer.lock.withLock { HeldPlaceServer.syncUnanswered = true }
+        engine.pause()
+        await engine.waitForPendingServerCalls()
+        HeldPlaceServer.delay("me", by: 8)
+        engine.play()
+        engine.skipForward(seconds: 30)
+        let skippedTo = engine.currentTime
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime ?? 0, skippedTo, accuracy: 1)
     }
 }
