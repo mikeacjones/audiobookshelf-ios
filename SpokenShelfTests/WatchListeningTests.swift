@@ -561,9 +561,9 @@ final class WatchListeningTests: XCTestCase {
         let id = try await downloadedBook()
         _ = await listening.play(bookID: id)
         await listening.player.waitForPendingServerCalls()
-        LatePlayURLProtocol.path = "sync"
+        LatePlayURLProtocol.paths = ["sync"]
         LatePlayURLProtocol.delay = 3
-        defer { LatePlayURLProtocol.path = "play"; LatePlayURLProtocol.delay = 0 }
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
         let answered = LatePlayURLProtocol.answered
         listening.pause()
         await listening.syncListening()
@@ -587,9 +587,9 @@ final class WatchListeningTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(20))
         let moved = listening.player.currentTime + 60
         try await svc.updateProgress(itemId: item.id, update: MediaProgressUpdate(duration: item.duration, currentTime: moved, progress: moved / item.duration))
-        LatePlayURLProtocol.path = "me"
+        LatePlayURLProtocol.paths = ["me"]
         LatePlayURLProtocol.delay = 2
-        defer { LatePlayURLProtocol.path = "play"; LatePlayURLProtocol.delay = 0 }
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
         listening.player.play()
         try await Task.sleep(for: .milliseconds(300))
         listening.player.pause()
@@ -617,17 +617,43 @@ final class WatchListeningTests: XCTestCase {
         await listening.player.waitForPendingServerCalls()
         listening.player.pause()
         await listening.player.waitForPendingServerCalls()
-        LatePlayURLProtocol.path = "me"
+        LatePlayURLProtocol.paths = ["me"]
         LatePlayURLProtocol.delay = 4
         listening.player.play()
         try await Task.sleep(for: .milliseconds(1500))
-        LatePlayURLProtocol.path = "play"
+        LatePlayURLProtocol.paths = ["play"]
         LatePlayURLProtocol.delay = 0
         await listening.player.load(item: second)
         listening.player.saveNow()
         let counted = listening.player.journal?.unsynced(itemID: second.id).reduce(0) { $0 + $1.listened } ?? 0
         XCTAssertLessThan(counted, 0.5)
         await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Made again from where the server says the book stands, Previous
+    /// Chapter and a long skip reach the end, reached first under the
+    /// hold from 0:00: the end was swallowed, and nothing was finished.
+    func test_movesMadeAgainToTheEndFinishTheBook() async throws {
+        let (id, _) = try await bookHeardElsewhere(at: { $0 - 2 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.previousChapter()
+        listening.player.skipForward(seconds: 300)
+        await listening.player.waitForPendingServerCalls()
+        let copy = try await LibraryService(client: auth.client).me().progressByItem[id]
+        XCTAssertEqual(copy?.isFinished, true)
+    }
+
+    /// Settled within the last second of the book, the place was pulled
+    /// back to a second short of the end.
+    func test_aPlaceSettledNearTheEndIsTheServersOwn() async throws {
+        let (id, place) = try await bookHeardElsewhere(at: { $0 - 0.5 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        await listening.player.load(item: try XCTUnwrap(listening.downloads.cachedItem(for: id)))
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.progressStore.record(for: id)?.currentTime ?? 0, place, accuracy: 0.05)
     }
 
     /// Previous and next chapter step from where the book stands, not

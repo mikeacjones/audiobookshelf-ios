@@ -420,11 +420,11 @@ public final class PlayerEngine {
         if let sess {
             adopt(session: sess)
             if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
-            settle(hold, at: sess.copy)
+            await settle(hold, at: sess.copy)
         } else if let wait = unsettled, wait.id == hold, wait.guessed, !refused {
             unsettled?.openFailed = true
         } else {
-            settle(hold, at: nil)
+            await settle(hold, at: nil)
         }
     }
 
@@ -434,22 +434,24 @@ public final class PlayerEngine {
         let copy = try? await service().me().progressByItem[item.id]
         guard loadedItem?.id == item.id, !Task.isCancelled else { return }
         // A finished copy is not followed: the listener is playing it again.
-        settle(hold, at: copy?.isFinished == true ? nil : copy)
+        await settle(hold, at: copy?.isFinished == true ? nil : copy)
     }
 
     /// Ends the hold where the server says the book stands. Taken even
     /// while playing; compared with the place the hold began at, so that
     /// what played meanwhile is not taken back when that place was right.
-    private func settle(_ hold: UUID?, at server: MediaProgress?) {
+    private func settle(_ hold: UUID?, at server: MediaProgress?) async {
         guard let wait = unsettled, wait.id == hold else { return }
         unsettled = nil
         if let server, serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 {
             // Each move from where the one before left it, kept within the
-            // book as when it was made; never to the very end, which
-            // would finish a book the listener only skipped about in.
+            // book as when it was made.
             let place = wait.moves.reduce(server.currentTime) { inBook($1($0) ?? $0) }
-            seek(to: min(place, max(duration - 1, 0)), cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
+            seek(to: place, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
         }
+        // At the end, stopped there under the hold: finished now, as the
+        // end of a book is.
+        if currentTime >= duration, !isPlaying { return await handleTrackEnded() }
         if wait.saveAsked { requestSync() }
     }
 
@@ -708,6 +710,9 @@ public final class PlayerEngine {
         let wasPlaying = isPlaying
         state = .paused
         currentTime = duration
+        // A held place ran out: whether the book is finished is settled
+        // once the server says where it stands (`settle`).
+        guard unsettled == nil else { return stopSaveLoop() }
         loadedIsMarkedPlayed = true
         stopSaveLoop()
         nowPlaying?.refreshElapsed()

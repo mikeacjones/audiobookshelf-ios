@@ -134,33 +134,36 @@ final class DemoReach: @unchecked Sendable {
 }
 
 /// Answers the demo server's requests to open a playback session (or
-/// whatever `path` ends in) after `delay`, as a slow server does, on the
-/// thread that asked.
+/// whatever ends in one of `paths`) after `delay`, as a slow server does,
+/// on the thread that asked, and keeps the last body of each.
 final class LatePlayURLProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var delay: TimeInterval = 0
     /// A status to refuse with instead, as for a book the server no
     /// longer has.
     nonisolated(unsafe) static var refusal: Int?
-    nonisolated(unsafe) static var path = "play"
+    nonisolated(unsafe) static var paths: Set<String> = ["play"]
+    nonisolated(unsafe) static var bodies: [String: Data] = [:]
     /// How many such requests have been answered, for tests of order.
     nonisolated(unsafe) static var answered = 0
 
     override class func canInit(with request: URLRequest) -> Bool {
-        (delay > 0 || refusal != nil) && DemoMode.isDemoURL(request.url) && request.url?.lastPathComponent == path
+        (delay > 0 || refusal != nil) && DemoMode.isDemoURL(request.url) && paths.contains(request.url?.lastPathComponent ?? "")
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
+        let body = request.capturedBody
+        if let body, let last = request.url?.lastPathComponent { Self.bodies[last] = body }
         nonisolated(unsafe) let runLoop = CFRunLoopGetCurrent()
         DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) {
-            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { self.answer() }
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { self.answer(body) }
             CFRunLoopWakeUp(runLoop)
         }
     }
 
-    private func answer() {
-        let response = Self.refusal.map { DemoResponse(status: $0, headers: [:], body: Data()) } ?? DemoServer.respond(to: request, body: nil)
+    private func answer(_ body: Data?) {
+        let response = Self.refusal.map { DemoResponse(status: $0, headers: [:], body: Data()) } ?? DemoServer.respond(to: request, body: body)
         guard let url = request.url, let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: response.headers) else { return }
         client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: response.body)
