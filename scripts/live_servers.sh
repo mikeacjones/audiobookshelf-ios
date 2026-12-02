@@ -1,7 +1,7 @@
 #!/bin/bash
 # Two throwaway Audiobookshelf servers with different libraries, the first
-# with a single sign-on provider, for the live tests and for trying
-# multi-account work by hand.
+# with single sign-on, for the live tests and multi-account work by hand.
+#
 #   scripts/live_servers.sh run <command> [args...]
 #
 # Starts them on free ports, runs the command with the

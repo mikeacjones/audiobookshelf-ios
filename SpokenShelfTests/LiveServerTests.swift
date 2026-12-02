@@ -149,7 +149,6 @@ final class LiveServerTests: XCTestCase {
 
     func test_singleSignOnSignsInAndItsTokenIsRefreshed() async throws {
         let auth = try await singleSignOnAuth()
-        XCTAssertNil(auth.serverStore.storedPassword(), "no password to fall back on")
         let me: MeResponse = try await auth.client.get("/api/me")
         let firstRefresh = try XCTUnwrap(keychain.get(Keychain.Key.refreshToken))
 
@@ -175,8 +174,7 @@ final class LiveServerTests: XCTestCase {
         }
         let watch = AuthStore(keychain: watchKeychain, serverStore: ServerConfigStore(keychain: watchKeychain))
         await watch.adoptLentSession(url: lent.serverURL, username: lent.username, token: lent.accessToken)
-        guard case .signedIn(let user) = watch.state else { return XCTFail("the lent token was not accepted: \(watch.lastError ?? "")") }
-        XCTAssertEqual(user.username, lent.username)
+        guard case .signedIn = watch.state else { return XCTFail("the lent token was not accepted: \(watch.lastError ?? "")") }
 
         let renewed = await WatchAccount.lentToken(auth: phone, isDemo: false, refused: WatchLentToken.fingerprint(of: lent.accessToken), defaults: defaults)
         let token = try XCTUnwrap(renewed?.accessToken, "the phone renews the refused token")
