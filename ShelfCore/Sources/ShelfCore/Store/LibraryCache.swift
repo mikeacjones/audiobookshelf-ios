@@ -28,7 +28,7 @@ public final class LibraryCache {
     public private(set) var collections: [CollectionEntry] = []
     public private(set) var narrators: [NarratorEntry] = []
     /// The tags of the selected library's books.
-    public private(set) var tags = TagIndex(books: [])
+    public private(set) var tags = LabelIndex(books: [], \.shownTags)
     /// Server progress merged with local, unsynced progress.
     public private(set) var progress: [String: MediaProgress] = [:]
     public private(set) var syncStatus: SyncStatus = .idle
@@ -125,7 +125,7 @@ public final class LibraryCache {
                             bookIDs: $0.bookIDs.filter { known.contains($0) })
         }
         narrators = Self.narrators(from: snap.books)
-        tags = TagIndex(books: snap.books)
+        tags = LabelIndex(books: snap.books, \.shownTags)
         localProgress.standOverLateWords(snap.progress.values)
         progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
         builtIndex = nil
@@ -293,7 +293,7 @@ public final class LibraryCache {
 
     /// Reloads, then tells `onTagsGone` of the selected library's tags
     /// at `before` that it has no longer.
-    private func reload(tellingOfTagsGoneSince before: (libraryID: String?, tags: TagIndex)) {
+    private func reload(tellingOfTagsGoneSince before: (libraryID: String?, tags: LabelIndex)) {
         reload()
         guard let id = selectedLibraryID, id == before.libraryID else { return }
         let gone = Set(before.tags.names.filter { !tags.contains($0) })

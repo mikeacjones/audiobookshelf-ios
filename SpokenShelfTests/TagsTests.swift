@@ -2,10 +2,13 @@ import XCTest
 @testable import SpokenShelf
 @testable import ShelfCore
 
-/// The rules about tags as values, through the Tags module's interface.
+/// The rules about tags and genres as values, through the Labels
+/// module's interface.
 final class TagsTests: XCTestCase {
-    private func book(_ id: String, tags: [String]?) -> ShelfCore.LibraryItem {
-        var media: [String: Any] = ["id": "m\(id)", "metadata": ["title": "Book \(id)"]]
+    private func book(_ id: String, tags: [String]?, genres: [String]? = nil) -> ShelfCore.LibraryItem {
+        var metadata: [String: Any] = ["title": "Book \(id)"]
+        if let genres { metadata["genres"] = genres }
+        var media: [String: Any] = ["id": "m\(id)", "metadata": metadata]
         if let tags { media["tags"] = tags }
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1, "media": media]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
@@ -17,27 +20,33 @@ final class TagsTests: XCTestCase {
         XCTAssertEqual(book("2", tags: nil).shownTags, [])
     }
 
+    func test_shownGenresFollowTheTagsRule() {
+        let shown = book("1", tags: nil, genres: ["Mystery", "", "mystery", "  ", " Mystery ", "Mystery"]).shownGenres
+        XCTAssertEqual(shown, ["Mystery", "mystery", " Mystery "])
+        XCTAssertEqual(book("2", tags: ["Kids"]).shownGenres, [], "not the tags")
+    }
+
     func test_theIndexListsEachTagOnceInOrderAndMatchesExactly() {
-        let index = TagIndex(books: [book("1", tags: ["Road Trip", "kids", "Kids", ""]), book("2", tags: ["Kids", "  "]),
-                                     book("3", tags: nil), book("4", tags: ["Book 10", "Book 9"])])
+        let index = LabelIndex(books: [book("1", tags: ["Road Trip", "kids", "Kids", ""]), book("2", tags: ["Kids", "  "]),
+                                       book("3", tags: nil), book("4", tags: ["Book 10", "Book 9"])], \.shownTags)
         XCTAssertEqual(index.names, ["Book 9", "Book 10", "kids", "Kids", "Road Trip"])
         XCTAssertTrue(index.contains("Kids"))
         XCTAssertFalse(index.contains("KIDS"))
         XCTAssertFalse(index.contains(""))
-        XCTAssertEqual(TagIndex(books: [book("1", tags: ["Kids", "kids"])]), TagIndex(books: [book("2", tags: ["kids", "Kids"])]))
+        XCTAssertEqual(LabelIndex(books: [book("1", tags: ["Kids", "kids"])], \.shownTags), LabelIndex(books: [book("2", tags: ["kids", "Kids"])], \.shownTags))
     }
 
     func test_aTypedTagIsTrimmedAndTakesAKnownSpelling() {
-        let index = TagIndex(books: [book("1", tags: ["Kids", "kids", "Road Trip"])])
+        let index = LabelIndex(books: [book("1", tags: ["Kids", "kids", "Road Trip"])], \.shownTags)
         XCTAssertEqual(index.spelling(for: "  KIDS "), index.names.first { $0.lowercased() == "kids" }, "the first known spelling in list order")
-        XCTAssertEqual(TagIndex(books: [book("2", tags: ["Kids"])]).spelling(for: "kids"), "Kids")
+        XCTAssertEqual(LabelIndex(books: [book("2", tags: ["Kids"])], \.shownTags).spelling(for: "kids"), "Kids")
         XCTAssertEqual(index.spelling(for: "road trip"), "Road Trip")
         XCTAssertEqual(index.spelling(for: " To Listen "), "To Listen", "a new tag as typed, trimmed")
         XCTAssertNil(index.spelling(for: "   "))
     }
 
     func test_aTypedTagTheLibraryHasExactlyIsThatTag() {
-        let index = TagIndex(books: [book("1", tags: ["kids", "Kids", " Kids "])])
+        let index = LabelIndex(books: [book("1", tags: ["kids", "Kids", " Kids "])], \.shownTags)
         XCTAssertEqual(index.spelling(for: "Kids"), "Kids")
         XCTAssertEqual(index.spelling(for: " Kids "), "Kids", "trimmed first")
     }

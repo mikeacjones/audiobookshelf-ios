@@ -59,7 +59,7 @@ struct LibraryOptions: Codable, Equatable {
     /// it, else none. A cache not yet loaded, offline, or of an account
     /// that cannot see the tag's books lists every book and leaves the
     /// choice alone.
-    func tag(in tags: TagIndex) -> String? { tag.flatMap { tags.contains($0) ? $0 : nil } }
+    func tag(in tags: LabelIndex) -> String? { tag.flatMap { tags.contains($0) ? $0 : nil } }
 
     /// Options saved before a field existed still load: a missing field
     /// takes its default instead of discarding the rest.
@@ -508,12 +508,13 @@ enum TitleCoverColor {
     }
 }
 
-/// An author's, narrator's or tag's books, or the downloaded ones, with
-/// the same cell and menu as the library.
+/// An author's, narrator's, genre's or tag's books, or the downloaded
+/// ones, with the same cell and menu as the library.
 struct BookGroupView: View {
     enum Kind: Hashable {
         case author(String)
         case narrator(String)
+        case genre(String)
         case tag(String)
         case downloaded
     }
@@ -546,7 +547,7 @@ struct BookGroupView: View {
 
     private var title: String {
         switch kind {
-        case .author(let name), .narrator(let name), .tag(let name): name
+        case .author(let name), .narrator(let name), .genre(let name), .tag(let name): name
         case .downloaded: "Downloads"
         }
     }
@@ -560,6 +561,8 @@ struct BookGroupView: View {
         case .narrator(let name):
             let ids = Set(cache.narrators.first { $0.name.lowercased() == name.lowercased() }?.bookIDs ?? [])
             return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
+        case .genre(let name):
+            return LibraryQuery.sorted(cache.books.filter { $0.shownGenres.contains(name) }, by: .title, progress: cache.progress)
         case .tag(let name):
             return LibraryQuery.sorted(cache.books.filter { $0.shownTags.contains(name) }, by: .title, progress: cache.progress)
         case .downloaded:

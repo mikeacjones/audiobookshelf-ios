@@ -778,11 +778,11 @@ final class LibraryQueryTests: XCTestCase {
     func test_aSavedTagIsInForceOnlyWhileTheLibraryHasIt() {
         var options = LibraryOptions()
         options.tag = "Kids"
-        XCTAssertEqual(options.tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])), "Kids")
-        XCTAssertNil(options.tag(in: TagIndex(books: [book("1", "A", tags: ["kids"])])))
-        XCTAssertNil(options.tag(in: TagIndex(books: [])), "an empty or unloaded cache")
+        XCTAssertEqual(options.tag(in: LabelIndex(books: [book("1", "A", tags: ["Kids"])], \.shownTags)), "Kids")
+        XCTAssertNil(options.tag(in: LabelIndex(books: [book("1", "A", tags: ["kids"])], \.shownTags)))
+        XCTAssertNil(options.tag(in: LabelIndex(books: [], \.shownTags)), "an empty or unloaded cache")
         XCTAssertEqual(options.tag, "Kids", "the choice is left alone")
-        XCTAssertNil(LibraryOptions().tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])))
+        XCTAssertNil(LibraryOptions().tag(in: LabelIndex(books: [book("1", "A", tags: ["Kids"])], \.shownTags)))
     }
 
     func test_optionsSavedByVersion112LoadWithoutATagAndNoTagIsWrittenAsNoKey() throws {

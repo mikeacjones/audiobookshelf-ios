@@ -73,7 +73,7 @@ public struct SearchIndex: Sendable {
         seriesNames = table(series)
         authorNames = table(authors)
         narratorNames = table(narrators)
-        tagNames = TagIndex(books: books).names.map { ($0, Self.tokens($0)) }
+        tagNames = LabelIndex(books: books, \.shownTags).names.map { ($0, Self.tokens($0)) }
     }
 
     /// Every query token must prefix some token of the field (in any

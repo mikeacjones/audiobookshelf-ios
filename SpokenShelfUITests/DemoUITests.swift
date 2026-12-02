@@ -926,6 +926,56 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("book.li-dracula").exists, "a book without it")
     }
 
+    /// A book's genres sit above its tags; a book with none has no Genres
+    /// panel.
+    func testABooksGenresShowAboveItsTags() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Pride")
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+        app.element("book.li-pride-and-prejudice").tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+
+        let tags = app.staticTexts["Tags"]
+        for _ in 0..<8 where !(tags.exists && tags.isHittable) { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["Genres"].exists)
+        for genre in ["Romance", "Classics"] {
+            XCTAssertLessThan(app.buttons[genre].frame.maxY, tags.frame.minY, "\(genre) above the tags")
+        }
+
+        app.navigationBars.buttons.firstMatch.tap()
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "emile")
+        XCTAssertTrue(app.element("book.li-emile").waitForExistence(timeout: 5))
+        app.element("book.li-emile").tap()
+        let details = app.staticTexts["Details"]
+        for _ in 0..<8 where !(details.exists && details.isHittable) { app.swipeUp() }
+        XCTAssertTrue(details.isHittable)
+        XCTAssertFalse(app.staticTexts["Genres"].exists, "no genres, no panel")
+    }
+
+    /// A genre chip opens exactly that genre's books.
+    func testAGenreChipOpensItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Pride")
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+        app.element("book.li-pride-and-prejudice").tap()
+
+        let romance = app.buttons["Romance"]
+        for _ in 0..<8 where !(romance.exists && romance.isHittable) { app.swipeUp() }
+        romance.tap()
+        XCTAssertTrue(app.navigationBars["Romance"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("book.li-emma").waitForExistence(timeout: 5), "a book in the genre")
+        XCTAssertFalse(app.element("book.li-a-study-in-scarlet").exists, "a book not in it")
+    }
+
     /// The leave/sign-out confirmation appears next to the button that asks
     /// for it, not somewhere else in Settings.
     func testSignOutConfirmationAppearsAtItsButton() {

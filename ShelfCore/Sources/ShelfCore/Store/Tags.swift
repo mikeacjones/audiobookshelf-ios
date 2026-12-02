@@ -1,27 +1,30 @@
 import Foundation
 
-/// Tags as values. A tag is its exact text, as the server stores it:
+/// Tags and genres as values: the server keeps both as a list of exact
+/// strings per book, so one rule serves both. A label is its exact text:
 /// "Kids", "kids" and " Kids " are three tags. An entry that is blank
-/// after trimming, or a repeat of one before it, is not a tag; the server
-/// keeps both as they were sent.
+/// after trimming, or a repeat of one before it, is not a label; the
+/// server keeps both as they were sent.
 ///
-/// The index holds the tags of a set of books: a library's, for the
-/// Library's tag filter and the cache's list.
-public struct TagIndex: Equatable, Sendable {
-    /// Each shown tag of the books once, in `localizedStandardCompare`
+/// The index holds one list of a set of books: a library's tags or
+/// genres, for the Library's filters and the cache's lists.
+public struct LabelIndex: Equatable, Sendable {
+    /// Each shown label of the books once, in `localizedStandardCompare`
     /// order; names that differ only by case stay apart.
     public let names: [String]
     private let known: Set<String>
 
-    public init(books: [LibraryItem]) {
-        known = Set(books.flatMap(\.shownTags))
+    /// `shown` is the list read from each book: `\.shownTags` or
+    /// `\.shownGenres`.
+    public init(books: [LibraryItem], _ shown: (LibraryItem) -> [String]) {
+        known = Set(books.flatMap(shown))
         names = known.sorted {
             let order = $0.localizedStandardCompare($1)
             return order == .orderedSame ? $0 < $1 : order == .orderedAscending
         }
     }
 
-    /// Whether a book carries a tag of exactly this name.
+    /// Whether a book carries a label of exactly this name.
     public func contains(_ name: String) -> Bool { known.contains(name) }
 
     /// A typed tag as it is to be added: trimmed, nil if blank, itself if
@@ -66,8 +69,13 @@ extension LibraryItem {
     /// The book's tags as they are shown and matched: in the server's
     /// order, without blanks or repeats. A book has a tag when this
     /// contains its exact name.
-    public var shownTags: [String] {
+    public var shownTags: [String] { Self.shown(media.tags) }
+
+    /// The book's genres, by the same rule as its tags.
+    public var shownGenres: [String] { Self.shown(media.metadata.genres) }
+
+    private static func shown(_ labels: [String]?) -> [String] {
         var seen = Set<String>()
-        return (media.tags ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
+        return (labels ?? []).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && seen.insert($0).inserted }
     }
 }

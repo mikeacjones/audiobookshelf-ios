@@ -12,6 +12,8 @@ enum Route: Hashable {
     case series(String)
     case author(String)
     case narrator(String)
+    /// The books in a genre, by its exact name.
+    case genre(String)
     /// The books carrying a tag, by its exact name.
     case tag(String)
     case collection(String)
