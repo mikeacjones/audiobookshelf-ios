@@ -185,6 +185,8 @@ public final class PlayerEngine {
         /// says the book stands.
         var moves: [(Double) -> Double?] = []
         var saveAsked = false
+        /// The end was reached playing, finished once the hold settles.
+        var endedPlaying = false
     }
     @ObservationIgnored private var unsettled: Unsettled?
 
@@ -457,7 +459,7 @@ public final class PlayerEngine {
         }
         // At the end, stopped there under the hold: finished now, as the
         // end of a book is. Not a book opened at the end it finished at.
-        if currentTime >= duration, !isPlaying, !loadedIsMarkedPlayed { return await handleTrackEnded() }
+        if currentTime >= duration, !isPlaying, !loadedIsMarkedPlayed { return await handleTrackEnded(playing: wait.endedPlaying) }
         if wait.saveAsked { requestSync() }
     }
 
@@ -707,7 +709,7 @@ public final class PlayerEngine {
         }
     }
 
-    private func handleTrackEnded() async {
+    private func handleTrackEnded(playing: Bool? = nil) async {
         let next = trackIndex + 1
         if tracks.indices.contains(next) {
             let boundary = tracks[next].startOffset
@@ -724,12 +726,15 @@ public final class PlayerEngine {
             loadTrack(containing: currentTime, autoplay: isPlaying)
             return
         }
-        let wasPlaying = isPlaying
+        let wasPlaying = playing ?? isPlaying
         state = .paused
         currentTime = duration
         // A held place ran out: whether the book is finished is settled
         // once the server says where it stands (`settle`).
-        guard unsettled == nil else { return stopSaveLoop() }
+        guard unsettled == nil else {
+            unsettled?.endedPlaying = wasPlaying
+            return stopSaveLoop()
+        }
         loadedIsMarkedPlayed = true
         stopSaveLoop()
         nowPlaying?.refreshElapsed()

@@ -730,6 +730,30 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertNil(LatePlayURLProtocol.bodies["sync"])
     }
 
+    /// The end reached playing while the server was asked where a book
+    /// played again stands: finished, but what follows the end of a book
+    /// (a finished download removed, the next book) never ran.
+    func test_theEndReachedDuringACheckIsTheEndOfTheBook() async throws {
+        let id = try await downloadedBook()
+        let end = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        var finished = 0
+        listening.player.onBookFinished = { _ in finished += 1 }
+        listening.player.smartRewindEnabled = false
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.player.seek(to: end - 12)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 2
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        listening.player.skipForward(seconds: 300)
+        await eventually("the end of the book is reached") { finished > 0 }
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(finished, 1)
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
