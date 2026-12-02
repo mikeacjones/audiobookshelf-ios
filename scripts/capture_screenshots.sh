@@ -174,6 +174,9 @@ if [ -z "${SKIP_WATCH:-}" ]; then
   # not deliver. Put the demo shelf's three where the app keeps received
   # covers (WatchSideLink's cover directory in -demo: tmp/DemoShelfCovers,
   # one <book id>.jpg each). Without them the rows show a placeholder.
+  # The covers are the library's, which no server has made yet when the
+  # iPhones are skipped.
+  python3 -I scripts/screenshots/build_library.py
   app="$(find "$derived/Build/Products" -maxdepth 2 -name 'SpokenShelfWatch.app' | head -1)"
   library="${SCREENSHOT_LIBRARY_DIR:-.screenshot-library}/covers"
   if [ -n "$app" ] && xcrun simctl install "$WATCH" "$app" 2>/dev/null; then
