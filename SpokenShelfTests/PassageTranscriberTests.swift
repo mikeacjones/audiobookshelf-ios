@@ -16,7 +16,8 @@ final class PassageTranscriberTests: XCTestCase {
         var calls: [Call] { lock.withLock { _calls } }
         var mostAtOnce: Int { lock.withLock { _mostAtOnce } }
 
-        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                        installing: AsyncStream<Double>.Continuation?) async throws -> String {
             lock.withLock {
                 _calls.append(Call(file: file.lastPathComponent, start: start, end: end, locale: locale.identifier))
                 _running += 1
@@ -116,16 +117,23 @@ final class PassageTranscriberTests: XCTestCase {
     func test_aTranscriptReplacesANoteTheAppWroteAndJoinsOneSomeoneWrote() {
         XCTAssertEqual(BookmarkNote.adding(transcript: " A truth. ", to: "Chapter 2 · 1:47", automatic: true), "“A truth.”")
         XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "My favourite line", automatic: false), "My favourite line\n“A truth.”")
-        // A quotation inside the listener's own line is not a transcript.
         XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "Mine: “Elementary”", automatic: false), "Mine: “Elementary”\n“A truth.”")
-        XCTAssertEqual(BookmarkNote.adding(transcript: "Again.", to: "Mine: “Elementary”\n“A truth.”", automatic: false), "Mine: “Elementary”\n“Again.”")
-        XCTAssertEqual(BookmarkNote.adding(transcript: "Heard better.", to: "My favourite line\n“A truth.”", automatic: false),
-                       "My favourite line\n“Heard better.”", "transcribing again replaces the transcript, not the note")
-        XCTAssertEqual(BookmarkNote.adding(transcript: "Again.", to: "“A truth.”", automatic: false), "“Again.”")
         let long = String(repeating: "word ", count: 400)
         let capped = BookmarkNote.adding(transcript: long, to: "", automatic: true)
         XCTAssertLessThanOrEqual(capped.count, BookmarkNote.longestTranscript + 4)
         XCTAssertTrue(capped.hasSuffix("…”"))
+    }
+
+    /// A line in curly quotes may be the listener's own: text alone does
+    /// not say. It used to be taken for an earlier transcript and replaced.
+    func test_aNoteTheListenerWroteInQuotationMarksIsKept() {
+        XCTAssertEqual(BookmarkNote.adding(transcript: "A truth.", to: "“my own words”", automatic: false), "“my own words”\n“A truth.”")
+    }
+
+    func test_transcribingAgainDoesNotRepeatTheSameWords() {
+        let twoLines = BookmarkNote.adding(transcript: "First line.\nSecond line.", to: "Mine", automatic: false)
+        XCTAssertEqual(BookmarkNote.adding(transcript: "First line.\nSecond line.", to: twoLines, automatic: false), twoLines,
+                       "a transcript with a line break in it was added a second time")
     }
 
     /// Cutting a stretch out of a real audio file gives a file of that
@@ -146,7 +154,7 @@ final class PassageTranscriberTests: XCTestCase {
         try XCTSkipUnless(SystemSpeechEngine.isAvailable, "this device cannot transcribe")
         let text: String
         do {
-            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US"))
+            text = try await SystemSpeechEngine().transcribe(file: url, from: 0, to: 40, locale: Locale(identifier: "en-US"), installing: nil)
         } catch let failure as TranscriptionFailure {
             throw XCTSkip("no speech model here: \(failure)")
         }

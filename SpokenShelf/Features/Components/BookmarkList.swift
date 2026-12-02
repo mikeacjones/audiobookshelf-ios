@@ -97,7 +97,7 @@ struct BookmarkList: View {
         .confirmationDialog("Download to Transcribe?", isPresented: Binding(get: { needsDownload != nil }, set: { if !$0 { needsDownload = nil } }),
                             titleVisibility: .visible) {
             Button("Download Book") {
-                if let bookmark = needsDownload, let item = model.knownBook(id: bookmark.libraryItemId) { model.download(item) }
+                if let needsDownload { model.transcribeWhenDownloaded(needsDownload) }
             }
         } message: {
             Text("Transcribing listens to the book's audio on this device, so the book has to be downloaded first.")
@@ -110,10 +110,11 @@ struct BookmarkList: View {
             }
             if model.canTranscribe, let bookmark = editing {
                 // Here as well as on the row's swipe and menu, so it can
-                // be found without either.
-                Button("Transcribe Passage") {
+                // be found without either. A dialog cannot follow this
+                // alert, so here the button itself offers the download.
+                Button(mustDownload(for: bookmark) ? "Download to Transcribe" : "Transcribe Passage") {
                     editing = nil
-                    transcribe(bookmark)
+                    model.transcribeWhenDownloaded(bookmark)
                 }
             }
             Button("Cancel", role: .cancel) { editing = nil }
@@ -122,6 +123,7 @@ struct BookmarkList: View {
 
     private func rows(_ group: BookmarkGroup) -> some View {
         ForEach(group.entries) { entry in
+            let status = self.status(of: entry.bookmark)
             Button {
                 // In edit mode a tap edits the note, so editing needs no
                 // swipe or long press.
@@ -133,11 +135,16 @@ struct BookmarkList: View {
                         Text(TimeFormat.clock(entry.bookmark.time))
                             .font(.footnote.monospacedDigit())
                             .foregroundStyle(.secondary)
+                        if let status {
+                            Group {
+                                if let progress = status.progress { ProgressView(status.line, value: progress) } else { Text(status.line) }
+                            }
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        }
                     }
                     Spacer()
-                    if model.transcribing.contains(entry.bookmark.id) {
-                        ProgressView().accessibilityLabel("Transcribing")
-                    }
+                    if status?.spins == true { ProgressView() }
                 }
                 .contentShape(Rectangle())
             }
@@ -161,6 +168,7 @@ struct BookmarkList: View {
                 Button("Delete", systemImage: "trash", role: .destructive) { delete(entry.bookmark) }
             }
             .accessibilityLabel("\(entry.bookmark.displayTitle), \(TimeFormat.spoken(entry.bookmark.time)) in")
+            .accessibilityValue(status.map { $0.line + ($0.progress.map { ", \(Int($0 * 100)) percent" } ?? "") } ?? "")
             .accessibilityHint(editMode.isEditing ? "Edits the note" : "Plays from this bookmark")
             .accessibilityAction(named: "Edit note") { edit(entry.bookmark) }
             .accessibilityActions {
@@ -179,9 +187,32 @@ struct BookmarkList: View {
         editing = bookmark
     }
 
-    /// Hears the passage into the note, or offers the download it needs.
+    /// Whether a bookmark's book has to be asked for before its passage
+    /// can be heard: it is neither on this device nor on its way.
+    private func mustDownload(for bookmark: Bookmark) -> Bool {
+        !model.canTranscribeNow(bookmark) && !model.downloads.active.contains { $0.id == bookmark.libraryItemId }
+    }
+
+    /// Hears the passage into the note, offering the download first when
+    /// the book has to be asked for.
     private func transcribe(_ bookmark: Bookmark) {
-        if model.canTranscribeNow(bookmark) { model.transcribe(bookmark) } else { needsDownload = bookmark }
+        if mustDownload(for: bookmark) { needsDownload = bookmark } else { model.transcribeWhenDownloaded(bookmark) }
+    }
+
+    /// The line under a row's time, with a bar where there is a figure
+    /// and a spinner where a wait has none.
+    private func status(of bookmark: Bookmark) -> (line: String, progress: Double?, spins: Bool)? {
+        switch model.transcriptions[bookmark.id]?.state {
+        case .awaitingDownload:
+            // A download still queued has no figure yet.
+            let record = model.downloads.record(for: bookmark.libraryItemId)
+            let progress = record?.status == .downloading ? record?.progress : nil
+            return ("Downloading the book", progress, progress == nil)
+        case .running(let fraction?): return ("Downloading the speech model", fraction, false)
+        case .running(nil): return ("Transcribing", nil, true)
+        case .failed(let why): return (why, nil, false)
+        case nil: return nil
+        }
     }
 
     private func delete(_ bookmark: Bookmark) {

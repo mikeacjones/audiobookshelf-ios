@@ -381,21 +381,59 @@ final class DemoUITests: XCTestCase {
         let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 5))
 
-        // Playing a book downloads it (the demo copies it from the app),
-        // so by now it can be heard.
+        // Playing a book downloads it (the demo copies it from the app).
+        // Whether that has ended, is under way or has not begun, the
+        // passage arrives without asking twice.
         row.press(forDuration: 1.2)
         let transcribe = app.buttons["Transcribe"].firstMatch
         XCTAssertTrue(transcribe.waitForExistence(timeout: 5), "the row's menu offers Transcribe")
         transcribe.tap()
-        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) {
-            // Not downloaded yet after all: take the offer, and ask again.
-            app.buttons["Download Book"].tap()
-            sleep(4)
-            row.press(forDuration: 1.2)
-            app.buttons["Transcribe"].firstMatch.tap()
-        }
+        if app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 2) { app.buttons["Download Book"].tap() }
         let noted = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")).firstMatch
-        XCTAssertTrue(noted.waitForExistence(timeout: 10), "the passage is in the note")
+        XCTAssertTrue(noted.waitForExistence(timeout: 20), "the passage is in the note")
+    }
+
+    /// A fresh demo at Library > Bookmarks, where no book is downloaded:
+    /// its first row, held until its menu opens.
+    private func pressFirstBookmark(in app: XCUIApplication) -> XCUIElement {
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.bookmarksButton").waitForExistence(timeout: 10))
+        app.element("library.bookmarksButton").tap()
+        let row = app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        row.press(forDuration: 1.2)
+        return row
+    }
+
+    private func waitForTranscript(in row: XCUIElement) -> XCTWaiter.Result {
+        let transcribed = NSPredicate(format: "label CONTAINS 'It is a truth universally acknowledged.'")
+        return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: transcribed, object: row)], timeout: 30)
+    }
+
+    /// Taking the offered download is enough: the bookmark is transcribed
+    /// when the book has arrived.
+    func testDownloadToTranscribeTranscribesWhenTheBookHasArrived() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        let row = pressFirstBookmark(in: app)
+        app.buttons["Transcribe"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Download to Transcribe?"].waitForExistence(timeout: 5))
+        app.buttons["Download Book"].tap()
+        XCTAssertEqual(waitForTranscript(in: row), .completed, "transcribed without asking again")
+    }
+
+    /// The note editor's alert cannot be followed by the download dialog,
+    /// so its button is the offer. It used to read Transcribe Passage
+    /// there, and do nothing.
+    func testTheNoteEditorOffersTheDownloadAndTranscribesWhenTheBookHasArrived() {
+        let app = XCUIApplication.demo(["-scriptedSpeech"])
+        let row = pressFirstBookmark(in: app)
+        app.buttons["Edit Note"].firstMatch.tap()
+        let offer = app.alerts.buttons["Download to Transcribe"].firstMatch
+        XCTAssertTrue(offer.waitForExistence(timeout: 5))
+        offer.tap()
+        XCTAssertEqual(waitForTranscript(in: row), .completed)
     }
 
     /// After a jump the mini player offers the way back as a button of its

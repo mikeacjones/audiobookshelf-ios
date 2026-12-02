@@ -32,7 +32,11 @@ enum TranscriptionFailure: Error, Equatable {
 /// are tested without a speech model.
 protocol SpeechEngine: Sendable {
     /// The words spoken in `file` between two times, in seconds.
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String
+    /// `installing` is given how far fetching the speech model has got,
+    /// and finished when the fetch returns: a stream, so that no figure
+    /// can arrive after its end.
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String
 }
 
 /// Turns the audio around a moment in a downloaded book into text, on the
@@ -66,18 +70,21 @@ actor PassageTranscriber {
         self.engine = engine
     }
 
-    /// The passage around `time` in the book, as text.
-    func transcribe(itemID: String, around time: Double) async throws -> String {
+    /// The passage around `time` in the book, as text. `installing` is
+    /// finished when the request ends, even when nothing was fetched.
+    func transcribe(itemID: String, around time: Double,
+                    installing: AsyncStream<Double>.Continuation? = nil) async throws -> String {
         // One at a time: recognition is heavy, and two at once are slower
         // than one after the other.
         let previous = running
         let work = Task { [tracks, language, engine] () throws -> String in
+            defer { installing?.finish() }
             await previous?.value
             guard let files = await tracks(itemID), let window = Self.window(around: time, in: files) else {
                 throw TranscriptionFailure.notDownloaded
             }
             let locale = Self.locale(for: await language(itemID))
-            let raw = try await engine.transcribe(file: window.url, from: window.start, to: window.end, locale: locale)
+            let raw = try await engine.transcribe(file: window.url, from: window.start, to: window.end, locale: locale, installing: installing)
             let text = Self.wholeSentences(raw, cutAtStart: window.start > 0.5, cutAtEnd: window.end < window.fileDuration - 0.5)
             guard !text.isEmpty else { throw TranscriptionFailure.noSpeech }
             return text
@@ -153,22 +160,17 @@ enum BookmarkNote {
     static let longestTranscript = 600
 
     /// A note the app wrote (a time, or a chapter and a time) is replaced
-    /// by the transcript. A note someone wrote is kept, with the transcript
-    /// after it; transcribing again replaces the earlier transcript.
+    /// by the transcript. A note someone wrote is kept whole, with the
+    /// transcript after it unless it already ends with it. Nothing is
+    /// taken out: text alone cannot tell an earlier transcript from a
+    /// quotation the listener typed.
     static func adding(transcript: String, to note: String, automatic: Bool) -> String {
         var passage = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         if passage.count > longestTranscript { passage = String(passage.prefix(longestTranscript)).trimmingCharacters(in: .whitespaces) + "…" }
         let quoted = "“\(passage)”"
-        var own = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        // An earlier transcript is the note's last line, and the whole of
-        // that line, in curly quotes: that is how it is written below.
-        // Quotation marks inside a line someone wrote ("Mine: “Elementary”")
-        // are theirs and stay.
-        let lastLine = own.split(separator: "\n", omittingEmptySubsequences: false).last.map(String.init) ?? ""
-        if lastLine.hasPrefix("“"), lastLine.hasSuffix("”"), lastLine.count >= 2 {
-            own = String(own.dropLast(lastLine.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return automatic || own.isEmpty ? quoted : "\(own)\n\(quoted)"
+        let own = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if automatic || own.isEmpty { return quoted }
+        return own.hasSuffix(quoted) ? own : "\(own)\n\(quoted)"
     }
 }
 
@@ -177,7 +179,8 @@ enum BookmarkNote {
 struct SystemSpeechEngine: SpeechEngine {
     static var isAvailable: Bool { SpeechTranscriber.isAvailable }
 
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String {
         guard SpeechTranscriber.isAvailable else { throw TranscriptionFailure.unavailable }
         guard let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { throw TranscriptionFailure.languageUnsupported }
         let transcriber = SpeechTranscriber(locale: supported, preset: .transcription)
@@ -189,12 +192,15 @@ struct SystemSpeechEngine: SpeechEngine {
         default:
             do {
                 if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                    let watching = request.progress.observe(\.fractionCompleted) { progress, _ in installing?.yield(progress.fractionCompleted) }
+                    defer { watching.invalidate() }
                     try await request.downloadAndInstall()
                 }
             } catch {
                 throw TranscriptionFailure.modelUnavailable
             }
         }
+        installing?.finish()
         let passage = try Self.excerpt(of: file, from: start, to: end)
         defer { try? FileManager.default.removeItem(at: passage) }
         let audio = try AVAudioFile(forReading: passage)
@@ -239,7 +245,8 @@ struct SystemSpeechEngine: SpeechEngine {
 struct ScriptedSpeechEngine: SpeechEngine {
     static let sentence = "It is a truth universally acknowledged."
 
-    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale) async throws -> String {
+    func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                    installing: AsyncStream<Double>.Continuation?) async throws -> String {
         try? await Task.sleep(for: .milliseconds(400))
         return Self.sentence
     }

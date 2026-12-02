@@ -664,6 +664,7 @@ final class AppModel {
         cache.eraseAll()
         queue.removeAll()
         history.eraseAll()
+        transcriptions = [:]
         isPlayerPresented = false
         isSettingsPresented = false
         homePath = NavigationPath()
@@ -727,8 +728,9 @@ final class AppModel {
                      hidesFinished: !settings.homeShowsFinished)
     }
 
-    /// Bookmarks whose passage is being transcribed now (`Bookmark.id`).
-    var transcribing: Set<String> = []
+    /// Where transcribing a bookmark stands, by `Bookmark.id`, with the
+    /// bookmark as it was then.
+    var transcriptions: [String: (bookmark: Bookmark, state: TranscriptionState)] = [:]
 
     /// Whether this device can turn audio into text at all.
     var canTranscribe: Bool { Self.usesScriptedSpeech || SystemSpeechEngine.isAvailable }
@@ -744,7 +746,7 @@ final class AppModel {
         #endif
     }
 
-    @ObservationIgnored private(set) lazy var transcriber = PassageTranscriber(
+    @ObservationIgnored lazy var transcriber = PassageTranscriber(
         tracks: { [weak self] itemID in await self?.downloadedTracks(of: itemID) },
         language: { [weak self] itemID in await self?.knownBook(id: itemID)?.media.metadata.language },
         engine: Self.usesScriptedSpeech ? ScriptedSpeechEngine() : SystemSpeechEngine()
@@ -865,6 +867,7 @@ final class AppModel {
     private func beginDownload(_ item: LibraryItem, automatic: Bool) {
         guard !auth.sessionEnded else {
             if !automatic { showToast("Sign in again to download.") }
+            failTranscriptions(awaiting: item.id)
             return
         }
         reportedDownloadFailures.remove(item.id)
@@ -882,6 +885,7 @@ final class AppModel {
             } catch {
                 DiagnosticsLog.shared.record("Download start failed: \(error.localizedDescription)")
                 if !automatic { showToast("Couldn't start the download") }
+                failTranscriptions(awaiting: item.id)
             }
         }
     }
@@ -947,6 +951,7 @@ final class AppModel {
     /// finished download, and report a failure once.
     func downloadsChanged() {
         player.switchToDownloadedFilesIfAvailable()
+        settleTranscriptions()
         for record in downloads.records.values where record.status == .failed && !reportedDownloadFailures.contains(record.id) {
             reportedDownloadFailures.insert(record.id)
             if record.id == player.loadedItem?.id { showToast("Download failed. Retry from the book's page.") }

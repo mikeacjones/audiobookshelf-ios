@@ -1117,6 +1117,226 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertEqual(model.bookmarks.bookmarks(for: book.id).map(\.title), ["A new note, asked for"], "a note given on purpose replaces it")
     }
 
+    // MARK: Transcribing a bookmark
+
+    /// A recogniser that does as the test says.
+    private struct Recogniser: SpeechEngine {
+        let script: @Sendable (AsyncStream<Double>.Continuation?) async throws -> String
+
+        func transcribe(file: URL, from start: Double, to end: Double, locale: Locale,
+                        installing: AsyncStream<Double>.Continuation?) async throws -> String {
+            try await script(installing)
+        }
+    }
+
+    /// A bookmark in a book whose audio is on the device as far as the
+    /// transcriber is told; `engine` is what hears it.
+    private func bookmark(heardBy engine: any SpeechEngine, at time: Double = 40) async throws -> Bookmark {
+        let book = try XCTUnwrap(model.cache.books.first)
+        let file = PassageTranscriber.Track(url: URL(fileURLWithPath: "/books/one.m4b"), startOffset: 0, duration: 600)
+        model.transcriber = PassageTranscriber(tracks: { _ in [file] }, language: { _ in "en" }, engine: engine)
+        return await model.bookmarks.add(itemID: book.id, time: time, title: TimeFormat.clock(time))
+    }
+
+    /// The download of a bookmark's book as the store has it, and the
+    /// model told, as the app tells it.
+    private func download(of bookmark: Bookmark, is status: DownloadRecord.Status, chapters: [BookChapter]? = nil) {
+        model.downloads.upsert(DownloadRecord(
+            id: bookmark.libraryItemId, title: "", author: "", duration: 600, fileName: "book.m4a", remoteURL: "",
+            totalBytes: 1000, downloadedBytes: 400, status: status, lastError: nil, startedAt: Date(), completedAt: nil, chapters: chapters))
+        model.downloadsChanged()
+    }
+
+    private func state(of bookmark: Bookmark) -> TranscriptionState? { model.transcriptions[bookmark.id]?.state }
+
+    private func wait(for what: String, until done: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(5)
+        while !done(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done(), what)
+    }
+
+    /// The system's last figure need not be 1, nor even inside 0 to 1.
+    /// The bar used to stay for the whole of the listening unless it was.
+    func test_theSpeechModelsBarGoesWhenTheFetchReturns() async throws {
+        let (steps, step) = AsyncStream<Void>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { installing in
+            var steps = steps.makeAsyncIterator()
+            installing?.yield(-0.5)
+            await steps.next()
+            installing?.finish()
+            await steps.next()
+            return "Heard."
+        })
+        model.transcribe(bookmark)
+        await wait(for: "the fetch shows, inside 0 to 1") { state(of: bookmark) == .running(model: 0) }
+        step.yield()
+        await wait(for: "then it listens, with no bar") { state(of: bookmark) == .running() }
+        step.yield()
+        await wait(for: "and the note is written") { state(of: bookmark) == nil }
+    }
+
+    func test_aFigureFromARunThatFailedDoesNotReachItsRetry() async throws {
+        let (fetches, fetch) = AsyncStream<AsyncStream<Double>.Continuation>.makeStream()
+        let (answers, answer) = AsyncStream<Bool>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { installing in
+            if let installing { fetch.yield(installing) }
+            var answers = answers.makeAsyncIterator()
+            guard await answers.next() == true else { throw TranscriptionFailure.modelUnavailable }
+            return "Heard."
+        })
+        var runs = fetches.makeAsyncIterator()
+        answer.yield(false)
+        model.transcribe(bookmark)
+        let failed = await runs.next()
+        await wait(for: "the first run fails") { state(of: bookmark) == .failed(TranscriptionFailure.modelUnavailable.message) }
+        model.transcribe(bookmark)
+        _ = await runs.next()
+        failed?.yield(0.4)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(state(of: bookmark), .running(), "the retry has no figure of its own yet")
+        answer.yield(true)
+        await wait(for: "the retry ends") { state(of: bookmark) == nil }
+    }
+
+    func test_ofBookmarksWaitingForTheirBookOnlyThoseStillThereAreTranscribed() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        let kept = try await bookmark(heardBy: engine)
+        let deleted = try await bookmark(heardBy: engine, at: 90)
+        download(of: kept, is: .downloading)
+        model.transcribeWhenDownloaded(kept)
+        model.transcribeWhenDownloaded(deleted)
+        await model.bookmarks.delete(deleted)
+        download(of: kept, is: .completed)
+        await wait(for: "the one still there is heard") { !engine.calls.isEmpty && model.transcriptions.isEmpty }
+        XCTAssertEqual(engine.calls.count, 1, "the deleted bookmark's passage was listened to all the same")
+    }
+
+    /// The wait used to outlast the download it was for, so that a later
+    /// download of the book, for any reason, transcribed unasked.
+    /// Cancelling leaves the download paused.
+    func test_aPausedOrCancelledDownloadEndsTheWaitForGood() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        let bookmark = try await bookmark(heardBy: engine)
+        download(of: bookmark, is: .downloading)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .paused)
+        XCTAssertNil(state(of: bookmark), "the row still says the book is coming")
+        download(of: bookmark, is: .completed)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(engine.calls.isEmpty, "the book arriving later was taken for the one asked for")
+    }
+
+    /// A wait belongs to no screen: no list is showing here. Each
+    /// bookmark is transcribed when its own book has arrived.
+    func test_aBookmarkAskedForIsTranscribedWhenItsBookArrivesWhateverIsShowing() async throws {
+        let first = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        let other = try XCTUnwrap(model.cache.books.dropFirst().first)
+        let second = await model.bookmarks.add(itemID: other.id, time: 40, title: "mine")
+        download(of: first, is: .downloading)
+        download(of: second, is: .queued)
+        model.transcribeWhenDownloaded(first)
+        model.transcribeWhenDownloaded(second)
+        download(of: first, is: .completed)
+        await wait(for: "the first book's bookmark has its passage") { state(of: first) == nil }
+        XCTAssertEqual(state(of: second), .awaitingDownload(underWay: true), "the other book has not come")
+        download(of: second, is: .completed)
+        await wait(for: "then the other's has") { model.transcriptions.isEmpty }
+        XCTAssertEqual(model.bookmarks.bookmarks(for: other.id).first { $0.time == 40 }?.title, "mine\n“It is a truth universally acknowledged.”")
+    }
+
+    func test_aDownloadThatFailsSaysSoOnTheWaitingRow() async throws {
+        let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        download(of: bookmark, is: .downloading)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .failed)
+        XCTAssertEqual(state(of: bookmark), .failed("The book couldn't be downloaded."))
+    }
+
+    /// The line stayed on the row after a retry had brought the book.
+    func test_theLineAboutAFailedDownloadGoesWhenTheBookArrives() async throws {
+        let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        download(of: bookmark, is: .downloading)
+        model.transcribeWhenDownloaded(bookmark)
+        download(of: bookmark, is: .failed)
+        download(of: bookmark, is: .completed)
+        XCTAssertNil(state(of: bookmark))
+    }
+
+    func test_aBookmarkOfABookNoLongerInTheLibrarySaysSoOnItsRow() async {
+        let bookmark = await model.bookmarks.add(itemID: "a-book-in-another-library", time: 5, title: "elsewhere")
+        model.transcribeWhenDownloaded(bookmark)
+        XCTAssertEqual(state(of: bookmark), .failed("That book is no longer in your library."))
+    }
+
+    /// A note used to be taken for the app's own, and replaced, whenever
+    /// it ended with the bookmark's time. The app's own here was made
+    /// just after chapter 2 began at 0:40.5, so is stored at 0:40, in
+    /// chapter 1.
+    func test_onlyTheNoteTheAppWritesIsReplacedByTheTranscript() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        let book = try await bookmark(heardBy: engine).libraryItemId
+        let apps = await model.bookmarks.add(itemID: book, time: 40, title: "Chapter 2 · 0:40")
+        let listeners = await model.bookmarks.add(itemID: book, time: 90, title: "Call Bob · 1:30")
+        download(of: apps, is: .completed, chapters: [BookChapter(id: 0, start: 0, end: 40.5, title: "Chapter 1"),
+                                                     BookChapter(id: 1, start: 40.5, end: 600, title: "Chapter 2")])
+        model.transcribe(apps)
+        model.transcribe(listeners)
+        await wait(for: "both are heard") { engine.calls.count == 2 && model.transcriptions.isEmpty }
+        func note(at time: Double) -> String? { model.bookmarks.bookmarks(for: book).first { $0.time == time }?.title }
+        XCTAssertEqual(note(at: 40), "“It is a truth universally acknowledged.”")
+        XCTAssertEqual(note(at: 90), "Call Bob · 1:30\n“It is a truth universally acknowledged.”", "the listener's own words were thrown away")
+    }
+
+    /// A download that cannot begin said so only in a toast.
+    func test_aDownloadThatCannotStartSaysSoOnTheWaitingRow() async throws {
+        let bookmark = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        // With this set no request leaves the device, as with no network.
+        try model.environment.keychain.set("1", for: Keychain.Key.sessionEnded)
+        defer { _ = model.environment.keychain.delete(Keychain.Key.sessionEnded) }
+        model.transcribeWhenDownloaded(bookmark)
+        model.downloadsChanged()
+        XCTAssertEqual(state(of: bookmark), .awaitingDownload(underWay: false), "a download yet to begin was taken for one removed")
+        await wait(for: "the row says the book did not come") { state(of: bookmark) == .failed("The book couldn't be downloaded.") }
+    }
+
+    /// A failure line used to stay until the bookmark was transcribed
+    /// again, whatever became of the bookmark.
+    func test_aFailureLineGoesWhenItsBookmarkIsEdited() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        engine.failure = .noSpeech
+        let bookmark = try await bookmark(heardBy: engine)
+        model.transcribe(bookmark)
+        await wait(for: "the row says why") { state(of: bookmark) == .failed(TranscriptionFailure.noSpeech.message) }
+        await model.bookmarks.rename(bookmark, to: "A note written since")
+        model.settleTranscriptions()    // as the app does on any bookmark change
+        XCTAssertNil(state(of: bookmark), "the line is about a note that is no longer there")
+    }
+
+    func test_aRunThatFailsAfterItsBookmarkWasDeletedLeavesNothing() async throws {
+        let (steps, step) = AsyncStream<Void>.makeStream()
+        let bookmark = try await bookmark(heardBy: Recogniser { _ in
+            var steps = steps.makeAsyncIterator()
+            await steps.next()
+            throw TranscriptionFailure.noSpeech
+        })
+        model.transcribe(bookmark)
+        await model.bookmarks.delete(bookmark)
+        model.settleTranscriptions()
+        step.yield()
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertNil(state(of: bookmark), "a failure was kept for a bookmark that is gone")
+    }
+
+    func test_signingOutForgetsEveryTranscription() async throws {
+        let engine = PassageTranscriberTests.ScriptedEngine()
+        engine.failure = .noSpeech
+        let bookmark = try await bookmark(heardBy: engine)
+        model.transcribe(bookmark)
+        await wait(for: "the row says why") { state(of: bookmark) == .failed(TranscriptionFailure.noSpeech.message) }
+        model.signOut()
+        XCTAssertTrue(model.transcriptions.isEmpty)
+    }
+
     func test_playingADeletedBookmarkSaysSoAndPlaysNothing() async throws {
         let book = try XCTUnwrap(model.cache.books.first)
         let bookmark = await model.bookmarks.add(itemID: book.id, time: 40, title: "soon gone")

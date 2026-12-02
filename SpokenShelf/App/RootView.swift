@@ -116,6 +116,7 @@ struct RootView: View {
             model.show(.book(id))
         }
         .onChange(of: model.downloads.records) { _, _ in model.downloadsChanged() }
+        .onChange(of: model.bookmarks.revision) { _, _ in model.settleTranscriptions() }
         .onChange(of: model.player.state) { _, _ in model.publishWidgetSnapshot() }
         .onChange(of: model.player.loadedItem?.id) { _, _ in model.publishWidgetSnapshot(force: true) }
     }
