@@ -204,7 +204,7 @@ struct LibraryView: View {
         switch filter {
         case .all: "No books in this library yet."
         // "No on Apple Watch books." reads badly.
-        case .onWatch: "No books on your watch."
+        case .onWatch: "No books on your Apple Watch."
         default: "No \(filter.label.lowercased()) books."
         }
     }
