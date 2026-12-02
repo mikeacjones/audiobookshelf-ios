@@ -3,8 +3,16 @@ import XCTest
 @testable import ShelfCore
 
 final class OfflineURLProtocol: URLProtocol {
-    nonisolated(unsafe) static var statusCode: Int?
-    nonisolated(unsafe) static var responseBody = Data()
+    static var statusCode: Int? {
+        get { lock.withLock { _statusCode } }
+        set { lock.withLock { _statusCode = newValue } }
+    }
+    static var responseBody: Data {
+        get { lock.withLock { _responseBody } }
+        set { lock.withLock { _responseBody = newValue } }
+    }
+    nonisolated(unsafe) private static var _statusCode: Int?
+    nonisolated(unsafe) private static var _responseBody = Data()
     /// `@Sendable` because it runs on a URL-loading thread: a handler that
     /// inherited a test's main-actor isolation would trap in Swift 6.
     /// Behind a lock, as are the requests: a request from a player of an
@@ -758,6 +766,9 @@ final class PlaybackProgressStoreTests: XCTestCase {
 @MainActor
 final class PendingProgressSyncTests: XCTestCase {
     private var tempDir: URL!
+    /// The players a test loaded: their closes, landing in the next test,
+    /// would close that one's session.
+    private var engines: [PlayerEngine] = []
 
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -765,6 +776,11 @@ final class PendingProgressSyncTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        for engine in engines {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+        }
+        engines = []
         OfflineURLProtocol.reset()
         try? FileManager.default.removeItem(at: tempDir)
     }
@@ -910,6 +926,7 @@ final class PendingProgressSyncTests: XCTestCase {
         await engine.load(item: item)
         XCTAssertEqual(engine.state, .ready)
         XCTAssertEqual(engine.currentTime, 10)
+        engines.append(engine)
         return engine
     }
 
@@ -1185,8 +1202,5 @@ final class PendingProgressSyncTests: XCTestCase {
         engine.play()
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(server.place, 50)
-        engine.teardown()
-        // Its close, landing in the next test, would close that one's session.
-        await engine.waitForPendingServerCalls()
     }
 }
