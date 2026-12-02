@@ -1228,6 +1228,21 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Road Trip"].waitForExistence(timeout: 5))
     }
 
+    func testSearchFindsAGenreAndItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("holiday\n")
+        XCTAssertTrue(app.element("book.li-a-christmas-carol").waitForExistence(timeout: 5), "a book by its genre")
+        let genre = app.buttons.matching(NSPredicate(format: "label == 'Holiday'")).firstMatch
+        for _ in 0..<6 where !(genre.exists && genre.isHittable) { app.swipeUp() }
+        XCTAssertTrue(genre.isHittable, "the genre under Genres")
+        genre.tap()
+        XCTAssertTrue(app.navigationBars["Holiday"].waitForExistence(timeout: 5))
+    }
+
     func testBookDetailPlaysAChapter() {
         let app = launchHome()
         app.tab("Library").tap()
