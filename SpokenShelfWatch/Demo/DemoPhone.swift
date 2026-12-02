@@ -9,6 +9,30 @@ import ShelfCore
 @MainActor
 final class DemoPhone {
     static let launchArgument = "-demo"
+    /// With `-demo`: a phone with nothing on its shelf, and a watch with
+    /// nothing on it.
+    static let emptyArgument = "-demo-empty"
+    /// With `-demo`: books on the watch in each download state, and the
+    /// watch waiting for the phone to sign it in.
+    static let onWatchArgument = "-demo-watch"
+
+    /// The watch's side of `-demo-watch`: Pride and Prejudice downloaded
+    /// and Sherlock Holmes downloading, from the shelf, and two books not
+    /// on it, one paused and one failed. Records only, with no parts for
+    /// the download manager to restart.
+    static func fill(_ downloads: DownloadStore) {
+        let books: [(String, String, String, DownloadRecord.Status, Int64)] = [
+            ("pride", "Pride and Prejudice", "Jane Austen", .completed, 100),
+            ("holmes", "The Adventures of Sherlock Holmes", "Arthur Conan Doyle", .downloading, 40),
+            ("emma", "Emma", "Jane Austen", .paused, 60),
+            ("dracula", "Dracula", "Bram Stoker", .failed, 10),
+        ]
+        for (id, title, author, status, done) in books {
+            downloads.upsert(DownloadRecord(id: id, title: title, author: author, duration: 3600, fileName: "", remoteURL: "",
+                                            totalBytes: 100, downloadedBytes: done, status: status, lastError: nil,
+                                            startedAt: .now, completedAt: status == .completed ? .now : nil, parts: []))
+        }
+    }
 
     private let link: PhoneSideLink
     private var books: [WatchShelfBook]

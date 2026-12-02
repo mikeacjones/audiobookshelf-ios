@@ -17,12 +17,23 @@ struct ShelfView: View {
             .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
         Group {
             if shelf.books.isEmpty, onlyHere.isEmpty {
-                ContentUnavailableView {
-                    Label("No Books Yet", systemImage: "books.vertical")
-                } description: {
-                    Text("Open SpokenShelf on your iPhone and start a book.")
+                // Scrolls, with Storage at its foot, rather than running
+                // under the foot of the screen on a small watch.
+                ScrollView {
+                    ContentUnavailableView {
+                        Label("No Books Yet", systemImage: "books.vertical")
+                    } description: {
+                        Text("On your iPhone, start a book, or tap Apple Watch on a book's page to download it here.")
+                    }
+                    .accessibilityIdentifier("watch.shelf.empty")
+                    if model.listening != nil {
+                        NavigationLink("Storage", value: ShelfDestination.storage)
+                            .font(.caption2)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.tint)
+                            .accessibilityIdentifier("watch.storage")
+                    }
                 }
-                .accessibilityIdentifier("watch.shelf.empty")
             } else {
                 List {
                     ForEach(WatchShelfBook.Place.allCases, id: \.self) { place in
@@ -31,7 +42,7 @@ struct ShelfView: View {
                             Section(Self.title(place)) {
                                 ForEach(books) { book in
                                     NavigationLink(value: book.id) {
-                                        ShelfRow(book: book, cover: model.link.coverURL(for: book.id))
+                                        ShelfRow(book: book, cover: model.link.coverURL(for: book.id), downloads: model.listening?.downloads)
                                     }
                                     .accessibilityIdentifier("watch.shelf.book.\(book.id)")
                                 }
@@ -44,9 +55,14 @@ struct ShelfView: View {
                                 NavigationLink(value: ShelfDestination.onWatch(record.id)) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(record.title).font(.headline).lineLimit(2)
-                                        Text(record.author).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                        HStack(spacing: 3) {
+                                            DownloadBadge(itemID: record.id, onCover: false).accessibilityHidden(true)
+                                            Text(record.author).lineLimit(1)
+                                        }
+                                        .font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
+                                .accessibilityValue(DownloadBadge.spoken(record) ?? "")
                                 .accessibilityIdentifier("watch.onWatch.book.\(record.id)")
                             }
                         }
@@ -58,32 +74,26 @@ struct ShelfView: View {
                         Section {
                             NavigationLink("Storage", value: ShelfDestination.storage)
                                 .accessibilityIdentifier("watch.storage")
-                            NavigationLink("Device Log", value: ShelfDestination.deviceLog)
-                                .accessibilityIdentifier("watch.deviceLog")
                         }
                     }
                 }
+                // For the download marks.
+                .environment(model.listening?.downloads)
             }
         }
         .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 2) {
-                if let status = model.account?.status, let line = Self.accountLine(status) {
-                    Text(line)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .accessibilityIdentifier("watch.account")
-                }
-                // With no books there is no list to hold these.
-                if model.listening != nil, model.link.shelf.books.isEmpty {
-                    NavigationLink("Device Log", value: ShelfDestination.deviceLog)
-                        .font(.caption2)
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.tint)
-                        .accessibilityIdentifier("watch.deviceLog")
-                }
+            if let status = model.accountStatus, let line = Self.accountLine(status) {
+                Text(line)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                    // Rows scroll under it, edge to edge.
+                    .frame(maxWidth: .infinity)
+                    .background(.background)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("watch.account")
             }
-            .padding(.horizontal, 8)
         }
         .navigationDestination(for: ShelfDestination.self) { destination in
             if let listening = model.listening {
@@ -113,6 +123,16 @@ struct ShelfView: View {
         }
     }
 
+    /// Why a book page offers no download while this watch is not signed
+    /// in. Nil when there is nothing the listener can do about it.
+    static func downloadLine(_ status: WatchAccountSession.Status) -> String? {
+        switch status {
+        case .needsPhone: "Bring your iPhone near to download to this watch."
+        case .signingIn, .failed: accountLine(status)
+        default: nil
+        }
+    }
+
     static func title(_ place: WatchShelfBook.Place) -> String {
         switch place {
         case .current: "On iPhone"
@@ -125,10 +145,17 @@ struct ShelfView: View {
 private struct ShelfRow: View {
     let book: WatchShelfBook
     let cover: URL?
+    /// Nil when this watch cannot hold books.
+    let downloads: DownloadStore?
 
     var body: some View {
         HStack(spacing: 8) {
+            // On the cover's corner, as on the iPhone, so the detail line
+            // keeps its width.
             CoverThumbnail(url: cover, side: 36)
+                .overlay(alignment: .bottomTrailing) {
+                    if downloads != nil { DownloadBadge(itemID: book.id, onCover: true) }
+                }
             VStack(alignment: .leading, spacing: 1) {
                 Text(book.title).font(.body).lineLimit(2)
                 Text(Self.detail(book)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -136,7 +163,7 @@ private struct ShelfRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(book.title), \(book.author)")
-        .accessibilityValue(Self.spokenDetail(book))
+        .accessibilityValue([Self.spokenDetail(book), DownloadBadge.spoken(downloads?.record(for: book.id))].compactMap(\.self).joined(separator: ", "))
     }
 
     /// "Jane Austen · 5h 12m left", or just the author when untouched.
@@ -215,8 +242,18 @@ struct BookView: View {
                         Text("iPhone not reachable").font(.caption2).foregroundStyle(.orange)
                     }
                 }
-                if let listening = model.listening, model.isSignedInOnWatch {
-                    OnThisWatchSection(model: model, listening: listening, bookID: book.id, showNowPlaying: showNowPlaying)
+                if let listening = model.listening {
+                    if model.isSignedInOnWatch {
+                        OnThisWatchSection(model: model, listening: listening, bookID: book.id, showNowPlaying: showNowPlaying)
+                    } else if listening.state(of: book.id) == .notDownloaded, let status = model.accountStatus,
+                              let line = ShelfView.downloadLine(status) {
+                        // Where the download button would be. A book
+                        // already here is left as it was.
+                        Section("On This Watch") {
+                            Text(line).font(.caption2).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("watch.book.downloadBlocked")
+                        }
+                    }
                 }
                 if !book.chapters.isEmpty {
                     Section("Chapters") {
@@ -369,7 +406,10 @@ struct WatchStorageView: View {
                 ForEach(report.books) { book in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(book.title).lineLimit(2)
-                        Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading · \(WatchStorageReport.size(book.bytes))")
+                        // Not done: in the shelf marks' words, which tell
+                        // paused and failed from under way.
+                        Text(book.isComplete ? WatchStorageReport.size(book.bytes)
+                             : "\(WatchStorageReport.size(book.bytes)) · \(DownloadBadge.spoken(listening.downloads.record(for: book.id)) ?? "")")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .swipeActions {
@@ -377,6 +417,10 @@ struct WatchStorageView: View {
                     }
                     .accessibilityIdentifier("watch.storage.book.\(book.id)")
                 }
+            }
+            Section {
+                NavigationLink("Device Log", value: ShelfDestination.deviceLog)
+                    .accessibilityIdentifier("watch.deviceLog")
             }
         }
         .navigationTitle("Storage")

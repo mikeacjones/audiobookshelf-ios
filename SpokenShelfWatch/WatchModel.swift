@@ -15,8 +15,13 @@ final class WatchModel {
     /// The watch's own sign-in, kept in step with the phone's account. Nil
     /// in demo mode, which has no server.
     let account: WatchAccountSession?
-    /// Downloads and playback on the watch itself. Nil in demo mode.
+    /// Downloads and playback on the watch itself. Nil in demo mode
+    /// unless `-demo-empty` or `-demo-watch` asks for it.
     let listening: WatchListening?
+    /// The watch's sign-in as the screens show it: the account's, or in
+    /// demo mode the stand-in's.
+    var accountStatus: WatchAccountSession.Status? { account?.status ?? demoAccountStatus }
+    @ObservationIgnored private var demoAccountStatus: WatchAccountSession.Status?
     /// Which player Now Playing shows and controls.
     enum Source { case phone, watch }
     private(set) var source: Source = .phone
@@ -46,12 +51,27 @@ final class WatchModel {
             return
         }
         #endif
-        if ProcessInfo.processInfo.arguments.contains(DemoPhone.launchArgument) {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains(DemoPhone.launchArgument) {
             let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
-            demoPhone = DemoPhone(transport: phoneWire)
+            demoPhone = DemoPhone(transport: phoneWire, books: arguments.contains(DemoPhone.emptyArgument) ? [] : nil)
             link = WatchSideLink(transport: watchWire, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("DemoShelfCovers"))
             account = nil
-            listening = nil
+            if arguments.contains(DemoPhone.emptyArgument) || arguments.contains(DemoPhone.onWatchArgument) {
+                // Empty, as a real watch starts, unless the stand-in's
+                // books are asked for on the watch.
+                let keychain = Keychain(service: "tv.cruzjones.spokenshelf.watchkitapp.demo")
+                let directory = FileManager.default.temporaryDirectory.appendingPathComponent("DemoListening-\(UUID().uuidString)", isDirectory: true)
+                let demo = WatchListening(auth: AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain)), directory: directory,
+                                          deviceID: DeviceID.current, sessionIdentifier: DownloadManager.sessionIdentifier + ".demo")
+                if arguments.contains(DemoPhone.onWatchArgument) {
+                    DemoPhone.fill(demo.downloads)
+                    demoAccountStatus = .needsPhone
+                }
+                listening = demo
+            } else {
+                listening = nil
+            }
         } else {
             demoPhone = nil
             link = WatchSideLink(transport: WatchConnectivityTransport.makeIfSupported() ?? InMemoryWatchLinkTransport())
