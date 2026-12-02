@@ -1098,6 +1098,54 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
     }
 
+    /// A genre chosen in the sort-and-filter menu narrows the books, works
+    /// with the filter and the tag, is cleared by All Genres, is kept
+    /// across a relaunch, and is offered only for books.
+    func testLibraryFiltersByAGenreWithTheFilterAndTheTagAndRemembersIt() {
+        var app = launchHome()
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
+        let options = app.element("library.options")
+        func choose(_ row: String, _ name: String) {
+            options.tap()
+            let menuRow = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(menuRow.waitForExistence(timeout: 5), "the menu has a \(row) row")
+            menuRow.tap()
+            XCTAssertTrue(app.buttons[name].waitForExistence(timeout: 5), "the \(row) menu lists \(name)")
+            app.buttons[name].tap()
+        }
+
+        choose("Genre", "Romance")
+        XCTAssertTrue(options.waitForValue("Title, All, Romance", timeout: 5))
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5), "a book in Romance")
+        XCTAssertFalse(app.element("book.li-a-study-in-scarlet").exists, "a book not in it")
+
+        options.tap()
+        app.buttons["In Progress"].firstMatch.tap()
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Romance", timeout: 5))
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("book.li-emma").exists, "in Romance, not in progress")
+        choose("Tag", "Book Club")
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Romance, Book Club", timeout: 5))
+        XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
+        choose("Genre", "Holiday")
+        XCTAssertTrue(app.staticTexts["No in progress books in Holiday tagged Book Club."].waitForExistence(timeout: 5))
+
+        choose("Genre", "All Genres")
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Book Club", timeout: 5))
+        choose("Genre", "Romance")
+        app.terminate()
+        app = XCUIApplication.demo(["-demo-keep"])
+        app.launch()
+        app.tab("Library").tap()
+        XCTAssertTrue(app.element("library.options").waitForValue("Title, In Progress, Romance, Book Club", timeout: 15), "kept across a relaunch")
+
+        app.buttons["Series"].firstMatch.tap()
+        app.element("library.options").tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Sorted by name'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Genre'")).firstMatch.exists, "no Genre row outside Books")
+    }
+
     func testSeriesDetailListsBooksInOrder() {
         let app = launchHome()
         app.tab("Library").tap()
