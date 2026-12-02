@@ -58,7 +58,7 @@ struct EditTagsSheet: View {
                             ProgressView()
                         } else {
                             Button("Done") { save() }
-                                .disabled(chosen == item.shownTags && typed == nil)
+                                .disabled(TagEdit(from: item.shownTags, to: chosen).isEmpty && typed == nil)
                                 .accessibilityIdentifier("tags.done")
                         }
                     }

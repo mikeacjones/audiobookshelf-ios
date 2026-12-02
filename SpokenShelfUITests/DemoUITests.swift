@@ -674,6 +674,10 @@ final class DemoUITests: XCTestCase {
         let field = app.textFields["tags.field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertFalse(app.element("tags.done").isEnabled, "nothing changed yet")
+        app.buttons.matching(NSPredicate(format: "label == 'Book Club' AND selected == true")).firstMatch.tap()
+        field.tap()
+        field.typeText("book club\n")
+        XCTAssertFalse(app.element("tags.done").isEnabled, "taken off and put back is no change")
 
         app.buttons["Kids"].tap()
         field.tap()

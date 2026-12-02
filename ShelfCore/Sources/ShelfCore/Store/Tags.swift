@@ -24,13 +24,14 @@ public struct TagIndex: Equatable, Sendable {
     /// Whether a book carries a tag of exactly this name.
     public func contains(_ name: String) -> Bool { known.contains(name) }
 
-    /// A typed tag as it is to be added: trimmed, nil if blank, and in a
-    /// known tag's spelling when one matches ignoring case (the first in
-    /// `names`), so "kids" adds the library's "Kids" rather than a
-    /// second tag.
+    /// A typed tag as it is to be added: trimmed, nil if blank, itself if
+    /// the library has it exactly, else in a known tag's spelling when one
+    /// matches ignoring case (the first in `names`), so "kids" adds the
+    /// library's "Kids" rather than a second tag.
     public func spelling(for typed: String) -> String? {
         let trimmed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        if contains(trimmed) { return trimmed }
         return names.first { $0.caseInsensitiveCompare(trimmed) == .orderedSame } ?? trimmed
     }
 }

@@ -36,6 +36,12 @@ final class TagsTests: XCTestCase {
         XCTAssertNil(index.spelling(for: "   "))
     }
 
+    func test_aTypedTagTheLibraryHasExactlyIsThatTag() {
+        let index = TagIndex(books: [book("1", tags: ["kids", "Kids", " Kids "])])
+        XCTAssertEqual(index.spelling(for: "Kids"), "Kids")
+        XCTAssertEqual(index.spelling(for: " Kids "), "Kids", "trimmed first")
+    }
+
     /// Only a refusal is said to have changed nothing.
     func test_aFailedSaveSaysWhatIsKnown() {
         XCTAssertEqual(EditTagsSheet.message(for: APIError.http(status: 403, message: nil)),
