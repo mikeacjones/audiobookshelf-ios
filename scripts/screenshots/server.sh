@@ -45,16 +45,15 @@ for tool in docker curl lsof python3 swift; do
 done
 docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
 
-listener() { lsof -nP -tiTCP:"$PROXY_PORT" -sTCP:LISTEN 2>/dev/null; }
-if listener >/dev/null; then
-  echo "127.0.0.1:$PROXY_PORT is in use (pid $(listener | head -1)): another screenshot server is running" >&2
-  exit 1
-fi
+# The pid listening on the proxy's port. A run finding the port taken
+# stops at once; the proxy is ready when the pid is this run's.
+listener() { lsof -nP -tiTCP:"$PROXY_PORT" -sTCP:LISTEN; }
+if pid=$(listener); then echo "127.0.0.1:$PROXY_PORT is in use by pid $pid: is another screenshot server running?" >&2; exit 1; fi
 
 # shellcheck source=scripts/throwaway_containers.sh
 . "$REPO/scripts/throwaway_containers.sh"
-# end_run also stops the proxy, so the port is free for the next run at
-# once; the proxy ends by itself, within a second, if this script is killed.
+# end_run stops the proxy too, freeing the port; killed outright, the
+# script leaves it to end by itself within a second.
 trap end_run EXIT
 
 # Only what is missing is made; --force rebuilds.
@@ -74,7 +73,6 @@ python3 -I "$HERE/server_state.py" "$SERVER" "$ROOT_PASSWORD" "$LISTENER" "$LIST
 
 python3 -I "$HERE/slow_proxy.py" "$PROXY_PORT" "${SERVER##*:}" "$DOWNLOAD_RATE" >/dev/null 2>&1 &
 PROXY=$!
-# Ready when this run's proxy is the one listening, not another run's.
 until [ "$(listener)" = "$PROXY" ]; do
   kill -0 "$PROXY" 2>/dev/null || { echo "The download proxy could not listen on 127.0.0.1:$PROXY_PORT" >&2; exit 1; }
   sleep 0.2
