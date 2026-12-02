@@ -22,6 +22,15 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// Settings > Storage, which is below the first screenful of Settings.
+    func openStorage() {
+        element("home.settings").tap()
+        XCTAssertTrue(element("settings.done").waitForExistence(timeout: 5))
+        let storage = element("settings.storage")
+        for _ in 0..<12 where !(storage.exists && storage.isHittable) { swipeUp() }
+        storage.tap()
+    }
+
     /// Starts the first Continue book from its long-press menu, staying
     /// on Home: Home has no play button of its own. The mini player
     /// appears once the book is loaded.
@@ -681,11 +690,7 @@ final class DemoUITests: XCTestCase {
         let app = XCUIApplication.demo(["-pretendDownloads"])
         app.launch()
         XCTAssertTrue(app.element("home.downloads").waitForExistence(timeout: 15), "the pretend downloads are in")
-        app.element("home.settings").tap()
-        XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
-        let storage = app.element("settings.storage")
-        for _ in 0..<12 where !(storage.exists && storage.isHittable) { app.swipeUp() }
-        storage.tap()
+        app.openStorage()
         let rows = app.descendants(matching: .any).matching(identifier: "storage.book")
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 2)
@@ -708,6 +713,31 @@ final class DemoUITests: XCTestCase {
         confirm.tap()
         XCTAssertTrue(rows.firstMatch.waitForNonExistence(timeout: 5), "both are gone")
         XCTAssertFalse(delete.exists, "and selection has ended")
+    }
+
+    /// The book playing from its files cannot be deleted, so its row says
+    /// why, and Select All, the count and the space leave it out.
+    func testStorageLeavesThePlayingBookOutOfADelete() {
+        let app = XCUIApplication.demo(["-pretendDownloads"])
+        app.launch()
+        let book = app.element("shelf.continue").buttons.firstMatch
+        XCTAssertTrue(book.waitForExistence(timeout: 20))
+        book.press(forDuration: 1.2)
+        app.buttons["Download"].tap()
+        let downloaded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'downloaded'"), object: book)
+        XCTAssertEqual(XCTWaiter().wait(for: [downloaded], timeout: 20), .completed)
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 20))
+        app.openStorage()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Playing. Pause to delete.'")).firstMatch
+            .waitForExistence(timeout: 5))
+        app.buttons["storage.select"].tap()
+        app.buttons["Select All"].tap()
+        XCTAssertTrue(app.element("storage.selected").label.hasPrefix("2 books,"), app.element("storage.selected").label)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "storage-playing"
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {

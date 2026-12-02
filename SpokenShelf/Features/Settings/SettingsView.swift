@@ -462,7 +462,11 @@ struct StorageView: View {
     var body: some View {
         let summary = downloads.storageSummary()
         let reclaimable = DownloadCleanup(store: downloads).reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-        let chosen = summary.books.filter { selection.contains($0.id) }
+        // The book playing from its files keeps them (AppModel.removeDownloads),
+        // so it is never counted among what a delete frees.
+        let playing = model.player.isPlaying && !model.player.isStreaming ? model.player.loadedItem?.id : nil
+        let deletable = summary.books.filter { $0.id != playing }
+        let chosen = deletable.filter { selection.contains($0.id) }
         let chosenBytes = Self.bytes(chosen.reduce(0) { $0 + $1.bytes })
         List(selection: editMode.isEditing ? $selection : nil) { Group {
             Section {
@@ -483,7 +487,7 @@ struct StorageView: View {
                     (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item?.title ?? entry.title).lineLimit(large ? 3 : 2)
-                            Text(entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
+                            Text(entry.id == playing ? "Playing. Pause to delete." : entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -491,8 +495,11 @@ struct StorageView: View {
                     }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("storage.book")
+                    .selectionDisabled(entry.id == playing)
                     .swipeActions {
-                        Button("Delete", role: .destructive) { model.removeDownloads([entry.id]) }
+                        if entry.id != playing {
+                            Button("Delete", role: .destructive) { model.removeDownloads([entry.id]) }
+                        }
                     }
                 }
             }
@@ -522,8 +529,8 @@ struct StorageView: View {
             }
             if editMode.isEditing {
                 ToolbarItem(placement: .bottomBar) {
-                    Button(chosen.count == summary.books.count ? "Deselect All" : "Select All") {
-                        selection = chosen.count == summary.books.count ? [] : Set(summary.books.map(\.id))
+                    Button(chosen.count == deletable.count ? "Deselect All" : "Select All") {
+                        selection = chosen.count == deletable.count ? [] : Set(deletable.map(\.id))
                     }
                 }
                 ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -540,7 +547,7 @@ struct StorageView: View {
                         .accessibilityIdentifier("storage.delete")
                         .confirmationDialog("Delete Downloads", isPresented: $confirmDelete) {
                             Button("^[Delete \(chosen.count) Download](inflect: true)", role: .destructive) {
-                                model.removeDownloads(selection)
+                                model.removeDownloads(Set(chosen.map(\.id)))
                                 setEditing(false)
                             }
                         } message: {
