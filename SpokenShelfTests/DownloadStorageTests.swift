@@ -140,6 +140,24 @@ final class DownloadStorageTests: XCTestCase {
         XCTAssertTrue(exists("good - 1.mp3"), "nothing is deleted on the evidence of a file that could not be read")
     }
 
+    /// Storage's Delete on a long list saves the records once, not once a
+    /// book: 200 books saved book by book held the app for 1.4 s. Timed
+    /// against deleting the other 200 one at a time, from a smaller list,
+    /// so a loaded machine slows both alike.
+    func test_deletingManyBooksTogetherSavesOnceNotOnceABook() async throws {
+        for n in 0..<400 { try seedBook("book\(n)", sizes: [1, 1, 1, 1], writeFiles: false) }
+        let manager = DownloadManager(store: store, transport: FakeDownloadTransport(staging: tempDir.appendingPathComponent("staging")),
+                                      retryDelay: { _ in 0 }, relaunchGrace: 0)
+        for _ in 0..<20 { await Task.yield() }
+        var start = Date()
+        manager.remove(ids: Set((0..<200).map { "book\($0)" }))
+        let together = Date().timeIntervalSince(start)
+        start = Date()
+        for n in 200..<400 { manager.remove(id: "book\(n)") }
+        XCTAssertLessThan(together, Date().timeIntervalSince(start))
+        XCTAssertTrue(store.records.isEmpty)
+    }
+
     func test_aFailedOrPausedDownloadIsNotCountedAsHereOrComing() throws {
         try seedBook("done", sizes: [10])
         try seedBook("failed", sizes: [10], status: .failed)

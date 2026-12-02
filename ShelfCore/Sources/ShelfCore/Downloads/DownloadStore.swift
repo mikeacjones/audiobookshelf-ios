@@ -129,12 +129,18 @@ public final class DownloadStore {
 
     /// Removes the record, its audio files and any resume data together.
     public func remove(id: String) {
-        if let rec = records[id] {
-            removeFiles(for: rec)
-        }
-        removeResumeData(recordID: id)
-        records.removeValue(forKey: id)
+        remove(ids: [id])
+    }
+
+    /// Removes several books, saving the records once. The records go
+    /// first: if the app stops part way, what is left is files no record
+    /// names, which the launch sweep deletes. The other order could leave
+    /// a paused book's record without its files, which comes back.
+    public func remove(ids: Set<String>) {
+        let gone = ids.compactMap { records.removeValue(forKey: $0) }
         persist()
+        for record in gone { removeFiles(for: record) }
+        for id in ids { removeResumeData(recordID: id) }
     }
 
     /// Forgets records without touching any file, for maintenance code that
