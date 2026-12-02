@@ -175,7 +175,6 @@ Work is tracked with [beads](https://github.com/steveyegge/beads) in `.beads/`. 
 - `SpokenShelfWatchUITests/` — the watch app's UI tests
 - `SpokenShelfTests/` — unit tests (and live-server tests that skip without credentials)
 - `SpokenShelfUITests/` — demo-library UI tests, accessibility audits, performance tests, App Store screenshots (`ScreenshotTests`, against the local server that `scripts/screenshots/` builds)
-- `design_handoff_spokenshelf_ios/` — design reference (do not ship)
 
 ### Platform seams
 
