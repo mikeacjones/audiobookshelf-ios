@@ -25,7 +25,7 @@ struct LibraryOptions: Codable, Equatable {
     }
 
     enum Filter: String, Codable, CaseIterable, Identifiable {
-        case all, inProgress, notStarted, finished, downloaded
+        case all, inProgress, notStarted, finished, downloaded, onWatch
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -34,6 +34,7 @@ struct LibraryOptions: Codable, Equatable {
             case .notStarted: "Not Started"
             case .finished: "Finished"
             case .downloaded: "Downloaded"
+            case .onWatch: "On Apple Watch"
             }
         }
     }
@@ -44,6 +45,11 @@ struct LibraryOptions: Codable, Equatable {
     var grid = true
 
     init() {}
+
+    /// The filter in force. "On Apple Watch" is kept while the watch's
+    /// books are not shown, and lists everything meanwhile: the watch
+    /// app can be read as missing for a moment at launch.
+    func filter(showingWatch: Bool) -> Filter { filter == .onWatch && !showingWatch ? .all : filter }
 
     /// Options saved before a field existed still load: a missing field
     /// takes its default instead of discarding the rest.
@@ -72,7 +78,8 @@ struct LibraryOptions: Codable, Equatable {
 enum LibraryQuery {
     @MainActor
     static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter,
-                      progress: [String: MediaProgress], isDownloaded: (String) -> Bool) -> [LibraryItem] {
+                      progress: [String: MediaProgress], isDownloaded: (String) -> Bool,
+                      watch: (String) -> WatchStorageOnPhone.BookState) -> [LibraryItem] {
         let filtered: [LibraryItem]
         switch filter {
         case .all: filtered = books
@@ -86,6 +93,8 @@ enum LibraryQuery {
         }
         case .finished: filtered = books.filter { progress[$0.id]?.isFinished == true }
         case .downloaded: filtered = books.filter { isDownloaded($0.id) }
+        // What the watch holds or is fetching.
+        case .onWatch: filtered = books.filter { [.onWatch, .downloading].contains(watch($0.id)) }
         }
         return sorted(filtered, by: sort, progress: progress)
     }
@@ -189,14 +198,25 @@ struct LibraryView: View {
         .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
     }
 
+    private var filter: LibraryOptions.Filter { options.filter(showingWatch: model.showsWatchBooks) }
+
+    private var emptyMessage: String {
+        switch filter {
+        case .all: "No books in this library yet."
+        // "No on Apple Watch books." reads badly.
+        case .onWatch: "No books on your Apple Watch."
+        default: "No \(filter.label.lowercased()) books."
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch options.scope {
         case .books:
             BooksCollection(
-                books: LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter,
-                                          progress: cache.progress, isDownloaded: { downloads.isComplete($0) }),
+                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, progress: cache.progress,
+                                          isDownloaded: { downloads.isComplete($0) }, watch: model.watchState),
                 grid: options.grid,
-                emptyMessage: options.filter == .all ? "No books in this library yet." : "No \(options.filter.label.lowercased()) books."
+                emptyMessage: emptyMessage
             )
         case .series: SeriesList()
         case .authors: AuthorList()
@@ -210,17 +230,19 @@ struct LibraryView: View {
                 Picker("Sort", selection: $options.sort) {
                     ForEach(LibraryOptions.Sort.allCases) { Text($0.label).tag($0) }
                 }
-                Picker("Filter", selection: $options.filter) {
-                    ForEach(LibraryOptions.Filter.allCases) { Text($0.label).tag($0) }
+                Picker("Filter", selection: Binding(get: { filter }, set: { options.filter = $0 })) {
+                    ForEach(LibraryOptions.Filter.allCases) { option in
+                        if option != .onWatch || model.showsWatchBooks { Text(option.label).tag(option) }
+                    }
                 }
             } else {
                 Text("Sorted by name")
             }
         } label: {
-            Image(systemName: options.filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel("Sort and filter")
-        .accessibilityValue("\(options.sort.label), \(options.filter.label)")
+        .accessibilityValue("\(options.sort.label), \(filter.label)")
         .accessibilityIdentifier("library.options")
     }
 }

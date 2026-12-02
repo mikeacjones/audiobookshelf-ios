@@ -253,6 +253,7 @@ private struct SeriesBookRow: View {
     static let numeralWidth: CGFloat = 34
     private static let coverSize: CGFloat = 72
 
+    @Environment(AppModel.self) private var model
     @Environment(\.listeningTime) private var time
     @Environment(LibraryCache.self) private var cache
     @Environment(DownloadStore.self) private var downloads
@@ -262,6 +263,7 @@ private struct SeriesBookRow: View {
         let finished = progress?.isFinished == true
         let started = !finished && (progress?.effectiveProgress ?? 0) > 0
         let downloaded = downloads.isComplete(item.id)
+        let watch = model.watchState(of: item.id)
         HStack(spacing: Spacing.m) {
             Text(sequence)
                 .font(.title2.weight(.bold).monospacedDigit())
@@ -301,6 +303,7 @@ private struct SeriesBookRow: View {
                             .background(Capsule().fill(.tint.opacity(0.2)))
                             .foregroundStyle(.tint)
                     }
+                    WatchBadge(state: watch, onCover: false)
                     DownloadBadge(itemID: item.id, onCover: false)
                     Text(detail(progress: progress, finished: finished, started: started))
                 }
@@ -313,7 +316,7 @@ private struct SeriesBookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id), time: time))\(isNext ? ", up next" : "")")
+        .accessibilityLabel("Book \(sequence), \(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id), watch: watch, time: time))\(isNext ? ", up next" : "")")
         .accessibilityAddTraits(.isButton)
     }
 

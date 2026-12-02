@@ -21,6 +21,18 @@ final class DownloadBadgeTests: XCTestCase {
         XCTAssertEqual(DownloadBadge.spoken(record("a", .failed)), "download failed")
     }
 
+    func test_theWatchMarkInWordsFollowsTheDownload() throws {
+        let book = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: Data(#"{"id":"b","libraryId":"l","mediaType":"book","addedAt":0,"media":{"id":"m","metadata":{"title":"Dune"}}}"#.utf8))
+        func label(_ watch: WatchStorageOnPhone.BookState) -> String {
+            BookAccessibility.label(book, progress: nil, downloaded: true, watch: watch)
+        }
+        XCTAssertEqual(label(.notOnWatch), "Dune, downloaded")
+        XCTAssertEqual(label(.onWatch), "Dune, downloaded, on Apple Watch")
+        XCTAssertEqual(label(.waiting), "Dune, downloaded, waiting for Apple Watch")
+        XCTAssertEqual(label(.downloading), "Dune, downloaded, waiting for Apple Watch")
+        XCTAssertEqual(label(.refused("Full")), "Dune, downloaded, not accepted by Apple Watch")
+    }
+
     func test_theBadgeDrawsForEveryState() throws {
         let store = DownloadStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent("badge-\(UUID().uuidString)"))
         store.upsert(record("queued", .queued), persist: false)

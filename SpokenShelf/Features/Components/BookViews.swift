@@ -8,6 +8,7 @@ struct BookGridCell: View {
     let item: LibraryItem
     var showsAuthor = true
 
+    @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
@@ -15,19 +16,23 @@ struct BookGridCell: View {
     var body: some View {
         let downloaded = downloads.isComplete(item.id)
         let progress = cache.progress(for: item.id)
+        let watch = model.watchState(of: item.id)
         VStack(alignment: .leading, spacing: Spacing.xs + 2) {
             CoverImage(url: coverURL, title: item.title, dimmed: cache.isOffline && !downloaded)
                 .overlay(alignment: .bottomTrailing) {
-                    DownloadBadge(itemID: item.id, onCover: true)
-                        .padding(Spacing.xs + 2)
+                    HStack(spacing: Spacing.xs) {
+                        WatchBadge(state: watch, onCover: true)
+                        DownloadBadge(itemID: item.id, onCover: true)
+                    }
+                    .padding(Spacing.xs + 2)
                 }
                 .overlay(alignment: .bottom) {
                     if let progress, !progress.isFinished, progress.effectiveProgress > 0 {
                         ProgressLine(value: progress.effectiveProgress)
                             .padding(.horizontal, Spacing.s)
                             .padding(.bottom, Spacing.xs + 2)
-                            // Clear of the badge, whatever it shows.
-                            .padding(.trailing, downloads.record(for: item.id) != nil ? 22 : 0)
+                            // Clear of the badges, whatever they show.
+                            .padding(.trailing, CGFloat((downloads.record(for: item.id) != nil ? 1 : 0) + (watch != .notOnWatch ? 1 : 0)) * 22)
                     }
                 }
             Text(item.title)
@@ -45,7 +50,8 @@ struct BookGridCell: View {
         }
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id), time: time))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id),
+                                                    watch: watch, time: time))
         .accessibilityAddTraits(.isButton)
     }
 
@@ -57,6 +63,7 @@ struct BookRow: View {
     let item: LibraryItem
     var subtitle: String?
 
+    @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(\.listeningTime) private var time
     @Environment(DownloadStore.self) private var downloads
@@ -65,6 +72,7 @@ struct BookRow: View {
     var body: some View {
         let downloaded = downloads.isComplete(item.id)
         let progress = cache.progress(for: item.id)
+        let watch = model.watchState(of: item.id)
         HStack(spacing: Spacing.m) {
             CoverImage(url: LibraryService.coverURL(for: item), title: item.title, cornerRadius: 6,
                        dimmed: cache.isOffline && !downloaded)
@@ -80,6 +88,7 @@ struct BookRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
                 HStack(spacing: Spacing.xs) {
+                    WatchBadge(state: watch, onCover: false)
                     DownloadBadge(itemID: item.id, onCover: false)
                     Text(BookAccessibility.status(item, progress: progress, time: time))
                 }
@@ -91,7 +100,8 @@ struct BookRow: View {
         .contentShape(Rectangle())
         .themedText()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id), time: time))
+        .accessibilityLabel(BookAccessibility.label(item, progress: progress, downloaded: downloaded, download: downloads.record(for: item.id),
+                                                    watch: watch, time: time))
         .accessibilityAddTraits(.isButton)
     }
 }
@@ -139,17 +149,13 @@ struct WatchMenuItem: View {
     let item: LibraryItem
     @Environment(AppModel.self) private var model
 
-    /// UI tests run the demo library with a stand-in watch.
-    static let pretending = ProcessInfo.processInfo.arguments.contains("-pretendWatch")
-
     var body: some View {
         let watch = model.watchStorage
         if watch.needsWatchApp, !model.isDemo {
             // Offered all the same, and it says what is missing.
             Button("Download to Apple Watch…", systemImage: "applewatch") { model.isExplainingWatchInstall = true }
         }
-        // Not in the demo library: a watch cannot sign in to it.
-        if watch.hasWatchApp, !model.isDemo || WatchMenuItem.pretending {
+        if model.showsWatchBooks {
             switch watch.state(of: item.id) {
             case .notOnWatch:
                 Button("Download to Apple Watch", systemImage: "applewatch") {
@@ -232,6 +238,53 @@ struct DownloadBadge: View {
     }
 }
 
+/// Where a book stands with the Apple Watch, beside its download mark:
+/// tinted once it is there, grey while it is on its way, orange when the
+/// watch turned it down, nothing otherwise. Turned down also has its own
+/// glyph: a theme's tint can be orange too. No progress: the watch
+/// reports that only while a book's page asks for it.
+struct WatchBadge: View {
+    let state: WatchStorageOnPhone.BookState
+    /// On a cover the badge needs a ground to be seen against.
+    let onCover: Bool
+    @ScaledMetric(relativeTo: .callout) private var size: CGFloat = 18
+
+    var body: some View {
+        if let color {
+            let symbol = if case .refused = state { "exclamationmark.applewatch" } else { "applewatch" }
+            if onCover {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.6, weight: .semibold))
+                    .foregroundStyle(color)
+                    .frame(width: size, height: size)
+                    .background(Circle().fill(.white))
+            } else {
+                Image(systemName: symbol).foregroundStyle(color)
+            }
+        }
+    }
+
+    private var color: AnyShapeStyle? {
+        switch state {
+        case .notOnWatch: nil
+        case .onWatch: AnyShapeStyle(.tint)
+        // Grey on a cover's white ground in either appearance.
+        case .waiting, .downloading: onCover ? AnyShapeStyle(Color.gray) : AnyShapeStyle(.secondary)
+        case .refused: AnyShapeStyle(.orange)
+        }
+    }
+
+    /// The same, in words.
+    static func spoken(_ state: WatchStorageOnPhone.BookState) -> String? {
+        switch state {
+        case .notOnWatch: nil
+        case .onWatch: "on Apple Watch"
+        case .waiting, .downloading: "waiting for Apple Watch"
+        case .refused: "not accepted by Apple Watch"
+        }
+    }
+}
+
 enum BookAccessibility {
     @MainActor
     static func status(_ item: LibraryItem, progress: MediaProgress?, time: ListeningTime = .bookTime) -> String {
@@ -244,7 +297,7 @@ enum BookAccessibility {
 
     @MainActor
     static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool, download: DownloadRecord? = nil,
-                      time: ListeningTime = .bookTime) -> String {
+                      watch: WatchStorageOnPhone.BookState, time: ListeningTime = .bookTime) -> String {
         var parts = [item.title]
         if !item.authorName.isEmpty { parts.append("by \(item.authorName)") }
         if progress?.isFinished == true {
@@ -254,6 +307,7 @@ enum BookAccessibility {
         }
         // "downloading, 40 percent" while it is on its way.
         if let state = DownloadBadge.spoken(download) { parts.append(state) } else if downloaded { parts.append("downloaded") }
+        if let state = WatchBadge.spoken(watch) { parts.append(state) }
         return parts.joined(separator: ", ")
     }
 }
