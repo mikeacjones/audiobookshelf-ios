@@ -218,13 +218,15 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var delays: [String: TimeInterval] = [:]
     nonisolated(unsafe) static var opened = 0
     nonisolated(unsafe) static var sessionBook: [String: String] = [:]
+    /// A close answered 500, not taken.
+    nonisolated(unsafe) static var closeFails = false
     static let lock = NSLock()
 
     static func reset() {
         lock.withLock {
             place = ["book-1": 10, "book-2": 10]
             stamp = ["book-1": PlaybackProgressStore.nowMillis(), "book-2": PlaybackProgressStore.nowMillis()]
-            delays = [:]; opened = 0; sessionBook = [:]
+            delays = [:]; opened = 0; sessionBook = [:]; closeFails = false
         }
     }
 
@@ -278,6 +280,8 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
             } else if parts.count > 3, parts[2] == "items" {
                 let id = parts[3]
                 answer = { (200, Self.book(id)) }
+            } else if kind == "close", Self.closeFails {
+                answer = { (500, Data()) }
             } else if kind == "sync" || kind == "close" {
                 let sid = parts[3]
                 answer = {
@@ -382,5 +386,32 @@ final class HeldPlaceTests: XCTestCase {
         await engine.load(item: HeldPlaceServer.item("book-2"))
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(HeldPlaceServer.lock.withLock { HeldPlaceServer.place["book-1"] ?? 0 }, 180, accuracy: 1)
+    }
+
+    /// A skip while the server is asked, another book, and back: the
+    /// close had sent the skip's place but kept none here, so the book
+    /// opened where it stood before the skip, and sent that.
+    func test_aBookLeftDuringACheckOpensAgainWhereItsCloseLeftIt() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        engine.skipForward(seconds: 30)
+        let skippedTo = engine.currentTime
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        await engine.waitForPendingServerCalls()
+        await engine.load(item: HeldPlaceServer.item("book-1"))
+        XCTAssertEqual(engine.currentTime, skippedTo, accuracy: 1)
+    }
+
+    /// The same with the close refused: the place and what was heard
+    /// under the check were lost.
+    func test_aCloseThatFailsDuringACheckKeepsThePlaceAndTheListening() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        engine.skipForward(seconds: 30)
+        let skippedTo = engine.currentTime
+        HeldPlaceServer.lock.withLock { HeldPlaceServer.closeFails = true }
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime ?? 0, skippedTo, accuracy: 1)
+        XCTAssertGreaterThan(engine.journal?.unsynced(itemID: "book-1").reduce(0) { $0 + $1.listened } ?? 0, 0.5)
     }
 }

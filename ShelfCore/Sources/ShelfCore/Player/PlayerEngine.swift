@@ -1290,12 +1290,12 @@ public final class PlayerEngine {
         sessionIsOpen = false
         let position = currentTime
         let length = duration
-        // Heard under a hold, and so in no journal entry: it goes with
-        // the close.
+        // Heard under a hold, and so in no journal entry yet.
         let heard = held == nil ? 0 : listenedSinceEntry
         if held != nil { listenedSinceEntry = 0 }
         let svc = service()
         let journal = journal
+        let store = progressStore
         // After any sync still in flight, so the close carries the final
         // position and is the last thing the server hears.
         syncRequested = false
@@ -1318,11 +1318,15 @@ public final class PlayerEngine {
                 if let held {
                     if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
                     if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
-                    // So that the server saying it back is not taken for news.
-                    self?.progressStore.noteSent(itemId: item.id, place: place)
+                    // Saved, and heard, here before it goes, as a close
+                    // without a hold saves: failed or said back, the close
+                    // leaves the book where it was sent, and its listening.
+                    store.save(itemId: item.id, duration: length, currentTime: place, isFinished: false, pendingSync: true)
+                    journal?.append(itemID: item.id, position: place, duration: length, listened: heard, sessionID: session.id, sessionOpen: true)
+                    store.noteSent(itemId: item.id, place: place)
                 }
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
-                let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(heard) { $0 + $1.listened }, duration: length)
+                let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: length)
                 try await svc.closeSession(sessionId: session.id, body: body)
                 journal?.markSynced(pending.map(\.seq))
             } catch {
