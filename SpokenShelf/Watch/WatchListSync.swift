@@ -47,7 +47,7 @@ struct WatchListSync: Codable, Equatable, Sendable {
     /// What Settings says under the choice.
     var explanation: String {
         let kept = extra == 0 ? "the next unfinished book" : "the next \(extra + 1) unfinished books"
-        return "Your watch keeps \(kept) of each list. A book you finish leaves the watch and the next one takes its place, whatever Remove Finished Books is set to. To keep a playlist or collection on your watch, open it and choose Keep on Apple Watch from its menu."
+        return "Your watch keeps \(kept) of each list. A book you finish leaves the watch and the next one takes its place, whatever Remove Finished Books is set to."
     }
 
     /// The books the watch should hold for the synced lists, in order

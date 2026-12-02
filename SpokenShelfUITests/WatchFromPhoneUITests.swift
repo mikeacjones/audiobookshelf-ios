@@ -20,11 +20,20 @@ final class WatchFromPhoneUITests: XCTestCase {
         app.element("home.settings").tap()
         let row = app.element("settings.watch")
         for _ in 0..<6 where !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp() }
+        XCTAssertEqual(row.frame.minY, app.element("settings.storage").frame.maxY, accuracy: 2, "in Downloads, directly after Storage")
+        let counted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in "\(row.label) \(row.value ?? "")".contains("1 book") }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 10), .completed, "with how many books the watch holds (\(row.label))")
         row.tap()
         let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
         XCTAssertTrue(held.firstMatch.waitForExistence(timeout: 10), "the book is listed as on the watch")
         let done = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !(held.firstMatch.label.contains("Downloading")) }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [done], timeout: 10), .completed, "and finishes downloading (\(held.firstMatch.label))")
+        let order = [app.staticTexts["On Apple Watch"], held.firstMatch, app.element("watch.settings.addBooks"),
+                     app.staticTexts["Lists Kept on Apple Watch"], app.element("watch.settings.addList"), app.element("watch.settings.listDepth"),
+                     app.staticTexts["Storage"], app.element("watch.settings.limit")].map(\.frame.minY)
+        XCTAssertEqual(order, order.sorted(), "the books, then the kept lists, then storage")
+        let elsewhere = NSPredicate(format: "label CONTAINS[c] 'touch and hold' OR label CONTAINS[c] 'from its menu'")
+        XCTAssertEqual(app.staticTexts.matching(elsewhere).count, 0, "no footer sends the listener elsewhere")
         XCTAssertTrue(app.element("watch.settings.limit").exists, "the limit can be set from the phone")
         XCTAssertTrue(app.element("watch.settings.removeFinished").exists)
 
@@ -130,5 +139,114 @@ final class WatchFromPhoneUITests: XCTestCase {
         app.element("books.layout").tap()
         let row = XCTNSPredicateExpectation(predicate: onWatch, object: app.element(id))
         XCTAssertEqual(XCTWaiter().wait(for: [row], timeout: 5), .completed, "and so does its row")
+    }
+
+    /// Add Books: a tap asks the watch for a book and the picker stays
+    /// open for the next. With a 1 GB limit the stand-in watch holds four
+    /// 250 MB books and turns the fifth down; the page lists it first,
+    /// with why. A second tap takes the turned-down one back; a tap on one
+    /// the watch has does not remove it. Search narrows the picker to one
+    /// flat list. Removing through Edit still works.
+    func testBooksAreAddedFromSettingsAndOneTurnedDownIsTakenBack() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 15))
+        openWatchPage(app)
+        XCTAssertTrue(app.staticTexts["No books on your Apple Watch."].waitForExistence(timeout: 5))
+        app.element("watch.settings.limit").tap()
+        app.buttons["1 GB"].firstMatch.tap()
+
+        app.element("watch.settings.addBooks").tap()
+        XCTAssertTrue(app.navigationBars["Add Books"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("watch.add.room").waitForExistence(timeout: 10), "the room left, once the watch has reported")
+        XCTAssertEqual(app.element("watch.add.room").label, "1 GB left of 1 GB")
+        let rows = app.buttons.matching(identifier: "watch.add.book")
+        XCTAssertLessThan(app.staticTexts["In Progress"].frame.minY, rows.firstMatch.frame.minY, "books in progress come first")
+        for index in 0..<5 {
+            let book = rows.element(boundBy: index)
+            book.tap()
+            XCTAssertTrue(book.waitForSelected(true), "checked at once (\(index))")
+        }
+        XCTAssertTrue(app.navigationBars["Add Books"].exists, "the picker stays open")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
+        let refused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 5 && held.firstMatch.label.contains("limit") }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [refused], timeout: 15), .completed, "one list, the turned-down book first (\(held.firstMatch.label))")
+
+        app.element("watch.settings.addBooks").tap()
+        rows.element(boundBy: 4).tap()
+        XCTAssertTrue(rows.element(boundBy: 4).waitForSelected(false), "a second tap takes back an asking not met")
+        rows.firstMatch.tap()
+        XCTAssertTrue(rows.firstMatch.label.contains("On Apple Watch"))
+        XCTAssertFalse(rows.firstMatch.waitForSelected(false, timeout: 2), "a book the watch has is not removed from the picker")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let four = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 4 }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [four], timeout: 10), .completed)
+
+        // Remove a book through Edit, with no swipe.
+        app.buttons["Edit"].firstMatch.tap()
+        sleep(1)
+        // The row's delete control, at its leading edge: the row's texts
+        // carry its identifier, and may sit anywhere along it.
+        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: held.firstMatch.frame.midY)).tap()
+        app.buttons["Delete"].firstMatch.tap()
+        let three = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 3 }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [three], timeout: 10), .completed, "removed through Edit")
+
+        app.buttons["Done"].firstMatch.tap()
+        app.element("watch.settings.addBooks").tap()
+        let field = app.searchFields.firstMatch
+        if !field.waitForExistence(timeout: 3) { app.swipeDown() }
+        field.tap()
+        field.typeText("Persuasion")
+        let narrowed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            rows.count > 0 && rows.allElementsBoundByIndex.allSatisfy { $0.label.contains("Persuasion") }
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [narrowed], timeout: 5), .completed, "search narrows to matching books")
+        XCTAssertFalse(app.staticTexts["In Progress"].exists, "in one flat list")
+    }
+
+    /// Add List: a tap keeps a playlist or collection on the watch; the
+    /// page lists it, and Edit stops keeping it.
+    func testAListIsKeptFromSettingsAndStoppedThroughEdit() {
+        continueAfterFailure = false
+        let app = XCUIApplication.demo(["-pretendWatch"])
+        app.launch()
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 15))
+        openWatchPage(app)
+        app.element("watch.settings.addList").tap()
+        XCTAssertTrue(app.navigationBars["Add List"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Playlists"].exists || app.staticTexts["Collections"].exists)
+        let list = app.buttons.matching(identifier: "watch.add.list").firstMatch
+        list.tap()
+        XCTAssertTrue(list.waitForSelected(true), "checked once kept")
+
+        app.navigationBars.buttons.firstMatch.tap()
+        let kept = app.element("watch.settings.list")
+        XCTAssertTrue(kept.waitForExistence(timeout: 5), "listed under Lists Kept on Apple Watch")
+        XCTAssertTrue(app.element("watch.settings.held").waitForExistence(timeout: 10), "and its next book is on its way")
+        app.buttons["Edit"].firstMatch.tap()
+        kept.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 22, dy: 0)).tap()
+        app.buttons["Delete"].firstMatch.tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in !kept.exists }, object: nil)
+        XCTAssertEqual(XCTWaiter().wait(for: [gone], timeout: 5), .completed, "no longer kept")
+    }
+
+    private func openWatchPage(_ app: XCUIApplication) {
+        app.element("home.settings").tap()
+        let row = app.element("settings.watch")
+        for _ in 0..<12 where !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp() }
+        row.tap()
+        XCTAssertTrue(app.element("watch.settings.addBooks").waitForExistence(timeout: 5))
+    }
+}
+
+private extension XCUIElement {
+    func waitForSelected(_ selected: Bool, timeout: TimeInterval = 5) -> Bool {
+        let expectation = XCTNSPredicateExpectation(predicate: NSPredicate(format: "isSelected == %@", NSNumber(value: selected)), object: self)
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
     }
 }
