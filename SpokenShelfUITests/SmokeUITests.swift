@@ -25,23 +25,30 @@ final class SmokeUITests: XCTestCase {
         return app
     }
 
+    /// Taps a tab until its screen shows. Under heavy load the tab bar can
+    /// be in motion when the tap's point is worked out, and the tap lands
+    /// beside it: on CI the Library tab was tapped 30 points above the bar
+    /// and Library never opened, however long the wait. Tapping a tab
+    /// again is harmless, and on a quiet machine the first tap holds.
+    private func open(_ tab: String, showing screen: XCUIElement, in app: XCUIApplication) -> Bool {
+        for _ in 0..<3 {
+            app.tab(tab).tap()
+            if screen.waitForExistence(timeout: patience / 3) { return true }
+        }
+        return false
+    }
+
     func testLaunchesToHomeAndEveryTabOpens() {
         let app = launch()
 
-        app.tab("Library").tap()
-        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: patience), "Library didn't open")
-
-        app.tab("Search").tap()
-        XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: patience), "Search didn't open")
-
-        app.tab("Home").tap()
-        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: patience), "Home didn't come back")
+        XCTAssertTrue(open("Library", showing: app.element("library.grid"), in: app), "Library didn't open")
+        XCTAssertTrue(open("Search", showing: app.searchFields.firstMatch, in: app), "Search didn't open")
+        XCTAssertTrue(open("Home", showing: app.element("shelf.continue"), in: app), "Home didn't come back")
     }
 
     func testABookAndASeriesOpenFromTheLibrary() {
         let app = launch()
-        app.tab("Library").tap()
-        XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: patience))
+        XCTAssertTrue(open("Library", showing: app.element("library.grid"), in: app), "Library didn't open")
 
         app.element("library.grid").buttons.firstMatch.tap()
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: patience), "Book detail didn't open")
