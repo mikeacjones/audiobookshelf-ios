@@ -81,6 +81,7 @@ public final class PlayerEngine {
     /// Where a book never played here last stood as this device heard
     /// (the library on the phone, the shelf on the watch), so that with
     /// the server out of reach it does not start, and then sync, at 0:00.
+    /// Nil when this device knows nothing of where the book stands.
     @ObservationIgnored public var knownPlace: (@MainActor (String) -> Double?)?
     @ObservationIgnored public var pauseMarker = PauseMarker()
     /// When the listener (or the sleep timer they set) last paused. Nil
@@ -174,6 +175,12 @@ public final class PlayerEngine {
         /// place was chosen read the server before that place was sent.
         let id = UUID()
         let loadedAt: Double
+        /// Loaded at no place the server ever gave (no record here, no
+        /// known place): held even when the server cannot be reached,
+        /// and asked again at each save, as a place counted from it is
+        /// worth nothing beside the server's.
+        var guessed = false
+        var openFailed = false
         /// Skips and chapter steps, made again from where the server
         /// says the book stands.
         var moves: [(Double) -> Double?] = []
@@ -321,7 +328,7 @@ public final class PlayerEngine {
         if let local = downloadStore?.localTracks(for: item.id) {
             chapters = downloadStore?.chapters(for: item.id).nonEmpty ?? cachedChapters?(item.id) ?? []
             isStreaming = false
-            unsettled = Unsettled(loadedAt: currentTime)
+            unsettled = Unsettled(loadedAt: currentTime, guessed: progressStore.record(for: item.id) == nil && knownPlace?(item.id) == nil)
             configurePlayer(tracks: Self.tracks(from: local), startTime: currentTime)
             state = .ready
             nowPlaying?.refreshMetadata()
@@ -403,6 +410,8 @@ public final class PlayerEngine {
             adopt(session: sess)
             if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
             settle(hold, at: sess.copy)
+        } else if let wait = unsettled, wait.id == hold, wait.guessed {
+            unsettled?.openFailed = true
         } else {
             settle(hold, at: nil)
         }
@@ -1037,6 +1046,10 @@ public final class PlayerEngine {
         guard let item = loadedItem, duration > 0 else { return nil }
         guard unsettled == nil else {
             unsettled?.saveAsked = true
+            if unsettled?.openFailed == true {
+                unsettled?.openFailed = false
+                sessionTask = Task { [weak self] in await self?.openSessionInBackground(for: item) }
+            }
             return nil
         }
         let finished = finished || loadedIsMarkedPlayed

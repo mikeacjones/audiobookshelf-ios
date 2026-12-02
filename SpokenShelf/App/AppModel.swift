@@ -204,7 +204,8 @@ final class AppModel {
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
-        engine.knownPlace = { [cache] id in cache.progress(for: id).flatMap { $0.isFinished ? nil : $0.currentTime } }
+        // A finished book, or one the library has with no progress, starts at 0:00.
+        engine.knownPlace = { [cache] id in cache.progress(for: id).map { $0.isFinished ? 0 : $0.currentTime } ?? cache.book(id: id).map { _ in 0 } }
         // With the settings, not the account: each book's speed and voice
         // boost are the listener's, and settings sync carries them.
         engine.speeds = SpeedStore(defaults: environment.settingsDefaults)

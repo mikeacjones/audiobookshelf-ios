@@ -534,6 +534,22 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, next.start, accuracy: 1)
     }
 
+    /// The session never opens (the answer comes after the time-out), on
+    /// a book with no place here: what played was counted from 0:00 and
+    /// went to the server over the place it had.
+    func test_aPlaceCountedFromNothingIsNotSentWhenTheServerCannotSayWhereTheBookStands() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 15
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(2))
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        await listening.syncListening()
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place, accuracy: 1)
+    }
+
     /// A place chosen then (a chapter, a bookmark) is where the listener
     /// wants to be.
     func test_aPlaceChosenBeforeTheServerSaysWhereTheBookStandsStands() async throws {
