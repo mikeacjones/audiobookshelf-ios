@@ -699,10 +699,11 @@ private struct WatchStorageSettingsView: View {
                 }
                 ForEach(held) { book in
                     LabeledContent {
-                        if case .refused(let reason) = storage.state(of: book.id) {
-                            Text(reason).foregroundStyle(.orange)
-                        } else {
-                            Text(storage.detail(of: book))
+                        switch storage.state(of: book.id) {
+                        case .refused(let reason): Text(reason).foregroundStyle(.orange)
+                        case .onWatch: Text(WatchStorageReport.size(book.bytes))
+                        case .waiting: Text("Waiting for your watch")
+                        default: Text("Downloading")
                         }
                     } label: {
                         Text(book.title)
