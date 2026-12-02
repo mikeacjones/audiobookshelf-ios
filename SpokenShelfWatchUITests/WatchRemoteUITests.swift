@@ -212,6 +212,8 @@ final class WatchShelfUITests: XCTestCase {
         XCTAssertTrue(pride.waitForExistence(timeout: 15))
         XCTAssertFalse(value(app.buttons["watch.shelf.book.island"]).contains("download"), value(app.buttons["watch.shelf.book.island"]))
         XCTAssertTrue(value(pride).hasSuffix(", downloaded"), value(pride))
+        let prideTitle = pride.staticTexts["Pride and Prejudice"], prideDetail = pride.staticTexts["Jane Austen · 4h 56m left"]
+        XCTAssertEqual(prideDetail.frame.minX, prideTitle.frame.minX, "the mark takes no width from the detail line")
         let account = app.descendants(matching: .any)["watch.account"]
         XCTAssertTrue(account.frame.minX <= pride.frame.minX && account.frame.maxX >= pride.frame.maxX,
                       "the account line covers rows from side to side (\(account.frame) over \(pride.frame))")

@@ -150,14 +150,15 @@ private struct ShelfRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            // On the cover's corner, as on the iPhone, so the detail line
+            // keeps its width.
             CoverThumbnail(url: cover, side: 36)
+                .overlay(alignment: .bottomTrailing) {
+                    if downloads != nil { DownloadBadge(itemID: book.id, onCover: true) }
+                }
             VStack(alignment: .leading, spacing: 1) {
                 Text(book.title).font(.body).lineLimit(2)
-                HStack(spacing: 3) {
-                    if downloads != nil { DownloadBadge(itemID: book.id, onCover: false) }
-                    Text(Self.detail(book)).lineLimit(1)
-                }
-                .font(.caption2).foregroundStyle(.secondary)
+                Text(Self.detail(book)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .accessibilityElement(children: .ignore)
