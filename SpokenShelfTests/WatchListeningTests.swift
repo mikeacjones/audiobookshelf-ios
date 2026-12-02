@@ -754,6 +754,32 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(finished, 1)
     }
 
+    /// The watch signed out (the phone signed out, or lent another
+    /// account) while a close made during a check waited on the server:
+    /// the close went on, kept its place for no account and sent it with
+    /// whatever token came next.
+    func test_aCloseDuringACheckIsDroppedWhenTheWatchSignsOut() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 5, page: 0)
+        let other = try await service.item(id: page.results[1].id)
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .seconds(1))
+        await listening.player.load(item: other)
+        auth.signOut()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.progressStore.record(for: id)?.pendingSync, false)
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {

@@ -338,7 +338,10 @@ public final class AuthStore {
         return nil
     }
 
+    @ObservationIgnored public var onSignOut: (() -> Void)?
+
     public func signOut() {
+        defer { onSignOut?() }
         let refresh = refreshToken
         let client = bareClient
         clearTokens()
