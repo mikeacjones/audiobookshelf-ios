@@ -542,6 +542,19 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, current.start, accuracy: 1)
     }
 
+    /// The server says it has no such book (removed, or no longer this
+    /// listener's): nothing of it was saved, however long it played.
+    func test_aBookTheServerRefusesIsSavedAsAnyBookPlayedOffline() async throws {
+        let id = try await downloadedBook()
+        LatePlayURLProtocol.refusal = 404
+        defer { LatePlayURLProtocol.refusal = nil }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(1))
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertGreaterThan(listening.player.progressStore.record(for: id)?.currentTime ?? 0, 0.5)
+    }
+
     /// The session never opens (the answer comes after the time-out), on
     /// a book with no place here: what played was counted from 0:00 and
     /// went to the server over the place it had.

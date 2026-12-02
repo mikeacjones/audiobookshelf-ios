@@ -403,13 +403,22 @@ public final class PlayerEngine {
     private func openSessionInBackground(for item: LibraryItem) async {
         let hold = unsettled?.id
         await syncPendingProgress()
-        let sess = try? await service().startPlaybackSession(itemId: item.id, deviceId: deviceID)
+        let sess: PlaybackSession?
+        // A server that says no (the book gone, or not this listener's)
+        // has no place for it to protect; one that cannot answer may.
+        var refused = false
+        do {
+            sess = try await service().startPlaybackSession(itemId: item.id, deviceId: deviceID)
+        } catch {
+            sess = nil
+            refused = (error as? APIError)?.isRejection == true
+        }
         guard loadedItem?.id == item.id, !Task.isCancelled else { return }
         if let sess {
             adopt(session: sess)
             if chapters.isEmpty, let chs = sess.chapters, !chs.isEmpty { chapters = chs }
             settle(hold, at: sess.copy)
-        } else if let wait = unsettled, wait.id == hold, wait.guessed {
+        } else if let wait = unsettled, wait.id == hold, wait.guessed, !refused {
             unsettled?.openFailed = true
         } else {
             settle(hold, at: nil)
