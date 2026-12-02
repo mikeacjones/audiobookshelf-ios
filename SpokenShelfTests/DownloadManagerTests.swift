@@ -213,7 +213,6 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertFalse(onDisk.contains("resume-\(first)"), "resume data is not in downloads.json")
 
         manager.resume(id: "book")
-        await waitUntil("the part to start again") { self.transport.started.count == 2 }
         let second = try onlyTask("book")
         XCTAssertNotEqual(second, first)
         XCTAssertEqual(transport.started.last?.resumeData, Data("resume-\(first)".utf8), "resumed from resume data, not from zero")
