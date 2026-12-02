@@ -702,7 +702,7 @@ private struct WatchStorageSettingsView: View {
                         if case .refused(let reason) = storage.state(of: book.id) {
                             Text(reason).foregroundStyle(.orange)
                         } else {
-                            Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                            Text(storage.detail(of: book))
                         }
                     } label: {
                         Text(book.title)

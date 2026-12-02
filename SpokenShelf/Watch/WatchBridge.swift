@@ -138,6 +138,17 @@ final class WatchStorageOnPhone {
         return wanted == nil ? .notOnWatch : .waiting
     }
 
+    /// What Settings says of a book the watch reported, unless it is
+    /// refused (then the reason): its size once there, and otherwise the
+    /// book page's word for where it stands.
+    func detail(of book: WatchStorageReport.Book) -> String {
+        switch state(of: book.id) {
+        case .onWatch: WatchStorageReport.size(book.bytes)
+        case .waiting: "Waiting for your watch"
+        default: "Downloading"
+        }
+    }
+
     /// How far the watch has got with downloading a book, 0 to 1, if it
     /// said so in the last ten seconds. An older figure is not shown at
     /// all: the watch may have gone out of reach, and its download moves
