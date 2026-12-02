@@ -42,7 +42,7 @@ struct ShelfView: View {
                             Section(Self.title(place)) {
                                 ForEach(books) { book in
                                     NavigationLink(value: book.id) {
-                                        ShelfRow(book: book, cover: model.link.coverURL(for: book.id), state: model.listening?.state(of: book.id))
+                                        ShelfRow(book: book, cover: model.link.coverURL(for: book.id), downloads: model.listening?.downloads)
                                     }
                                     .accessibilityIdentifier("watch.shelf.book.\(book.id)")
                                 }
@@ -52,18 +52,17 @@ struct ShelfView: View {
                     if !onlyHere.isEmpty {
                         Section("On This Watch") {
                             ForEach(onlyHere) { record in
-                                let state = model.listening?.state(of: record.id)
                                 NavigationLink(value: ShelfDestination.onWatch(record.id)) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(record.title).font(.headline).lineLimit(2)
                                         HStack(spacing: 3) {
-                                            DownloadMark(state: state)
+                                            DownloadBadge(itemID: record.id, onCover: false).accessibilityHidden(true)
                                             Text(record.author).lineLimit(1)
                                         }
                                         .font(.caption2).foregroundStyle(.secondary)
                                     }
                                 }
-                                .accessibilityValue(DownloadMark.spoken(state) ?? "")
+                                .accessibilityValue(DownloadBadge.spoken(record) ?? "")
                                 .accessibilityIdentifier("watch.onWatch.book.\(record.id)")
                             }
                         }
@@ -78,6 +77,8 @@ struct ShelfView: View {
                         }
                     }
                 }
+                // For the download marks.
+                .environment(model.listening?.downloads)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -143,7 +144,7 @@ private struct ShelfRow: View {
     let book: WatchShelfBook
     let cover: URL?
     /// Nil when this watch cannot hold books.
-    let state: WatchListening.BookState?
+    let downloads: DownloadStore?
 
     var body: some View {
         HStack(spacing: 8) {
@@ -151,7 +152,7 @@ private struct ShelfRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(book.title).font(.body).lineLimit(2)
                 HStack(spacing: 3) {
-                    DownloadMark(state: state)
+                    if downloads != nil { DownloadBadge(itemID: book.id, onCover: false) }
                     Text(Self.detail(book)).lineLimit(1)
                 }
                 .font(.caption2).foregroundStyle(.secondary)
@@ -159,7 +160,7 @@ private struct ShelfRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(book.title), \(book.author)")
-        .accessibilityValue([Self.spokenDetail(book), DownloadMark.spoken(state)].compactMap(\.self).joined(separator: ", "))
+        .accessibilityValue([Self.spokenDetail(book), DownloadBadge.spoken(downloads?.record(for: book.id))].compactMap(\.self).joined(separator: ", "))
     }
 
     /// "Jane Austen · 5h 12m left", or just the author when untouched.
@@ -173,48 +174,6 @@ private struct ShelfRow: View {
         if book.isFinished { return "Finished" }
         guard book.position > 0, book.duration > book.position else { return "Not started" }
         return "\(TimeFormat.spoken(book.timeLeft)) left"
-    }
-}
-
-/// Where a book on this watch stands, as the iPhone marks its own
-/// downloads: the arrow once it is here, a ring filling as it comes, and
-/// pause or warning when it stopped. Nothing for a book not on the watch.
-private struct DownloadMark: View {
-    let state: WatchListening.BookState?
-    /// The ring is drawn, so it is sized to the glyphs beside it.
-    @ScaledMetric(relativeTo: .caption2) private var ring: CGFloat = 10
-
-    var body: some View {
-        Group {
-            switch state {
-            case .downloaded: Image(systemName: "arrow.down.circle.fill").foregroundStyle(.tint)
-            case .downloading(let progress):
-                ZStack {
-                    Circle().stroke(Color.accentColor.opacity(0.3), lineWidth: 2)
-                    // A sliver from the start, so a download just asked
-                    // for is seen to be under way.
-                    Circle().trim(from: 0, to: max(progress, 0.03))
-                        .stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                }
-                .frame(width: ring, height: ring)
-            case .paused: Image(systemName: "pause.circle.fill")
-            case .failed: Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-            case .notDownloaded, nil: EmptyView()
-            }
-        }
-        .accessibilityHidden(true)
-    }
-
-    /// The same, in words, for the row's VoiceOver value.
-    static func spoken(_ state: WatchListening.BookState?) -> String? {
-        switch state {
-        case .downloaded: "downloaded"
-        case .downloading(let progress): "downloading, \(Int(progress * 100)) percent"
-        case .paused: "download paused"
-        case .failed: "download failed"
-        case .notDownloaded, nil: nil
-        }
     }
 }
 

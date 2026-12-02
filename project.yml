@@ -143,6 +143,8 @@ targets:
       # The iPhone's Now Playing publishers (in the app, not ShelfCore, for UIImage).
       - path: SpokenShelf/Core/Player/NowPlayingController.swift
       - path: SpokenShelf/Core/Player/NowPlayingFrameworkPublisher.swift
+      # The iPhone's download marks, for the watch's own downloads.
+      - path: SpokenShelf/Features/Components/DownloadBadge.swift
     info:
       path: SpokenShelfWatch/Info.plist
       properties:

@@ -9,7 +9,8 @@ import ShelfCore
 @MainActor
 final class DemoPhone {
     static let launchArgument = "-demo"
-    /// With `-demo`: a phone with nothing on its shelf.
+    /// With `-demo`: a phone with nothing on its shelf, and a watch with
+    /// nothing on it.
     static let emptyArgument = "-demo-empty"
     /// With `-demo`: books on the watch in each download state, and the
     /// watch waiting for the phone to sign it in.

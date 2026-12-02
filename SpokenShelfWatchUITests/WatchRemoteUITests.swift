@@ -210,11 +210,12 @@ final class WatchShelfUITests: XCTestCase {
         launch("-demo-watch")
         let pride = app.buttons["watch.shelf.book.pride"]
         XCTAssertTrue(pride.waitForExistence(timeout: 15))
-        capture("ShelfMarks")
         XCTAssertFalse(value(app.buttons["watch.shelf.book.island"]).contains("download"), value(app.buttons["watch.shelf.book.island"]))
         XCTAssertTrue(value(pride).hasSuffix(", downloaded"), value(pride))
         let holmes = app.buttons["watch.shelf.book.holmes"]
         app.scroll(to: holmes)
+        app.nudgeUp()
+        capture("ShelfMarks")
         XCTAssertTrue(value(holmes).hasSuffix(", downloading, 40 percent"), value(holmes))
 
         // Books on the watch that the phone's shelf does not list.
