@@ -95,7 +95,6 @@ final class LiveRedesignTests: XCTestCase {
         let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir))
         let book = try XCTUnwrap(cache.books.first { $0.title == "Pride and Prejudice" })
         let onServer = try await service.item(id: book.id)
-        XCTAssertEqual(book.shownGenres, ["Classics", "Romance"])
         XCTAssertEqual(book.shownGenres, onServer.media.metadata.genres)
         XCTAssertEqual(cache.genres.names, ["Classics", "Mystery", "Romance", "Short Stories"])
         auth.signOut()

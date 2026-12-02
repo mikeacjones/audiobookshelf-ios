@@ -14,8 +14,6 @@ public struct LabelIndex: Equatable, Sendable {
     public let names: [String]
     private let known: Set<String>
 
-    /// `shown` is the list read from each book: `\.shownTags` or
-    /// `\.shownGenres`.
     public init(books: [LibraryItem], _ shown: (LibraryItem) -> [String]) {
         known = Set(books.flatMap(shown))
         names = known.sorted {

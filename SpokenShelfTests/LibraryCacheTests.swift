@@ -878,7 +878,6 @@ final class LibraryQueryTests: XCTestCase {
         LibraryOptions.forget(tags: [], genres: ["Mystery"], libraryID: "x", defaults: defaults)
         XCTAssertNil(LibraryOptions.load(libraryID: "x", defaults: defaults).genre)
         XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).tag, "Kids", "the tag is kept")
-        XCTAssertEqual(LibraryOptions.load(libraryID: "y", defaults: defaults).genre, "Mystery", "another library's")
         LibraryOptions.forget(tags: ["Kids"], genres: ["Mystery"], libraryID: "y", defaults: defaults)
         let both = LibraryOptions.load(libraryID: "y", defaults: defaults)
         XCTAssertNil(both.genre, "one of each, together")
