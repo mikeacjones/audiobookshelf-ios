@@ -74,7 +74,7 @@ final class WatchScreenshotTests: XCTestCase {
     func testOnThisWatchScreenshot() throws {
         let env = ProcessInfo.processInfo.environment
         guard let url = env["SCREENSHOT_SERVER_URL"], let user = env["SCREENSHOT_SERVER_USER"], let password = env["SCREENSHOT_SERVER_PASS"] else {
-            throw XCTSkip("Set SCREENSHOT_SERVER_URL/USER/PASS (scripts/screenshots/server.sh env) for the screenshot of listening on the watch")
+            throw XCTSkip("Set SCREENSHOT_SERVER_URL/USER/PASS (scripts/screenshots/server.sh run) for the screenshot of listening on the watch")
         }
         let host = URL(string: url)?.host
         guard host == "127.0.0.1" || host == "localhost" else {

@@ -16,6 +16,7 @@ Usage: slow_proxy.py LISTEN_PORT SERVER_PORT [BYTES_PER_SECOND]
 server.sh starts and stops it; it is not run by hand.
 """
 import asyncio
+import os
 import re
 import sys
 
@@ -72,9 +73,12 @@ async def handle(client_reader, client_writer):
 
 
 async def main():
-    server = await asyncio.start_server(handle, "127.0.0.1", LISTEN)
-    async with server:
-        await server.serve_forever()
+    parent = os.getppid()
+    await asyncio.start_server(handle, "127.0.0.1", LISTEN)
+    # Ends with the server.sh run that started it, even one killed
+    # outright, so it never holds the port for the next run.
+    while os.getppid() == parent:
+        await asyncio.sleep(1)
 
 
 if __name__ == "__main__":

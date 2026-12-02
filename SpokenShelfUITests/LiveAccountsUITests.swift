@@ -2,7 +2,7 @@ import XCTest
 
 /// Two accounts on two real servers with different libraries: sign in to
 /// both, switch between them, relaunch, remove one. Skipped unless both
-/// servers are given (`scripts/live_servers.sh env` prints the variables):
+/// servers are given (`scripts/live_servers.sh run` sets the variables):
 /// `TEST_RUNNER_SPOKENSHELF_LIVE_URL/_USER/_PASS` and
 /// `TEST_RUNNER_SPOKENSHELF_LIVE2_URL/_USER/_PASS`.
 @MainActor

@@ -1,8 +1,9 @@
 #!/bin/bash
 # Captures the App Store screenshots and composes the final images.
 #
-#   1. Starts the local screenshot server (scripts/screenshots/server.sh):
-#      public-domain books with public-domain cover art, an invented account.
+#   1. Runs inside a fresh local screenshot server (scripts/screenshots/
+#      server.sh run), removed when the capture ends: public-domain books
+#      with public-domain cover art, an invented account.
 #   2. Runs SpokenShelfUITests/ScreenshotTests on each iPhone simulator, with
 #      the app signed in to that server, and
 #      SpokenShelfWatchUITests/WatchScreenshotTests on a watch simulator.
@@ -38,6 +39,16 @@ if [ "${1:-}" = compose ]; then
   exit 0
 fi
 
+# The server, unless one was given. Its address and the invented account
+# reach the tests as TEST_RUNNER_ variables, which xcodebuild passes on
+# without the prefix.
+if [ -z "${SCREENSHOT_SERVER_URL:-}" ]; then
+  exec scripts/screenshots/server.sh run scripts/capture_screenshots.sh "$@"
+fi
+export TEST_RUNNER_SCREENSHOT_SERVER_URL="$SCREENSHOT_SERVER_URL"
+export TEST_RUNNER_SCREENSHOT_SERVER_USER="$SCREENSHOT_SERVER_USER"
+export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$SCREENSHOT_SERVER_PASS"
+
 # iPhone 18 Pro Max: the large iPhone size (1320x2868). iPhone 18 Pro: the
 # medium size (1206x2622), the one App Store Connect names as required.
 # iPhone Duo: its outer display (1398x2034), required from April 2027 for
@@ -59,7 +70,6 @@ WORK="$(mktemp -d)"
 # Build products: a folder of this run's own unless one is given, so a
 # capture never shares derived data with other builds on this Mac.
 DERIVED="${SCREENSHOT_DERIVED_DATA:-$WORK/derived}"
-STARTED_SERVER=0
 # Simulators this run booted are shut down when it ends; one that was
 # already running is left as it was.
 BOOTED_HERE=()
@@ -75,22 +85,9 @@ cleanup() {
   # SCREENSHOT_KEEP_WORK=1 keeps the logs and result bundles, to see what
   # a failed run had on screen.
   if [ -n "${SCREENSHOT_KEEP_WORK:-}" ]; then echo "Kept: $WORK"; else rm -rf "$WORK"; fi
-  if [ "$STARTED_SERVER" = 1 ]; then scripts/screenshots/server.sh down || true; fi
 }
 trap cleanup EXIT
 mkdir -p "$RAW" "$OUT"
-
-# The server, unless one was given. Its address and the invented account
-# reach the tests as TEST_RUNNER_ variables, which xcodebuild passes on
-# without the prefix.
-if [ -z "${SCREENSHOT_SERVER_URL:-}" ]; then
-  scripts/screenshots/server.sh up
-  STARTED_SERVER=1
-  eval "$(scripts/screenshots/server.sh env | sed 's/^/export /')"
-fi
-export TEST_RUNNER_SCREENSHOT_SERVER_URL="$SCREENSHOT_SERVER_URL"
-export TEST_RUNNER_SCREENSHOT_SERVER_USER="$SCREENSHOT_SERVER_USER"
-export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$SCREENSHOT_SERVER_PASS"
 
 # Copies a result bundle's named attachments ("01-Home-light", ...) to
 # RAW as "<slug>-<name>.png".
@@ -167,7 +164,7 @@ for entry in "${DEVICES[@]}"; do
   export_attachments "$result" "$slug"
   # The account's place in its books moved while the player ran: put the
   # server back as it was for the next simulator.
-  if [ "$STARTED_SERVER" = 1 ]; then scripts/screenshots/server.sh up >/dev/null; fi
+  if [ -n "${SCREENSHOT_SERVER_DIRECT_URL:-}" ]; then scripts/screenshots/server.sh restore >/dev/null; fi
 done
 
 if [ -z "${SKIP_WATCH:-}" ]; then
