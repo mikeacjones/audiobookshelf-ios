@@ -176,6 +176,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter().wait(for: [refused], timeout: 15), .completed, "one list, the turned-down book first (\(held.firstMatch.label))")
 
         app.element("watch.settings.addBooks").tap()
+        XCTAssertTrue(rows.element(boundBy: 4).label.contains("limit"), "the picker says why it is not coming (\(rows.element(boundBy: 4).label))")
         rows.element(boundBy: 4).tap()
         XCTAssertTrue(rows.element(boundBy: 4).waitForSelected(false), "a second tap takes back an asking not met")
         rows.firstMatch.tap()

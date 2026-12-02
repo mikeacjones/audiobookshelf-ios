@@ -777,9 +777,13 @@ private struct WatchBookPicker: View {
                 ForEach(books) { item in
                     let state = model.watchStorage.state(of: item.id)
                     let fetched = state == .onWatch || state == .downloading
-                    ChoiceRow(title: item.title,
-                              detail: fetched ? "On Apple Watch" : [item.authorName, item.size.map(WatchStorageReport.size) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "),
-                              checked: state != .notOnWatch) { model.watchStorage.toggle(item) }
+                    // Turned down: the watch's reason, as the page beneath shows it.
+                    let detail: Text = if case .refused(let reason) = state {
+                        Text(reason).foregroundStyle(.orange)
+                    } else {
+                        Text(fetched ? "On Apple Watch" : [item.authorName, item.size.map(WatchStorageReport.size) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    }
+                    ChoiceRow(title: item.title, detail: detail, checked: state != .notOnWatch) { model.watchStorage.toggle(item) }
                         .accessibilityIdentifier("watch.add.book")
                 }
             } header: {
@@ -806,7 +810,7 @@ private struct WatchListPicker: View {
                     Section(kind == .playlist ? "Playlists" : "Collections") {
                         ForEach(lists) { list in
                             let kept = model.isKeptOnWatch(list)
-                            ChoiceRow(title: list.name, detail: list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books",
+                            ChoiceRow(title: list.name, detail: Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books"),
                                       checked: kept) { model.keepOnWatch(list, !kept) }
                                 .accessibilityIdentifier("watch.add.list")
                         }
@@ -823,7 +827,7 @@ private struct WatchListPicker: View {
 /// checkmark shows what is chosen.
 private struct ChoiceRow: View {
     let title: String
-    let detail: String
+    let detail: Text
     let checked: Bool
     let action: () -> Void
 
@@ -832,7 +836,7 @@ private struct ChoiceRow: View {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).lineLimit(3)
-                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    detail.font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if checked { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true) }
