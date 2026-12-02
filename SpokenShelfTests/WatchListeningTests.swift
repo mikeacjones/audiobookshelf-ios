@@ -486,6 +486,25 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, place + 50, accuracy: 2)
     }
 
+    /// Taken up again after a long pause, with no other device in
+    /// between: the server's copy of the place it was paused at undid
+    /// the rewind.
+    func test_aPausedBookTakenUpAgainKeepsTheRewindForThePause() async throws {
+        let (id, _) = try await bookHeardElsewhere()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let paused = listening.player.currentTime
+        listening.player.smartRewindEnabled = true
+        listening.player.pauseMarker = PauseMarker(defaults: defaults)
+        listening.player.pauseMarker.set(itemID: id, at: Date().addingTimeInterval(-7200))
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        let rewound = SmartRewind.resumePosition(from: paused, pausedFor: 7200, chapters: listening.player.chapters)
+        XCTAssertEqual(listening.player.currentTime, rewound, accuracy: 2)
+    }
+
     private func sentFromHere(_ place: Double, of id: String, stampedAgo age: Int64) throws {
         let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
         listening.player.progressStore.save(itemId: id, duration: length, currentTime: place, isFinished: false, pendingSync: false,

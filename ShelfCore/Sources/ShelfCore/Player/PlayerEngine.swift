@@ -818,7 +818,11 @@ public final class PlayerEngine {
         lastTick = Date()
         startSaveLoop()
         if unsettled == nil {
-            let hold = Unsettled(loadedAt: currentTime)
+            // Against the place saved, whose copy on the server is not
+            // news. Against the place playing, that copy undid the rewind
+            // for a long pause, and a play pressed while playing went back
+            // to the last save.
+            let hold = Unsettled(loadedAt: progressStore.record(for: item.id)?.currentTime ?? currentTime)
             unsettled = hold
             sessionTask = Task { [weak self] in await self?.checkPlace(of: item, hold: hold.id) }
         }
