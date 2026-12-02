@@ -220,8 +220,8 @@ workflow the exact version (for example `1.0.0`) instead.
    not kept in the repository. `docs/listing-style.md` says
    why the set is what it is (sizes, order, captions, the three dark
    screenshots). To look at the library or the account by hand:
-   `scripts/screenshots/server.sh up`, then the address it prints;
-   `scripts/screenshots/server.sh down` when done.
+   `scripts/screenshots/server.sh run bash`, then the address it prints;
+   the server and its data are removed when that shell exits.
 
    Three things to know:
 

@@ -3,18 +3,22 @@
 # local server in Docker, holding the library that build_library.py makes
 # from catalog.json, with a listener whose account is part-way through it.
 #
-#   scripts/screenshots/server.sh up      build the library if needed, start the server, set the account's state (safe to repeat)
-#   scripts/screenshots/server.sh env     print the variables the capture takes
-#   scripts/screenshots/server.sh down    stop the server (data kept)
-#   scripts/screenshots/server.sh reset   down, delete the server's data (not the library), up
+#   scripts/screenshots/server.sh run <command> [args...]
 #
-# The server answers on 127.0.0.1:13410. The app signs in on 13411, a local
-# proxy that passes everything through and slows only book downloads, so a
-# screenshot can show one under way (slow_proxy.py). Ports 13401 and 13402
-# belong to scripts/live_servers.sh and are not touched.
+# Builds the library if needed, starts a fresh server, sets the account's
+# state, runs the command with TEST_RUNNER_SCREENSHOT_SERVER_URL, _USER and
+# _PASS set, and removes the server with its data when the command ends,
+# however it ends. The exit status is the command's.
+# `scripts/screenshots/server.sh run bash` gives a shell.
 #
-# Everything generated is in .screenshot-library/, which is not committed.
-# Needs Docker, curl, python3 and swift.
+# The app signs in on 127.0.0.1:13411, a local proxy that passes everything
+# through and slows only book downloads, so a screenshot can show one under
+# way (slow_proxy.py). That port is fixed because the app shows an
+# account's host and port; the server behind it is on a free port.
+#
+# .screenshot-library/ (not committed) holds what build_library.py makes,
+# slow to make and the same every time; the server mounts it read-only.
+# Needs Docker, curl, lsof, python3 and swift.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,8 +27,6 @@ DATA="${SCREENSHOT_LIBRARY_DIR:-$REPO/.screenshot-library}"
 # Pinned to the version scripts/live_servers.sh uses, which the app's tests
 # were written against.
 IMAGE="${SCREENSHOT_SERVER_IMAGE:-ghcr.io/advplyr/audiobookshelf:2.38.0}"
-NAME=spokenshelf-screenshots
-PORT=13410
 PROXY_PORT=13411
 # Invented account details, for a server that only this Mac can reach.
 ROOT_PASSWORD="${SCREENSHOT_ROOT_PASSWORD:-spokenshelf-screens}"
@@ -32,81 +34,53 @@ LISTENER="${SCREENSHOT_USER:-reader}"
 LISTENER_PASSWORD="${SCREENSHOT_PASSWORD:-spokenshelf-screens}"
 # Bytes a second for a book download through the proxy.
 DOWNLOAD_RATE="${SCREENSHOT_DOWNLOAD_RATE:-40000}"
-PIDFILE="$DATA/server/proxy.pid"
 
-needs() {
-  for tool in docker curl python3 swift; do
-    command -v "$tool" >/dev/null || { echo "Needs $tool" >&2; exit 1; }
-  done
-  docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
-}
+if [ "${1:-}" != run ] || [ $# -lt 2 ]; then
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2
+fi
+shift
 
-start_server() {
-  mkdir -p "$DATA/server/config" "$DATA/server/metadata"
-  if ! docker ps --format '{{.Names}}' | grep -qx "$NAME"; then
-    docker rm -f "$NAME" >/dev/null 2>&1 || true
-    # The sign-in rate limit is lifted: a capture signs in on every
-    # simulator, several times. The library is read-only to the server.
-    docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" \
-      -e RATE_LIMIT_AUTH_MAX=0 \
-      -v "$DATA/server/config:/config" -v "$DATA/server/metadata:/metadata" -v "$DATA/library:/audiobooks:ro" \
-      "$IMAGE" >/dev/null
-  fi
-  for _ in $(seq 1 90); do
-    if curl -fsS "http://127.0.0.1:$PORT/status" >/dev/null 2>&1; then return; fi
-    sleep 1
-  done
-  echo "The server did not answer at http://127.0.0.1:$PORT" >&2; exit 1
-}
+for tool in docker curl lsof python3 swift; do
+  command -v "$tool" >/dev/null || { echo "Needs $tool" >&2; exit 1; }
+done
+docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
 
-stop_proxy() {
-  if [ -f "$PIDFILE" ]; then
-    kill "$(cat "$PIDFILE")" 2>/dev/null || true
-    rm -f "$PIDFILE"
-  fi
-}
+# The pid listening on the proxy's port. A run finding the port taken
+# stops at once; the proxy is ready when the pid is this run's.
+listener() { lsof -nP -tiTCP:"$PROXY_PORT" -sTCP:LISTEN; }
+if pid=$(listener); then echo "127.0.0.1:$PROXY_PORT is in use by pid $pid: is another screenshot server running?" >&2; exit 1; fi
 
-start_proxy() {
-  stop_proxy
-  nohup python3 -I "$HERE/slow_proxy.py" "$PROXY_PORT" "$PORT" "$DOWNLOAD_RATE" >/dev/null 2>&1 &
-  echo $! > "$PIDFILE"
-  for _ in $(seq 1 20); do
-    if curl -fsS "http://127.0.0.1:$PROXY_PORT/status" >/dev/null 2>&1; then return; fi
-    sleep 0.5
-  done
-  echo "The download proxy did not answer at http://127.0.0.1:$PROXY_PORT" >&2; exit 1
-}
+# shellcheck source=scripts/throwaway_containers.sh
+. "$REPO/scripts/throwaway_containers.sh"
+# end_run stops the proxy too, freeing the port; killed outright, the
+# script leaves it to end by itself within a second.
+trap end_run EXIT
 
-env_lines() {
-  cat <<LINES
-SCREENSHOT_SERVER_URL=http://127.0.0.1:$PROXY_PORT
-SCREENSHOT_SERVER_USER=$LISTENER
-SCREENSHOT_SERVER_PASS=$LISTENER_PASSWORD
-LINES
-}
+# Only what is missing is made; --force rebuilds.
+python3 -I "$HERE/build_library.py"
 
-up() {
-  needs
-  # Only what is missing is made; --force rebuilds.
-  python3 -I "$HERE/build_library.py"
-  start_server
-  python3 -I "$HERE/server_state.py" "http://127.0.0.1:$PORT" "$ROOT_PASSWORD" "$LISTENER" "$LISTENER_PASSWORD"
-  start_proxy
-  echo "Server:  http://127.0.0.1:$PORT   (root / $ROOT_PASSWORD, for the web page)"
-  echo "Sign in: http://127.0.0.1:$PROXY_PORT   user $LISTENER, password $LISTENER_PASSWORD"
-  echo
-  env_lines
-}
+# The sign-in rate limit is lifted: a capture signs in on every simulator,
+# several times.
+docker run -d --name "spokenshelf-screenshots-$$" --label "$RUN" -p 127.0.0.1::80 \
+  -e RATE_LIMIT_AUTH_MAX=0 -v "$DATA/library:/audiobooks:ro" "$IMAGE" >/dev/null
+SERVER="http://$(docker port "spokenshelf-screenshots-$$" 80/tcp | head -1)"
+deadline=$((SECONDS + 90))
+until curl -fsS "$SERVER/status" >/dev/null 2>&1; do
+  [ $SECONDS -lt $deadline ] || { echo "The server did not answer at $SERVER" >&2; exit 1; }
+  sleep 0.2
+done
+python3 -I "$HERE/server_state.py" "$SERVER" "$ROOT_PASSWORD" "$LISTENER" "$LISTENER_PASSWORD"
 
-down() {
-  stop_proxy
-  docker rm -f "$NAME" >/dev/null 2>&1 || true
-}
+python3 -I "$HERE/slow_proxy.py" "$PROXY_PORT" "${SERVER##*:}" "$DOWNLOAD_RATE" >/dev/null 2>&1 &
+PROXY=$!
+until [ "$(listener)" = "$PROXY" ]; do
+  kill -0 "$PROXY" 2>/dev/null || { echo "The download proxy could not listen on 127.0.0.1:$PROXY_PORT" >&2; exit 1; }
+  sleep 0.2
+done
 
-case "${1:-}" in
-  up) up ;;
-  env) env_lines ;;
-  down) down ;;
-  reset) needs; down; rm -rf "$DATA/server"; up ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
-esac
+# xcodebuild passes TEST_RUNNER_ variables to the tests without the prefix.
+export TEST_RUNNER_SCREENSHOT_SERVER_URL="http://127.0.0.1:$PROXY_PORT"
+export TEST_RUNNER_SCREENSHOT_SERVER_USER="$LISTENER"
+export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$LISTENER_PASSWORD"
+echo "Server: $SERVER (root / $ROOT_PASSWORD)  Sign in: http://127.0.0.1:$PROXY_PORT ($LISTENER / $LISTENER_PASSWORD)" >&2
+"$@"

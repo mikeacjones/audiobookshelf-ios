@@ -26,7 +26,7 @@ final class ScreenshotTests: XCTestCase {
     private func server() throws -> Server {
         let env = ProcessInfo.processInfo.environment
         guard let url = env["SCREENSHOT_SERVER_URL"], let user = env["SCREENSHOT_SERVER_USER"], let password = env["SCREENSHOT_SERVER_PASS"] else {
-            throw XCTSkip("Set SCREENSHOT_SERVER_URL/USER/PASS (scripts/screenshots/server.sh env) to capture screenshots")
+            throw XCTSkip("Set SCREENSHOT_SERVER_URL/USER/PASS (scripts/screenshots/server.sh run) to capture screenshots")
         }
         // Never a real library: the screenshot server is on this machine.
         let host = URL(string: url)?.host

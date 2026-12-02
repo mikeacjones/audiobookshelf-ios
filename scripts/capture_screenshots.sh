@@ -1,8 +1,9 @@
 #!/bin/bash
 # Captures the App Store screenshots and composes the final images.
 #
-#   1. Starts the local screenshot server (scripts/screenshots/server.sh):
-#      public-domain books with public-domain cover art, an invented account.
+#   1. Starts a fresh local screenshot server for each simulator
+#      (scripts/screenshots/server.sh run): public-domain books with
+#      public-domain cover art, an invented account.
 #   2. Runs SpokenShelfUITests/ScreenshotTests on each iPhone simulator, with
 #      the app signed in to that server, and
 #      SpokenShelfWatchUITests/WatchScreenshotTests on a watch simulator.
@@ -59,7 +60,6 @@ WORK="$(mktemp -d)"
 # Build products: a folder of this run's own unless one is given, so a
 # capture never shares derived data with other builds on this Mac.
 DERIVED="${SCREENSHOT_DERIVED_DATA:-$WORK/derived}"
-STARTED_SERVER=0
 # Simulators this run booted are shut down when it ends; one that was
 # already running is left as it was.
 BOOTED_HERE=()
@@ -75,22 +75,9 @@ cleanup() {
   # SCREENSHOT_KEEP_WORK=1 keeps the logs and result bundles, to see what
   # a failed run had on screen.
   if [ -n "${SCREENSHOT_KEEP_WORK:-}" ]; then echo "Kept: $WORK"; else rm -rf "$WORK"; fi
-  if [ "$STARTED_SERVER" = 1 ]; then scripts/screenshots/server.sh down || true; fi
 }
 trap cleanup EXIT
 mkdir -p "$RAW" "$OUT"
-
-# The server, unless one was given. Its address and the invented account
-# reach the tests as TEST_RUNNER_ variables, which xcodebuild passes on
-# without the prefix.
-if [ -z "${SCREENSHOT_SERVER_URL:-}" ]; then
-  scripts/screenshots/server.sh up
-  STARTED_SERVER=1
-  eval "$(scripts/screenshots/server.sh env | sed 's/^/export /')"
-fi
-export TEST_RUNNER_SCREENSHOT_SERVER_URL="$SCREENSHOT_SERVER_URL"
-export TEST_RUNNER_SCREENSHOT_SERVER_USER="$SCREENSHOT_SERVER_USER"
-export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$SCREENSHOT_SERVER_PASS"
 
 # Copies a result bundle's named attachments ("01-Home-light", ...) to
 # RAW as "<slug>-<name>.png".
@@ -149,7 +136,7 @@ for entry in "${DEVICES[@]}"; do
 
   result="$WORK/$slug.xcresult"
   set +e
-  xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
+  scripts/screenshots/server.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
     -destination "platform=iOS Simulator,name=$device" -derivedDataPath "$DERIVED" \
     -only-testing:SpokenShelfUITests/ScreenshotTests \
     -resultBundlePath "$result" test > "$WORK/$slug.log" 2>&1
@@ -165,9 +152,6 @@ for entry in "${DEVICES[@]}"; do
   # Only this simulator's: "iPhone-18-Pro-" also begins the Pro Max's names.
   rm -f "$RAW/$slug"-[0-9][0-9]-*.png
   export_attachments "$result" "$slug"
-  # The account's place in its books moved while the player ran: put the
-  # server back as it was for the next simulator.
-  if [ "$STARTED_SERVER" = 1 ]; then scripts/screenshots/server.sh up >/dev/null; fi
 done
 
 if [ -z "${SKIP_WATCH:-}" ]; then
@@ -190,6 +174,9 @@ if [ -z "${SKIP_WATCH:-}" ]; then
   # not deliver. Put the demo shelf's three where the app keeps received
   # covers (WatchSideLink's cover directory in -demo: tmp/DemoShelfCovers,
   # one <book id>.jpg each). Without them the rows show a placeholder.
+  # The covers are the library's, which no server has made yet when the
+  # iPhones are skipped.
+  python3 -I scripts/screenshots/build_library.py
   app="$(find "$derived/Build/Products" -maxdepth 2 -name 'SpokenShelfWatch.app' | head -1)"
   library="${SCREENSHOT_LIBRARY_DIR:-.screenshot-library}/covers"
   if [ -n "$app" ] && xcrun simctl install "$WATCH" "$app" 2>/dev/null; then
@@ -206,7 +193,7 @@ if [ -z "${SKIP_WATCH:-}" ]; then
 
   result="$WORK/watch.xcresult"
   set +e
-  xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  scripts/screenshots/server.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
     -destination "platform=watchOS Simulator,name=$WATCH" -derivedDataPath "$derived" \
     -only-testing:SpokenShelfWatchUITests/WatchScreenshotTests \
     -resultBundlePath "$result" test-without-building > "$WORK/watch.log" 2>&1

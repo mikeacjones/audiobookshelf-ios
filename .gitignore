@@ -75,10 +75,7 @@ fastlane/test_output
 .beads/proxieddb/
 *.gate.lock*
 
-# Local test servers (scripts/live_servers.sh)
-.live-servers/
-
-# The screenshot library and its server's data (scripts/screenshots/)
+# The screenshot library (scripts/screenshots/)
 .screenshot-library/
 # Raw simulator captures; the composed set in fastlane/screenshots is what
 # is kept. captions.json beside them is tracked.
