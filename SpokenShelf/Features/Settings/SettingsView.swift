@@ -560,6 +560,11 @@ struct StorageView: View {
             }
         }
         .onChange(of: deletable.isEmpty) { _, empty in if empty { setEditing(false) } }
+        // A chosen book that starts playing leaves the selection for good,
+        // and a confirmation that counted it closes.
+        .onChange(of: playing) { _, id in
+            if let id, selection.remove(id) != nil { confirmDelete = false }
+        }
     }
 
     private func setEditing(_ on: Bool) {
