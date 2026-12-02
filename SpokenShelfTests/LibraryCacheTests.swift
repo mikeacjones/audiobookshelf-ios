@@ -823,6 +823,7 @@ final class TagsGoneTests: XCTestCase {
     private var server: FakeLibraryServer!
     private var cache: LibraryCache!
     private var told: [(library: String, names: Set<String>)] = []
+    private var saving: Task<Void, Never>?
 
     override func setUp() async throws {
         server = FakeLibraryServer()
@@ -888,13 +889,30 @@ final class TagsGoneTests: XCTestCase {
     func test_tagsSavedHereShowWithoutASyncAndATagGoneIsTold() async {
         await cache.refresh(service: service)
         OfflineURLProtocol.handler = nil
-        cache.setTags(["Kids", "Book Club"], ofBook: "b1")
+        await cache.setTags(["Kids", "Book Club"], ofBook: "b1")
         XCTAssertEqual(cache.book(id: "b1")?.shownTags, ["Kids", "Book Club"])
         XCTAssertEqual(cache.tags.names, ["Book Club", "Kids"])
         XCTAssertEqual(told.map(\.names), [["Road Trip"]])
         let reopened = LibraryCache(database: cache.database, localProgress: PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
                                     defaults: UserDefaults(suiteName: UUID().uuidString)!)
         XCTAssertEqual(reopened.book(id: "b1")?.shownTags, ["Kids", "Book Club"], "stored, not only shown")
+    }
+
+    /// A sync that read the book before the edit does not put back the
+    /// tags it read.
+    func test_tagsSavedDuringASyncOutlastIt() async {
+        await cache.refresh(service: service)
+        let cache = self.cache!
+        server.beforeItems = { [unowned self] in
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    if saving == nil { saving = Task { await cache.setTags(["Kids", "Book Club"], ofBook: "b1") } }
+                }
+            }
+        }
+        await cache.refresh(service: service, full: true)
+        await saving?.value
+        XCTAssertEqual(cache.book(id: "b1")?.shownTags, ["Kids", "Book Club"])
     }
 
     func test_aSyncDuringWhichTheLibraryWasSwitchedTellsNothing() async {

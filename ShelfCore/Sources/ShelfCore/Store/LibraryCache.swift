@@ -278,8 +278,10 @@ public final class LibraryCache {
 
     /// A book's tags as the server has them after an edit made here,
     /// stored and shown at once: the edit's answer is enough, and a
-    /// refresh after it could fail and leave the old tags showing.
-    public func setTags(_ tags: [String], ofBook id: String) {
+    /// refresh after it could fail and leave the old tags showing. Waits
+    /// for a running sync, which may have read the book before the edit.
+    public func setTags(_ tags: [String], ofBook id: String) async {
+        if let syncTask { await syncTask.value }
         guard var book = booksByID[id] else { return }
         let before = (libraryID: selectedLibraryID, tags: self.tags)
         book.media.tags = tags

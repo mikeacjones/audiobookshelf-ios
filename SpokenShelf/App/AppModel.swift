@@ -604,7 +604,7 @@ final class AppModel {
     /// the server now has them. Throws when the server does not take
     /// them, or its answer does not arrive.
     func setTags(_ edit: TagEdit, for item: LibraryItem) async throws {
-        cache.setTags(try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
+        await cache.setTags(try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
     }
 
     // MARK: Playback actions
