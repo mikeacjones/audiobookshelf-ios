@@ -435,9 +435,7 @@ final class WatchListeningTests: XCTestCase {
     /// went back to the server as the newer one.
     func test_aBookWithAnOlderPlaceSentFromHereStartsAtTheServersAndDoesNotPutItBack() async throws {
         let (id, place) = try await bookHeardElsewhere()
-        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
-        listening.player.progressStore.save(itemId: id, duration: length, currentTime: 20, isFinished: false, pendingSync: false,
-                                            updatedAt: PlaybackProgressStore.nowMillis() - 3_600_000)
+        try sentFromHere(20, of: id, stampedAgo: 3_600_000)
         _ = await listening.play(bookID: id)
         await listening.player.waitForPendingServerCalls()
         XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
@@ -445,6 +443,53 @@ final class WatchListeningTests: XCTestCase {
         await listening.player.waitForPendingServerCalls()
         let onServer = try await serverPlace(id)
         XCTAssertGreaterThanOrEqual(onServer, place)
+    }
+
+    /// A place this device sent, saved by a clock running ten minutes
+    /// fast: its stamp is later than the other device's newer place.
+    func test_aBookWithAnOlderPlaceSentFromHereStartsAtTheServersWhateverThisDevicesClockSays() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        try sentFromHere(20, of: id, stampedAgo: -480_000)
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
+    }
+
+    /// The same, streamed: it opens its session before it plays.
+    func test_aStreamedBookStartsAtTheServersPlaceWhateverThisDevicesClockSays() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let id = try await firstBookID()
+        let svc = LibraryService(client: auth.client)
+        let item = try await svc.item(id: id, expanded: true)
+        let place = (item.duration / 2).rounded(.down)
+        try await svc.updateProgress(itemId: id, update: MediaProgressUpdate(duration: item.duration, currentTime: place, progress: place / item.duration))
+        listening.player.progressStore.save(itemId: id, duration: item.duration, currentTime: 20, isFinished: false, pendingSync: false,
+                                            updatedAt: PlaybackProgressStore.nowMillis() + 480_000)
+        await listening.player.load(item: item)
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 1)
+    }
+
+    /// Paused here, moved on by another device, played here again: it
+    /// played on from where it was paused and sent that.
+    func test_aPausedBookPlayedAgainGoesWhereAnotherDeviceTookIt() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        try await Task.sleep(for: .milliseconds(20))
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        try await LibraryService(client: auth.client).updateProgress(
+            itemId: id, update: MediaProgressUpdate(duration: length, currentTime: place + 50, progress: (place + 50) / length))
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place + 50, accuracy: 2)
+    }
+
+    private func sentFromHere(_ place: Double, of id: String, stampedAgo age: Int64) throws {
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        listening.player.progressStore.save(itemId: id, duration: length, currentTime: place, isFinished: false, pendingSync: false,
+                                            updatedAt: PlaybackProgressStore.nowMillis() - age)
     }
 
     /// The server slow to open the session: a skip and a pause before it
