@@ -27,6 +27,8 @@ public final class LibraryCache {
     public private(set) var authors: [AuthorEntry] = []
     public private(set) var collections: [CollectionEntry] = []
     public private(set) var narrators: [NarratorEntry] = []
+    /// The tags of the selected library's books.
+    public private(set) var tags = TagIndex(books: [])
     /// Server progress merged with local, unsynced progress.
     public private(set) var progress: [String: MediaProgress] = [:]
     public private(set) var syncStatus: SyncStatus = .idle
@@ -57,6 +59,13 @@ public final class LibraryCache {
     @ObservationIgnored public let localProgress: PlaybackProgressStore
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var syncTask: Task<Void, Never>?
+    /// Told of tags this cache saw go: the library's tags when a refresh
+    /// began that are not among them once it has succeeded, in the same
+    /// library. Called at most once a refresh, never with an empty set.
+    /// Nothing else is taken as a tag going: not a load, a switch of
+    /// library, an erase, or a sync that failed, since each of those can
+    /// show a list without a tag that is still on the server.
+    @ObservationIgnored public var onTagsGone: ((_ libraryID: String, _ names: Set<String>) -> Void)?
     @ObservationIgnored private static let selectedLibraryKey = "library.selectedID"
     @ObservationIgnored private static let log = Logger(subsystem: "tv.cruzjones.spokenshelf", category: "cache")
 
@@ -116,6 +125,7 @@ public final class LibraryCache {
                             bookIDs: $0.bookIDs.filter { known.contains($0) })
         }
         narrators = Self.narrators(from: snap.books)
+        tags = TagIndex(books: snap.books)
         localProgress.standOverLateWords(snap.progress.values)
         progress = ProgressMerge.merged(server: snap.progress, local: localProgress.records)
         builtIndex = nil
@@ -173,6 +183,7 @@ public final class LibraryCache {
             guard let self else { return }
             self.syncStatus = self.hasLoadedOnce ? .syncing : .initialLoad(0)
             self.lastSyncedUser = nil
+            let before = (libraryID: self.selectedLibraryID, tags: self.tags)
             do {
                 let report = try await self.sync.sync(service: service, full: full, changed: changed) { fraction in
                     Task { @MainActor in
@@ -186,6 +197,10 @@ public final class LibraryCache {
                 self.lastSyncAt = Date()
                 self.lastSyncedUser = report.user
                 self.reload()
+                if let id = self.selectedLibraryID, id == before.libraryID {
+                    let gone = Set(before.tags.names.filter { !self.tags.contains($0) })
+                    if !gone.isEmpty { self.onTagsGone?(id, gone) }
+                }
             } catch is CancellationError {
             } catch {
                 self.isOffline = await Self.isConnectivityError(error, client: service.client)

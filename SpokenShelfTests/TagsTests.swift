@@ -15,4 +15,14 @@ final class TagsTests: XCTestCase {
         XCTAssertEqual(shown, ["Sci-Fi", "Kids", "kids", " Kids "])
         XCTAssertEqual(book("2", tags: nil).shownTags, [])
     }
+
+    func test_theIndexListsEachTagOnceInOrderAndMatchesExactly() {
+        let index = TagIndex(books: [book("1", tags: ["Road Trip", "kids", "Kids", ""]), book("2", tags: ["Kids", "  "]),
+                                     book("3", tags: nil), book("4", tags: ["Book 10", "Book 9"])])
+        XCTAssertEqual(index.names, ["Book 9", "Book 10", "kids", "Kids", "Road Trip"])
+        XCTAssertTrue(index.contains("Kids"))
+        XCTAssertFalse(index.contains("KIDS"))
+        XCTAssertFalse(index.contains(""))
+        XCTAssertEqual(TagIndex(books: [book("1", tags: ["Kids", "kids"])]), TagIndex(books: [book("2", tags: ["kids", "Kids"])]))
+    }
 }

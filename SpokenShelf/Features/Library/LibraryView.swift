@@ -43,6 +43,10 @@ struct LibraryOptions: Codable, Equatable {
     var sort: Sort = .title
     var filter: Filter = .all
     var grid = true
+    /// One tag the Books scope is narrowed to, by its exact name. Kept
+    /// while the library does not list it (`tag(in:)`), and removed only
+    /// when this device sees it go (`forget(tags:libraryID:defaults:)`).
+    var tag: String?
 
     init() {}
 
@@ -50,6 +54,12 @@ struct LibraryOptions: Codable, Equatable {
     /// books are not shown, and lists everything meanwhile: the watch
     /// app can be read as missing for a moment at launch.
     func filter(showingWatch: Bool) -> Filter { filter == .onWatch && !showingWatch ? .all : filter }
+
+    /// The tag in force: the saved one while the library's tags include
+    /// it, else none. A cache not yet loaded, offline, or of an account
+    /// that cannot see the tag's books lists every book and leaves the
+    /// choice alone.
+    func tag(in tags: TagIndex) -> String? { tag.flatMap { tags.contains($0) ? $0 : nil } }
 
     /// Options saved before a field existed still load: a missing field
     /// takes its default instead of discarding the rest.
@@ -59,6 +69,7 @@ struct LibraryOptions: Codable, Equatable {
         sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .title
         filter = (try? c.decodeIfPresent(Filter.self, forKey: .filter)) ?? .all
         grid = (try? c.decodeIfPresent(Bool.self, forKey: .grid)) ?? true
+        tag = (try? c.decodeIfPresent(String.self, forKey: .tag)) ?? nil
     }
 
     static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
@@ -71,15 +82,25 @@ struct LibraryOptions: Codable, Equatable {
         guard let libraryID, let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: "library.options.\(libraryID)")
     }
+
+    /// A library's tags seen to go: a saved tag among them is removed.
+    /// Nothing is written otherwise.
+    static func forget(tags: Set<String>, libraryID: String, defaults: UserDefaults) {
+        var options = load(libraryID: libraryID, defaults: defaults)
+        guard let tag = options.tag, tags.contains(tag) else { return }
+        options.tag = nil
+        options.save(libraryID: libraryID, defaults: defaults)
+    }
 }
 
 /// Sorting and filtering over the cache: pure functions, so they are
 /// instant, work offline and are unit tested.
 enum LibraryQuery {
     @MainActor
-    static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter,
+    static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter, tag: String?,
                       progress: [String: MediaProgress], isDownloaded: (String) -> Bool,
                       watch: (String) -> WatchStorageOnPhone.BookState) -> [LibraryItem] {
+        let books = tag.map { tag in books.filter { $0.shownTags.contains(tag) } } ?? books
         let filtered: [LibraryItem]
         switch filter {
         case .all: filtered = books
@@ -195,17 +216,22 @@ struct LibraryView: View {
         }
         .onAppear { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
         .onChange(of: cache.selectedLibraryID) { _, id in options = LibraryOptions.load(libraryID: id, defaults: model.settingsDefaults) }
+        // A tag seen to go has just been removed from the saved options
+        // (`LibraryCache.onTagsGone`): this copy must not save it back.
+        .onChange(of: cache.tags) { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
         .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
     }
 
     private var filter: LibraryOptions.Filter { options.filter(showingWatch: model.showsWatchBooks) }
+    private var tag: String? { options.tag(in: cache.tags) }
 
     private var emptyMessage: String {
+        let tagged = tag.map { " tagged \($0)" } ?? ""
         switch filter {
-        case .all: "No books in this library yet."
+        case .all: return tag == nil ? "No books in this library yet." : "No books\(tagged)."
         // "No on Apple Watch books." reads badly.
-        case .onWatch: "No books on your Apple Watch."
-        default: "No \(filter.label.lowercased()) books."
+        case .onWatch: return "No books on your Apple Watch\(tagged)."
+        default: return "No \(filter.label.lowercased()) books\(tagged)."
         }
     }
 
@@ -213,7 +239,7 @@ struct LibraryView: View {
         switch options.scope {
         case .books:
             BooksCollection(
-                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, progress: cache.progress,
+                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, tag: tag, progress: cache.progress,
                                           isDownloaded: { downloads.isComplete($0) }, watch: model.watchState),
                 grid: options.grid,
                 emptyMessage: emptyMessage
@@ -235,14 +261,21 @@ struct LibraryView: View {
                         if option != .onWatch || model.showsWatchBooks { Text(option.label).tag(option) }
                     }
                 }
+                if !cache.tags.names.isEmpty {
+                    Picker("Tag", systemImage: "tag", selection: Binding(get: { tag }, set: { options.tag = $0 })) {
+                        Text("All Tags").tag(String?.none)
+                        ForEach(cache.tags.names, id: \.self) { Text($0).tag(Optional($0)) }
+                    }
+                    .pickerStyle(.menu)
+                }
             } else {
                 Text("Sorted by name")
             }
         } label: {
-            Image(systemName: filter == .all ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            Image(systemName: filter == .all && tag == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel("Sort and filter")
-        .accessibilityValue("\(options.sort.label), \(filter.label)")
+        .accessibilityValue("\(options.sort.label), \(filter.label)\(tag.map { ", \($0)" } ?? "")")
         .accessibilityIdentifier("library.options")
     }
 }

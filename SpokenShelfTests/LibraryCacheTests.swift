@@ -12,7 +12,13 @@ final class FakeLibraryServer: @unchecked Sendable {
         var series: String? = nil
         var updatedAt: Int64
         var addedAt: Int64 = 1
+        var tags: [String] = []
     }
+
+    /// A second, empty book library, "lib2".
+    var secondLibrary = false
+    /// Called as the first library's books are asked for.
+    var beforeItems: (() -> Void)?
 
     /// Series the server lists that none of these books is in, as a
     /// restricted user is told of series whose books they cannot see.
@@ -58,9 +64,15 @@ final class FakeLibraryServer: @unchecked Sendable {
         case "/ping":
             return json(["success": true])
         case "/api/libraries":
+            let second: [[String: Any]] = secondLibrary ? [["id": "lib2", "name": "More", "mediaType": "book", "displayOrder": 3]] : []
             return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
-                                       ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]]])
+                                       ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]] + second])
+        case let path where path.hasPrefix("/api/libraries/lib2/"):
+            // Nothing in it: one empty answer serves its items, filter
+            // data and lists.
+            return json(["results": [], "total": 0, "limit": 50, "page": 0, "authors": [], "series": [], "narrators": [], "bookCount": 0])
         case "/api/libraries/lib/items":
+            beforeItems?()
             let shouldFail: Bool = lock.withLock {
                 pageRequests += 1
                 if let limit = _failAfterPages, pageRequests > limit { return true }
@@ -97,7 +109,7 @@ final class FakeLibraryServer: @unchecked Sendable {
     static func itemJSON(_ b: Book) -> [String: Any] {
         [
             "id": b.id, "libraryId": "lib", "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
-            "media": ["id": "m-\(b.id)", "duration": 3600,
+            "media": ["id": "m-\(b.id)", "duration": 3600, "tags": b.tags,
                       "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "",
                                    "titleIgnorePrefix": SortKey.ignoringArticle(b.title)]],
         ]
@@ -660,9 +672,9 @@ final class SearchIndexTests: XCTestCase {
 
 @MainActor
 final class LibraryQueryTests: XCTestCase {
-    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100) -> ShelfCore.LibraryItem {
+    private func book(_ id: String, _ title: String, added: Int64 = 1, duration: Double = 100, tags: [String] = []) -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": added,
-                                   "media": ["id": "m\(id)", "duration": duration, "metadata": ["title": title, "authorName": "A"]]]
+                                   "media": ["id": "m\(id)", "duration": duration, "tags": tags, "metadata": ["title": title, "authorName": "A"]]]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -675,7 +687,7 @@ final class LibraryQueryTests: XCTestCase {
         let books = [book("1", "A"), book("2", "B"), book("3", "C"), book("4", "D")]
         let p = ["1": progress("1", time: 10), "2": progress("2", time: 100, finished: true)]
         func ids(_ f: LibraryOptions.Filter) -> [String] {
-            LibraryQuery.books(books, sort: .title, filter: f, progress: p, isDownloaded: { $0 == "4" },
+            LibraryQuery.books(books, sort: .title, filter: f, tag: nil, progress: p, isDownloaded: { $0 == "4" },
                                watch: { ["2": .waiting, "3": .onWatch, "4": .downloading][$0] ?? .notOnWatch }).map(\.id)
         }
         XCTAssertEqual(ids(.inProgress), ["1"])
@@ -702,7 +714,7 @@ final class LibraryQueryTests: XCTestCase {
     func test_twoThousandBooksSortAndFilterUnderBudget() {
         let books = (0..<2000).map { book("\($0)", "Title \(2000 - $0)", added: Int64($0)) }
         let start = Date()
-        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, progress: [:], isDownloaded: { _ in false },
+        let result = LibraryQuery.books(books, sort: .title, filter: .notStarted, tag: nil, progress: [:], isDownloaded: { _ in false },
                                         watch: { _ in .notOnWatch })
         XCTAssertEqual(result.count, 2000)
         TestClock.assertNotRunaway(since: start, "sorting and filtering 2,000 books")
@@ -726,6 +738,143 @@ final class LibraryQueryTests: XCTestCase {
         options.filter = .onWatch
         XCTAssertEqual(options.filter(showingWatch: false), .all)
         XCTAssertEqual(options.filter(showingWatch: true), .onWatch)
+    }
+
+    /// A tag narrows the books before the filter, and the sort applies.
+    func test_aTagCombinesWithTheFilterAndTheSort() {
+        let books = [book("1", "C", duration: 5, tags: ["Kids"]), book("2", "B", duration: 50, tags: ["kids", "Kids"]),
+                     book("3", "A", duration: 500, tags: ["Road Trip"]), book("4", "D", duration: 1, tags: ["Kids"])]
+        let p = ["1": progress("1", time: 10), "2": progress("2", time: 10), "3": progress("3", time: 10)]
+        func ids(_ f: LibraryOptions.Filter, _ sort: LibraryOptions.Sort, _ tag: String?) -> [String] {
+            LibraryQuery.books(books, sort: sort, filter: f, tag: tag, progress: p, isDownloaded: { _ in false }, watch: { _ in .notOnWatch }).map(\.id)
+        }
+        XCTAssertEqual(ids(.all, .title, "Kids"), ["2", "1", "4"])
+        XCTAssertEqual(ids(.inProgress, .duration, "Kids"), ["2", "1"])
+        XCTAssertEqual(ids(.inProgress, .title, "kids"), ["2"], "the exact name")
+        XCTAssertEqual(ids(.finished, .title, "Kids"), [])
+        XCTAssertEqual(ids(.all, .title, nil).count, 4)
+    }
+
+    /// The saved tag is in force only while the library lists it, and is
+    /// kept meanwhile.
+    func test_aSavedTagIsInForceOnlyWhileTheLibraryHasIt() {
+        var options = LibraryOptions()
+        options.tag = "Kids"
+        XCTAssertEqual(options.tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])), "Kids")
+        XCTAssertNil(options.tag(in: TagIndex(books: [book("1", "A", tags: ["kids"])])))
+        XCTAssertNil(options.tag(in: TagIndex(books: [])), "an empty or unloaded cache")
+        XCTAssertEqual(options.tag, "Kids", "the choice is left alone")
+        XCTAssertNil(LibraryOptions().tag(in: TagIndex(books: [book("1", "A", tags: ["Kids"])])))
+    }
+
+    func test_optionsSavedByVersion112LoadWithoutATagAndNoTagIsWrittenAsNoKey() throws {
+        let saved = #"{"scope":"books","sort":"duration","filter":"inProgress","grid":false}"#
+        let options = try JSONDecoder().decode(LibraryOptions.self, from: Data(saved.utf8))
+        XCTAssertEqual(options.sort, .duration)
+        XCTAssertEqual(options.filter, .inProgress)
+        XCTAssertNil(options.tag)
+        let written = try XCTUnwrap(String(data: JSONEncoder().encode(options), encoding: .utf8))
+        XCTAssertFalse(written.contains("tag"), written)
+        var tagged = options
+        tagged.tag = "Kids"
+        XCTAssertEqual(try JSONDecoder().decode(LibraryOptions.self, from: JSONEncoder().encode(tagged)), tagged)
+    }
+
+    func test_forgettingTagsClearsOnlyANamedTagInThatLibrary() {
+        let defaults = UserDefaults(suiteName: UUID().uuidString)!
+        var options = LibraryOptions()
+        options.sort = .duration
+        options.tag = "Kids"
+        options.save(libraryID: "x", defaults: defaults)
+        options.save(libraryID: "y", defaults: defaults)
+
+        LibraryOptions.forget(tags: ["Road Trip"], libraryID: "x", defaults: defaults)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).tag, "Kids", "not named")
+        LibraryOptions.forget(tags: ["Kids"], libraryID: "x", defaults: defaults)
+        XCTAssertNil(LibraryOptions.load(libraryID: "x", defaults: defaults).tag)
+        XCTAssertEqual(LibraryOptions.load(libraryID: "x", defaults: defaults).sort, .duration, "the rest is kept")
+        XCTAssertEqual(LibraryOptions.load(libraryID: "y", defaults: defaults).tag, "Kids", "another library's")
+        LibraryOptions.forget(tags: ["Kids"], libraryID: "z", defaults: defaults)
+        XCTAssertNil(defaults.data(forKey: "library.options.z"), "nothing saved where nothing was")
+    }
+}
+
+/// "Seen to go": the cache tells of a tag only when a refresh it watched,
+/// in the same library, took it away.
+@MainActor
+final class TagsGoneTests: XCTestCase {
+    private var server: FakeLibraryServer!
+    private var cache: LibraryCache!
+    private var told: [(library: String, names: Set<String>)] = []
+
+    override func setUp() async throws {
+        server = FakeLibraryServer()
+        server.install()
+        server.books = [.init(id: "b1", title: "One", updatedAt: 1, tags: ["Kids", "Road Trip"]),
+                        .init(id: "b2", title: "Two", updatedAt: 1, tags: ["Kids"])]
+        cache = LibraryCache(database: try LibraryDatabase.temporary(),
+                             localProgress: PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+                             defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        cache.onTagsGone = { [unowned self] in told.append(($0, $1)) }
+    }
+
+    override func tearDown() async throws {
+        OfflineURLProtocol.reset()
+    }
+
+    private var service: LibraryService {
+        LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
+    }
+
+    func test_aTagASyncTookAwayIsToldOnce() async {
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.tags.names, ["Kids", "Road Trip"])
+        XCTAssertTrue(told.isEmpty, "a first load only adds")
+        server.books[0].tags = ["Kids"]
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(told.map(\.library), ["lib"])
+        XCTAssertEqual(told.map(\.names), [["Road Trip"]])
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(told.count, 1)
+    }
+
+    func test_aFailedSyncTellsNothingAndTheNextGoodOneDoes() async {
+        await cache.refresh(service: service)
+        server.books[0].tags = ["Kids"]
+        server.failAfterPages = 0
+        await cache.refresh(service: service, full: true)
+        XCTAssertTrue(told.isEmpty)
+        server.failAfterPages = nil
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(told.map(\.names), [["Road Trip"]])
+    }
+
+    func test_anOfflineSyncTellsNothing() async {
+        await cache.refresh(service: service)
+        server.books = []
+        OfflineURLProtocol.handler = nil
+        await cache.refresh(service: service, full: true)
+        XCTAssertTrue(cache.isOffline)
+        XCTAssertTrue(told.isEmpty)
+    }
+
+    func test_aQuickSyncThatReadsNoBookAgainTellsNothing() async {
+        await cache.refresh(service: service)
+        server.books[0].tags = ["Kids"]
+        await cache.refresh(service: service)
+        XCTAssertEqual(cache.tags.names, ["Kids", "Road Trip"], "the quick pass read no book again")
+        XCTAssertTrue(told.isEmpty)
+    }
+
+    func test_aSyncDuringWhichTheLibraryWasSwitchedTellsNothing() async {
+        server.secondLibrary = true
+        await cache.refresh(service: service)
+        server.books[0].tags = ["Kids"]
+        let cache = self.cache!
+        server.beforeItems = { DispatchQueue.main.sync { MainActor.assumeIsolated { cache.selectLibrary("lib2") } } }
+        await cache.refresh(service: service, full: true)
+        XCTAssertEqual(cache.selectedLibraryID, "lib2")
+        XCTAssertTrue(told.isEmpty)
     }
 }
 
