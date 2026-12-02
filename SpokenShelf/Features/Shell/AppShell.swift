@@ -114,8 +114,7 @@ struct ToastView: View {
                 .font(.subheadline.weight(.medium))
                 .padding(.horizontal, Spacing.l)
                 .padding(.vertical, Spacing.s + 2)
-                // A capsule for one line at the default size; a capsule
-                // round several lines would cut off their ends.
+                // Not a capsule: round several lines it cuts off their ends.
                 .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 .padding(.top, Spacing.s)
                 .padding(.horizontal, Spacing.l)

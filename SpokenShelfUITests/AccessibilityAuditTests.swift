@@ -21,9 +21,7 @@ final class AccessibilityAuditTests: XCTestCase {
     /// Duo's outer display) rather than bars.
     private var sideRail = false
 
-    /// `clockAlone`: a screen with none of its own controls in the side
-    /// rail, which leaves the system clock there by itself.
-    private func audit(_ app: XCUIApplication, _ screen: String, clockAlone: Bool = false) throws {
+    private func audit(_ app: XCUIApplication, _ screen: String) throws {
         var unplaced: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
             // Ignore issues in system-drawn views we don't control (the
@@ -63,11 +61,11 @@ final class AccessibilityAuditTests: XCTestCase {
         // text that was only half under the bar is not.
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
-        let clockInRail = sideRail && clockAlone
+        // With none of the app's controls in the side rail, the system
+        // clock is alone there and reads to the audit as text with nothing
+        // behind it; with the status bar hidden the player passes.
+        let clockInRail = sideRail && ["Player", "Bookmarks sheet"].contains(screen)
         try app.performAccessibilityAudit(for: .elementDetection) { issue in
-            // Alone in the rail, the system clock reads to the audit as
-            // the app's text with nothing behind it; with the status bar
-            // hidden the player passes.
             if issue.element == nil, !clockInRail {
                 XCTFail("\(screen): \(issue.compactDescription), also with the page moved")
             }
@@ -97,10 +95,10 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("mini.playPause").tap()
         app.element("mini.player").tap()
         XCTAssertTrue(app.element("player.scrubber").waitForExistence(timeout: 5))
-        try audit(app, "Player", clockAlone: true)
+        try audit(app, "Player")
         app.element("player.bookmark").tap()
         XCTAssertTrue(app.element("bookmarks.add").waitForExistence(timeout: 5))
-        try audit(app, "Bookmarks sheet", clockAlone: true)
+        try audit(app, "Bookmarks sheet")
         app.element("bookmarks.close").tap()
         app.element("player.dismiss").tap()
 

@@ -25,11 +25,9 @@ final class SmokeUITests: XCTestCase {
         return app
     }
 
-    /// Taps a tab until its screen shows. Under heavy load the tab bar can
-    /// be in motion when the tap's point is worked out, and the tap lands
-    /// beside it: on CI the Library tab was tapped 30 points above the bar
-    /// and Library never opened, however long the wait. Tapping a tab
-    /// again is harmless, and on a quiet machine the first tap holds.
+    /// Taps a tab until its screen shows: under heavy load a tap can land
+    /// beside a tab bar still moving into place (on CI, 30 points above
+    /// it), and tapping a tab again is harmless.
     private func open(_ tab: String, showing screen: XCUIElement, in app: XCUIApplication) -> Bool {
         for _ in 0..<3 {
             app.tab(tab).tap()
