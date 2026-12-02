@@ -12,6 +12,9 @@ public struct SearchIndex: Sendable {
         public let narrator: [String]
         public let series: [String]
         public let subtitle: [String]
+        /// One token list per tag, so a query is matched within a tag,
+        /// never across two.
+        public let tags: [[String]]
     }
 
     public struct Results: Equatable, Sendable {
@@ -19,26 +22,33 @@ public struct SearchIndex: Sendable {
         public var seriesNames: [String] = []
         public var authorNames: [String] = []
         public var narratorNames: [String] = []
+        /// Exact names: "Kids" and "kids" are two tags.
+        public var tagNames: [String] = []
 
         public init(
             bookIDs: [String] = [],
             seriesNames: [String] = [],
             authorNames: [String] = [],
-            narratorNames: [String] = []
+            narratorNames: [String] = [],
+            tagNames: [String] = []
         ) {
             self.bookIDs = bookIDs
             self.seriesNames = seriesNames
             self.authorNames = authorNames
             self.narratorNames = narratorNames
+            self.tagNames = tagNames
         }
 
-        public var isEmpty: Bool { bookIDs.isEmpty && seriesNames.isEmpty && authorNames.isEmpty && narratorNames.isEmpty }
+        public var isEmpty: Bool {
+            bookIDs.isEmpty && seriesNames.isEmpty && authorNames.isEmpty && narratorNames.isEmpty && tagNames.isEmpty
+        }
     }
 
     private let entries: [Entry]
     private let seriesNames: [(display: String, tokens: [String])]
     private let authorNames: [(display: String, tokens: [String])]
     private let narratorNames: [(display: String, tokens: [String])]
+    private let tagNames: [(display: String, tokens: [String])]
 
     public init(books: [LibraryItem]) {
         var series: [String: String] = [:]
@@ -55,7 +65,8 @@ public struct SearchIndex: Sendable {
                 author: Self.tokens(book.authorName),
                 narrator: Self.tokens(book.narratorName ?? ""),
                 series: Self.tokens(seriesList.joined(separator: " ")),
-                subtitle: Self.tokens(book.subtitle ?? "")
+                subtitle: Self.tokens(book.subtitle ?? ""),
+                tags: book.shownTags.map(Self.tokens)
             )
         }
         func table(_ map: [String: String]) -> [(String, [String])] {
@@ -64,11 +75,13 @@ public struct SearchIndex: Sendable {
         seriesNames = table(series)
         authorNames = table(authors)
         narratorNames = table(narrators)
+        tagNames = TagIndex(books: books).names.map { ($0, Self.tokens($0)) }
     }
 
     /// Every query token must prefix some token of the field (in any
     /// order), so "holmes sher" finds "The Adventures of Sherlock Holmes".
-    /// Books matching on title rank first, then author, narrator, series.
+    /// Books matching on title rank first, then author, series, narrator,
+    /// subtitle, one of the book's tags, and last the fields together.
     public func search(_ query: String, limit: Int = 200) -> Results {
         let q = Self.tokens(query)
         guard !q.isEmpty else { return Results() }
@@ -81,7 +94,8 @@ public struct SearchIndex: Sendable {
             else if Self.matches(q, entry.series) { rank = 2 }
             else if Self.matches(q, entry.narrator) { rank = 3 }
             else if Self.matches(q, entry.subtitle) { rank = 4 }
-            else if Self.matches(q, entry.title + entry.author + entry.series + entry.narrator) { rank = 5 }
+            else if entry.tags.contains(where: { Self.matches(q, $0) }) { rank = 5 }
+            else if Self.matches(q, entry.title + entry.author + entry.series + entry.narrator) { rank = 6 }
             else { continue }
             ranked.append((rank, index))
         }
@@ -92,6 +106,7 @@ public struct SearchIndex: Sendable {
         results.seriesNames = seriesNames.filter { Self.matches(q, $0.tokens) }.map(\.display)
         results.authorNames = authorNames.filter { Self.matches(q, $0.tokens) }.map(\.display)
         results.narratorNames = narratorNames.filter { Self.matches(q, $0.tokens) }.map(\.display)
+        results.tagNames = tagNames.filter { Self.matches(q, $0.tokens) }.map(\.display)
         return results
     }
 

@@ -1055,6 +1055,21 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(authors.waitForExistence(timeout: 5), "author section")
     }
 
+    func testSearchFindsATagAndItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("road trip")
+        XCTAssertTrue(app.element("book.li-treasure-island").waitForExistence(timeout: 5), "a book by its tag")
+        let tag = app.buttons.matching(NSPredicate(format: "label == 'Road Trip'")).firstMatch
+        for _ in 0..<6 where !(tag.exists && tag.isHittable) { app.swipeUp() }
+        XCTAssertTrue(tag.isHittable, "the tag under Tags")
+        tag.tap()
+        XCTAssertTrue(app.navigationBars["Road Trip"].waitForExistence(timeout: 5))
+    }
+
     func testBookDetailPlaysAChapter() {
         let app = launchHome()
         app.tab("Library").tap()

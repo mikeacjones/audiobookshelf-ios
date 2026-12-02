@@ -139,6 +139,15 @@ struct SearchView: View {
                 }
             }
         }
+        if !results.tagNames.isEmpty {
+            Section("Tags") {
+                ForEach(results.tagNames, id: \.self) { name in
+                    NavigationLink(value: Route.tag(name)) {
+                        Label(name, systemImage: "tag")
+                    }
+                }
+            }
+        }
     }
 
     /// Bookmarks whose note or book matches: the one place to search them.

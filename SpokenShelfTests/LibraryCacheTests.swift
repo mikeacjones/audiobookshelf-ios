@@ -625,10 +625,12 @@ final class SeriesNameParserTests: XCTestCase {
 }
 
 final class SearchIndexTests: XCTestCase {
-    private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil) -> ShelfCore.LibraryItem {
+    private func book(_ id: String, _ title: String, author: String = "Someone", narrator: String? = nil, series: String? = nil,
+                      tags: [String] = []) -> ShelfCore.LibraryItem {
         let json: [String: Any] = [
             "id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
-            "media": ["id": "m\(id)", "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? ""]],
+            "media": ["id": "m\(id)", "tags": tags,
+                      "metadata": ["title": title, "authorName": author, "narratorName": narrator ?? "", "seriesName": series ?? ""]],
         ]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -659,6 +661,21 @@ final class SearchIndexTests: XCTestCase {
         ])
         XCTAssertEqual(index.search("hound").bookIDs, ["t", "a", "n"])
         XCTAssertEqual(index.search("ann").narratorNames, ["Ann Hound"])
+    }
+
+    func test_aTagIsFoundWithItsBooksAfterTheirOtherFields() {
+        let index = SearchIndex(books: [
+            book("tagged", "Quiet", tags: ["Christmas", "Road Trip"]),
+            book("title", "Christmas Days"),
+            book("lower", "Other", tags: ["christmas"]),
+            book("split", "Again", tags: ["Road", "Trips"]),
+        ])
+        let found = index.search("christmas")
+        XCTAssertEqual(found.tagNames, ["christmas", "Christmas"], "two tags, folded alike, kept apart")
+        XCTAssertEqual(found.bookIDs, ["title", "tagged", "lower"], "a title match first")
+        XCTAssertEqual(index.search("road trip").bookIDs, ["tagged"], "the words within one tag, not across two")
+        XCTAssertEqual(index.search("road trip").tagNames, ["Road Trip"])
+        XCTAssertTrue(index.search("kids").isEmpty)
     }
 
     func test_twoThousandBooksSearchWellUnderBudget() {
