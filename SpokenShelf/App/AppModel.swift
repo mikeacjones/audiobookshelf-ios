@@ -600,12 +600,11 @@ final class AppModel {
         await syncNow(full: true)
     }
 
-    /// Saves tag changes to a book on the server, then reads the book
-    /// again so every screen shows its tags as they now are. Throws when
-    /// the server does not take them.
+    /// Saves tag changes to a book on the server and shows its tags as
+    /// the server now has them. Throws when the server does not take
+    /// them, or its answer does not arrive.
     func setTags(_ edit: TagEdit, for item: LibraryItem) async throws {
-        try await service.saveTags(itemID: item.id, edit)
-        await cache.refresh(service: service, changed: [item.id])
+        cache.setTags(try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
     }
 
     // MARK: Playback actions

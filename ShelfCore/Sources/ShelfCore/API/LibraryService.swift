@@ -227,12 +227,14 @@ public struct LibraryService: Sendable {
     /// the result once. The server replaces the whole list, so sending a
     /// list built from the library's copy would undo tags added elsewhere
     /// since. Nothing is sent if the book cannot be read, or if the
-    /// changes leave its tags as they are.
-    public func saveTags(itemID: String, _ edit: TagEdit) async throws {
+    /// changes leave its tags as they are. Returns the book's tags as the
+    /// server now has them.
+    public func saveTags(itemID: String, _ edit: TagEdit) async throws -> [String] {
         let fresh = try await item(id: itemID).media.tags ?? []
         let merged = edit.merged(onto: fresh)
-        guard merged != fresh else { return }
+        guard merged != fresh else { return fresh }
         try await applyMatch(itemID: itemID, MatchUpdate(tags: merged))
+        return merged
     }
 
     /// Listening recorded without a live session (offline), as sessions.

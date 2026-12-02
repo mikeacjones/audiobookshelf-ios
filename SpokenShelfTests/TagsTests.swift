@@ -79,7 +79,8 @@ final class TagsTests: XCTestCase {
 
     func test_savingReadsTheBookThenSendsTheMergedTagsOnce() async throws {
         let edit = TagEdit(from: ["Kids"], to: ["Kids", "Book Club"])
-        try await service(tags: ["Kids", "Added Elsewhere"]).saveTags(itemID: "b1", edit)
+        let saved = try await service(tags: ["Kids", "Added Elsewhere"]).saveTags(itemID: "b1", edit)
+        XCTAssertEqual(saved, ["Kids", "Added Elsewhere", "Book Club"], "the tags as the server now has them")
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.map { "\($0.httpMethod!) \($0.url!.path)" },
                        ["GET /api/items/b1", "PATCH /api/items/b1/media"])
         let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(OfflineURLProtocol.receivedBodies.last)) as? [String: Any])
@@ -90,12 +91,13 @@ final class TagsTests: XCTestCase {
     func test_nothingIsSentWhenTheBookCannotBeReadOrWouldNotChange() async throws {
         let edit = TagEdit(from: [], to: ["Book Club"])
         do {
-            try await service(tags: [], readStatus: 500).saveTags(itemID: "b1", edit)
+            _ = try await service(tags: [], readStatus: 500).saveTags(itemID: "b1", edit)
             XCTFail("a failed read is a failed save")
         } catch {}
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.map(\.httpMethod), ["GET"])
 
-        try await service(tags: ["Book Club"]).saveTags(itemID: "b1", edit)
+        let saved = try await service(tags: ["Book Club"]).saveTags(itemID: "b1", edit)
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.map(\.httpMethod), ["GET"], "already there")
+        XCTAssertEqual(saved, ["Book Club"])
     }
 }

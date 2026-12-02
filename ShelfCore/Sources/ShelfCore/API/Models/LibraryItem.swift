@@ -6,7 +6,7 @@ public struct LibraryItem: Codable, Identifiable, Hashable, Sendable {
     public let mediaType: String
     public let addedAt: Int64
     public let updatedAt: Int64?
-    public let media: Media
+    public var media: Media
     public let numFiles: Int?
     public let size: Int64?
 
@@ -163,7 +163,7 @@ public struct Media: Codable, Hashable, Sendable {
     public let id: String
     public let metadata: MediaMetadata
     public let coverPath: String?
-    public let tags: [String]?
+    public var tags: [String]?
     public let numTracks: Int?
     public let numAudioFiles: Int?
     public let numChapters: Int?

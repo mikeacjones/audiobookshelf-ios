@@ -219,9 +219,10 @@ final class LiveRedesignTests: XCTestCase {
         let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
         let before = try await service.item(id: XCTUnwrap(page.results.first).id)
         let added = before.shownTags + ["SpokenShelf Test"]
-        try await service.saveTags(itemID: before.id, TagEdit(from: before.shownTags, to: added))
+        let saved = try await service.saveTags(itemID: before.id, TagEdit(from: before.shownTags, to: added))
         let after = try await service.item(id: before.id)
         XCTAssertEqual(after.shownTags, added)
+        XCTAssertEqual(saved, after.media.tags, "the tags the app shows are the server's")
         XCTAssertEqual(after.title, before.title)
         XCTAssertEqual(after.authorName, before.authorName)
         XCTAssertEqual(after.seriesMemberships.map(\.name), before.seriesMemberships.map(\.name))
@@ -240,7 +241,7 @@ final class LiveRedesignTests: XCTestCase {
         let page = try await service.itemsPage(libraryId: library.id, limit: 1, page: 0)
         let book = try XCTUnwrap(page.results.first)
         do {
-            try await service.saveTags(itemID: book.id, TagEdit(from: [], to: ["SpokenShelf Test"]))
+            _ = try await service.saveTags(itemID: book.id, TagEdit(from: [], to: ["SpokenShelf Test"]))
             XCTFail("the server took it")
         } catch APIError.http(let status, _) {
             XCTAssertEqual(status, 403)

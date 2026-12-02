@@ -883,6 +883,20 @@ final class TagsGoneTests: XCTestCase {
         XCTAssertTrue(told.isEmpty)
     }
 
+    /// A saved edit shows at once, with no sync after it: the one that
+    /// would follow can fail.
+    func test_tagsSavedHereShowWithoutASyncAndATagGoneIsTold() async {
+        await cache.refresh(service: service)
+        OfflineURLProtocol.handler = nil
+        cache.setTags(["Kids", "Book Club"], ofBook: "b1")
+        XCTAssertEqual(cache.book(id: "b1")?.shownTags, ["Kids", "Book Club"])
+        XCTAssertEqual(cache.tags.names, ["Book Club", "Kids"])
+        XCTAssertEqual(told.map(\.names), [["Road Trip"]])
+        let reopened = LibraryCache(database: cache.database, localProgress: PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)),
+                                    defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        XCTAssertEqual(reopened.book(id: "b1")?.shownTags, ["Kids", "Book Club"], "stored, not only shown")
+    }
+
     func test_aSyncDuringWhichTheLibraryWasSwitchedTellsNothing() async {
         server.secondLibrary = true
         await cache.refresh(service: service)

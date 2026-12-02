@@ -196,11 +196,7 @@ public final class LibraryCache {
                 self.lastSyncError = nil
                 self.lastSyncAt = Date()
                 self.lastSyncedUser = report.user
-                self.reload()
-                if let id = self.selectedLibraryID, id == before.libraryID {
-                    let gone = Set(before.tags.names.filter { !self.tags.contains($0) })
-                    if !gone.isEmpty { self.onTagsGone?(id, gone) }
-                }
+                self.reload(tellingOfTagsGoneSince: before)
             } catch is CancellationError {
             } catch {
                 self.isOffline = await Self.isConnectivityError(error, client: service.client)
@@ -278,6 +274,26 @@ public final class LibraryCache {
         edit(&entry)
         progress[itemID] = entry
         try? database.upsertProgress([entry])
+    }
+
+    /// A book's tags as the server has them after an edit made here,
+    /// stored and shown at once: the edit's answer is enough, and a
+    /// refresh after it could fail and leave the old tags showing.
+    public func setTags(_ tags: [String], ofBook id: String) {
+        guard var book = booksByID[id] else { return }
+        let before = (libraryID: selectedLibraryID, tags: self.tags)
+        book.media.tags = tags
+        try? database.upsertBooks([book])
+        reload(tellingOfTagsGoneSince: before)
+    }
+
+    /// Reloads, then tells `onTagsGone` of the selected library's tags
+    /// at `before` that it has no longer.
+    private func reload(tellingOfTagsGoneSince before: (libraryID: String?, tags: TagIndex)) {
+        reload()
+        guard let id = selectedLibraryID, id == before.libraryID else { return }
+        let gone = Set(before.tags.names.filter { !tags.contains($0) })
+        if !gone.isEmpty { onTagsGone?(id, gone) }
     }
 
     public func upsert(items: [LibraryItem]) {
