@@ -69,6 +69,7 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertNil(item.seriesName, "Empty seriesName should be nil")
         XCTAssertEqual(item.duration, 23813.68, accuracy: 0.01)
         XCTAssertTrue(item.coverAvailable)
+        XCTAssertEqual(item.shownTags, ["Science"])
     }
 
     func test_paged_response_decodes() throws {

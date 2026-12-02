@@ -544,7 +544,7 @@ enum DemoServer {
         return .json([
             "authors": authors.sorted { compare($0.name, $1.name) == .orderedAscending }.map { ["id": DemoCatalog.authorID($0.name), "name": $0.name] },
             "genres": Set(list.flatMap(\.genres)).sorted(),
-            "tags": [String](),
+            "tags": Set(list.flatMap(\.tags)).sorted(),
             "series": series.sorted { compare($0.name, $1.name) == .orderedAscending }.map { ["id": DemoCatalog.seriesID($0.name), "name": $0.name] },
             "narrators": narrators.map(\.name).sorted(),
             "languages": list.isEmpty ? [String]() : ["English"],

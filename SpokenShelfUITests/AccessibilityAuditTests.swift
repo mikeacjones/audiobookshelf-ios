@@ -110,6 +110,16 @@ final class AccessibilityAuditTests: XCTestCase {
         _ = app.staticTexts["Books"].waitForExistence(timeout: 5)
         try audit(app, "Search")
 
+        // A book's tags, below the fold of its page.
+        field.tap()
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "carol")
+        XCTAssertTrue(app.element("book.li-a-christmas-carol").waitForExistence(timeout: 5))
+        app.element("book.li-a-christmas-carol").tap()
+        let chip = app.buttons["Christmas"]
+        for _ in 0..<8 where !(chip.exists && chip.isHittable) { app.swipeUp() }
+        XCTAssertTrue(chip.isHittable)
+        try audit(app, "Book tags")
+
         app.terminate()
         app.launch()
         XCTAssertTrue(app.element("home.settings").waitForExistence(timeout: 20))

@@ -838,6 +838,35 @@ final class DemoUITests: XCTestCase {
         add(expanded)
     }
 
+    /// A book's tags: six chips and "3 more" for nine, all nine once
+    /// expanded, and a chip opens the books with that tag.
+    func testABooksTagsExpandAndOneOpensItsBooks() {
+        let app = launchHome()
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Pride")
+        let result = app.element("book.li-pride-and-prejudice")
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        result.tap()
+        XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
+
+        let more = app.element("detail.moreTags")
+        for _ in 0..<8 where !(more.exists && more.isHittable) { app.swipeUp() }
+        XCTAssertEqual(more.label, "Show 3 more tags")
+        XCTAssertTrue(app.buttons["Book Club"].exists)
+        XCTAssertFalse(app.buttons["Gift Ideas"].exists, "the ninth tag waits behind 3 more")
+        more.tap()
+        XCTAssertTrue(app.buttons["Gift Ideas"].waitForExistence(timeout: 3))
+        XCTAssertFalse(more.exists)
+
+        app.buttons["Book Club"].tap()
+        XCTAssertTrue(app.navigationBars["Book Club"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("book.li-emma").waitForExistence(timeout: 5), "a book with the tag")
+        XCTAssertFalse(app.element("book.li-dracula").exists, "a book without it")
+    }
+
     /// The leave/sign-out confirmation appears next to the button that asks
     /// for it, not somewhere else in Settings.
     func testSignOutConfirmationAppearsAtItsButton() {

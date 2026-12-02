@@ -164,6 +164,8 @@ final class DemoServerTests: XCTestCase {
         let woggle = try XCTUnwrap(resp.results.first { $0.id == "li-the-woggle-bug-book" })
         XCTAssertEqual(woggle.seriesName, "Oz #2.5")
         XCTAssertTrue(woggle.coverAvailable)
+        XCTAssertEqual(resp.results.first { $0.id == "li-emma" }?.shownTags, ["Book Club", "To Listen"])
+        XCTAssertEqual(woggle.shownTags, [])
 
         let raw = try XCTUnwrap(try jsonObject(data)["results"] as? [[String: Any]])
         let metadata = try XCTUnwrap((raw.first { $0["id"] as? String == "li-the-time-machine" }?["media"] as? [String: Any])?["metadata"] as? [String: Any])

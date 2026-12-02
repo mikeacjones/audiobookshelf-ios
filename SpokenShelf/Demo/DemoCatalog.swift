@@ -46,9 +46,10 @@ struct DemoCatalog: Sendable {
         let addedAt: Date
         let audio: [String]
         let chapters: [String]?
+        let tags: [String]
 
         private enum CodingKeys: String, CodingKey {
-            case id, title, subtitle, authors, narrators, series, genres, year, publisher, description, addedAt, audio, chapters
+            case id, title, subtitle, authors, narrators, series, genres, year, publisher, description, addedAt, audio, chapters, tags
         }
 
         init(from decoder: Decoder) throws {
@@ -66,6 +67,7 @@ struct DemoCatalog: Sendable {
             addedAt = try c.decode(Date.self, forKey: .addedAt)
             audio = try c.decode([String].self, forKey: .audio)
             chapters = try c.decodeIfPresent([String].self, forKey: .chapters)
+            tags = try c.decodeIfPresent([String].self, forKey: .tags) ?? []
         }
 
         /// A numbered copy for the large performance library: same cover
@@ -73,15 +75,16 @@ struct DemoCatalog: Sendable {
         func copy(_ n: Int) -> Book {
             Book(id: "\(id)~\(n)", title: "\(title) (\(n))", subtitle: subtitle, authors: authors, narrators: narrators,
                  series: [], genres: genres, year: year, publisher: publisher, description: description,
-                 addedAt: addedAt.addingTimeInterval(-Double(n) * 3600), audio: audio, chapters: chapters)
+                 addedAt: addedAt.addingTimeInterval(-Double(n) * 3600), audio: audio, chapters: chapters, tags: tags)
         }
 
         private init(id: String, title: String, subtitle: String?, authors: [String], narrators: [String], series: [SeriesRef],
                      genres: [String], year: String, publisher: String, description: String, addedAt: Date, audio: [String],
-                     chapters: [String]?) {
+                     chapters: [String]?, tags: [String]) {
             self.id = id; self.title = title; self.subtitle = subtitle; self.authors = authors; self.narrators = narrators
             self.series = series; self.genres = genres; self.year = year; self.publisher = publisher
             self.description = description; self.addedAt = addedAt; self.audio = audio; self.chapters = chapters
+            self.tags = tags
         }
     }
 

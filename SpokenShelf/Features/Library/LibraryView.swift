@@ -475,12 +475,13 @@ enum TitleCoverColor {
     }
 }
 
-/// An author's or narrator's books, or the downloaded ones, with the same cell and
-/// menu as the library.
+/// An author's, narrator's or tag's books, or the downloaded ones, with
+/// the same cell and menu as the library.
 struct BookGroupView: View {
     enum Kind: Hashable {
         case author(String)
         case narrator(String)
+        case tag(String)
         case downloaded
     }
 
@@ -512,7 +513,7 @@ struct BookGroupView: View {
 
     private var title: String {
         switch kind {
-        case .author(let name), .narrator(let name): name
+        case .author(let name), .narrator(let name), .tag(let name): name
         case .downloaded: "Downloads"
         }
     }
@@ -526,6 +527,8 @@ struct BookGroupView: View {
         case .narrator(let name):
             let ids = Set(cache.narrators.first { $0.name.lowercased() == name.lowercased() }?.bookIDs ?? [])
             return LibraryQuery.sorted(cache.books.filter { ids.contains($0.id) }, by: .title, progress: cache.progress)
+        case .tag(let name):
+            return LibraryQuery.sorted(cache.books.filter { $0.shownTags.contains(name) }, by: .title, progress: cache.progress)
         case .downloaded:
             let books = downloads.completed.compactMap { cache.book(id: $0.id) ?? downloads.cachedItem(for: $0.id) }
             return LibraryQuery.sorted(books, by: .title, progress: cache.progress)
