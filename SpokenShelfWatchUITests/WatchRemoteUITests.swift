@@ -234,6 +234,17 @@ final class WatchShelfUITests: XCTestCase {
         for _ in 0..<3 { app.nudgeUp() }
         capture("OnThisWatchMarks")
         XCTAssertFalse(app.buttons["watch.deviceLog"].exists, "the Device Log is not on the shelf")
+
+        // Storage says the same of each book.
+        let storage = app.buttons["watch.storage"]
+        for _ in 0..<3 where storage.frame.maxY > account.frame.minY { app.nudgeUp() }
+        storage.tap()
+        let state = { [app] (word: String) in app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", word)).firstMatch }
+        _ = state("download failed").waitForExistence(timeout: 5)
+        app.scroll(to: state("download failed"))
+        app.scroll(to: state("download paused"))
+        capture("StorageStates")
+        XCTAssertTrue(state("download failed").exists && state("download paused").exists, "Storage tells paused and failed downloads apart")
     }
 
     func testABookPageSaysWhyItCannotBeDownloadedWhileSignedOut() {

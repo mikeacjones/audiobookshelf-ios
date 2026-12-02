@@ -406,7 +406,10 @@ struct WatchStorageView: View {
                 ForEach(report.books) { book in
                     VStack(alignment: .leading, spacing: 2) {
                         Text(book.title).lineLimit(2)
-                        Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading · \(WatchStorageReport.size(book.bytes))")
+                        // Not done: in the shelf marks' words, which tell
+                        // paused and failed from under way.
+                        Text(book.isComplete ? WatchStorageReport.size(book.bytes)
+                             : "\(WatchStorageReport.size(book.bytes)) · \(DownloadBadge.spoken(listening.downloads.record(for: book.id)) ?? "")")
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .swipeActions {
