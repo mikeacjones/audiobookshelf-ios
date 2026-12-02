@@ -463,7 +463,7 @@ private struct WatchDownloadButton: View {
                     Button("Remove", systemImage: "trash", role: .destructive) { model.removeFromWatch(item.id) }
                 }
             case .refused:
-                DownloadButton(title: "Apple Watch", name: name, state: "Not accepted by your watch",
+                DownloadButton(title: "Apple Watch", name: name, state: "Couldn't download to your watch",
                                symbol: "exclamationmark.circle.fill", tint: AnyShapeStyle(.orange)) {
                     Button("Retry", systemImage: "arrow.clockwise") { watch.send(item) }
                     Button("Cancel", systemImage: "xmark") { watch.remove(item.id) }

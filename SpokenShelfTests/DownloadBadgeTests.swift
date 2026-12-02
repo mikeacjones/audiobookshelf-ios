@@ -30,7 +30,7 @@ final class DownloadBadgeTests: XCTestCase {
         XCTAssertEqual(label(.onWatch), "Dune, downloaded, on Apple Watch")
         XCTAssertEqual(label(.waiting), "Dune, downloaded, waiting for Apple Watch")
         XCTAssertEqual(label(.downloading), "Dune, downloaded, waiting for Apple Watch")
-        XCTAssertEqual(label(.refused("Full")), "Dune, downloaded, not accepted by Apple Watch")
+        XCTAssertEqual(label(.refused("Full")), "Dune, downloaded, couldn't download to Apple Watch")
     }
 
     func test_theBadgeDrawsForEveryState() throws {
