@@ -551,13 +551,14 @@ final class AppModel {
 
     /// Another account is about to take this one's place on screen: save
     /// where playback is and let go of what only one model may hold.
-    func prepareToBeReplaced() {
+    /// - Parameter erasing: the account is being removed.
+    func prepareToBeReplaced(erasing: Bool = false) {
         // Spotlight shows the books of the account on screen; the next
         // account indexes its own at its first sync.
         if systemSearch.isEnabled { systemSearch.forget() }
         liveUpdates.stop()
         player.saveNow()
-        player.teardown()
+        player.teardown(signingOut: erasing)
         pathMonitor?.cancel()
         pathMonitor = nil
     }
@@ -702,7 +703,7 @@ final class AppModel {
     func signOut() {
         pauseDownloadsForSignOut()
         liveUpdates.stop()
-        player.teardown()
+        player.teardown(signingOut: true)
         defaults.removeObject(forKey: Self.lastItemKey)
         cache.eraseAll()
         queue.removeAll()

@@ -225,7 +225,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
     /// The token the device's Keychain holds for the account's slot.
     nonisolated(unsafe) static var keychain: String?
     /// Each request's server and bearer token.
-    nonisolated(unsafe) static var requests: [(host: String, auth: String?)] = []
+    nonisolated(unsafe) static var requests: [(host: String, path: String, auth: String?)] = []
     static let lock = NSLock()
 
     static func reset() {
@@ -264,7 +264,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
         var delay: TimeInterval = 0
         var answer: @Sendable () -> (Int, Data) = { (200, Data("{}".utf8)) }
         Self.lock.withLock {
-            Self.requests.append((request.url?.host ?? "", request.value(forHTTPHeaderField: "Authorization")))
+            Self.requests.append((request.url?.host ?? "", path, request.value(forHTTPHeaderField: "Authorization")))
             let kind = path == "/api/me" ? "me" : parts.last ?? ""
             delay = Self.delays.removeValue(forKey: kind) ?? 0
             if path == "/api/me" {
@@ -442,7 +442,7 @@ final class HeldPlaceTests: XCTestCase {
     func test_aCloseDuringACheckKeepsNothingOnceSignedOut() async throws {
         await playedAgainWhileTheServerIsSlow()
         try await Task.sleep(for: .seconds(1))
-        engine.teardown()
+        engine.teardown(signingOut: true)
         signIn(nil)
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
@@ -452,11 +452,11 @@ final class HeldPlaceTests: XCTestCase {
     /// out, or with the last account removed) while the close waited on
     /// the server: it took that account for its own, kept the erased
     /// account's place, and sent its close with the new account's token.
-    func test_aCloseDuringACheckBelongsToTheAccountItBeganUnder() async throws {
+    func test_aCloseDuringACheckSendsNothingToTheNextAccountAfterSignOut() async throws {
         await playedAgainWhileTheServerIsSlow()
         try await Task.sleep(for: .seconds(1))
         HeldPlaceServer.delay("me", by: 3)
-        engine.teardown()
+        engine.teardown(signingOut: true)
         signIn(nil)
         let progress = tempDir.appendingPathComponent("progress")
         try FileManager.default.removeItem(at: progress)
@@ -467,6 +467,23 @@ final class HeldPlaceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: progress.path), "nothing kept of the erased account")
         let requests = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests }
         XCTAssertFalse(requests.contains { $0.host == "held-b.example.com" || $0.auth == "Bearer t2" }, "\(requests)")
+    }
+
+    /// The account's token renewed while the close waited on the server:
+    /// the same account, whose close was dropped, its place and what was
+    /// heard lost.
+    func test_aCloseDuringACheckGoesOnWhenTheTokenIsRenewed() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        engine.skipForward(seconds: 30)
+        let skippedTo = engine.currentTime
+        HeldPlaceServer.delay("me", by: 3)
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        signIn("t-renewed")
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime ?? 0, skippedTo, accuracy: 1)
+        let closes = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests.filter { $0.path.hasSuffix("/close") } }
+        XCTAssertEqual(closes.map(\.auth), ["Bearer t-renewed"])
     }
 
     /// Home and the book page follow the place a close during a check

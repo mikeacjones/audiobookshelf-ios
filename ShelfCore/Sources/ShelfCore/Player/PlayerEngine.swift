@@ -1293,16 +1293,7 @@ public final class PlayerEngine {
         // Heard under a hold, and so in no journal entry yet.
         let heard = held == nil ? 0 : listenedSinceEntry
         if held != nil { listenedSinceEntry = 0 }
-        // The close belongs to the account it began under: sent with its
-        // token, and kept and sent only while that account is the one
-        // signed in, not once it has signed out or another has signed in
-        // on its slot.
-        let account = tokenProvider()
-        let isOurs = { [tokenProvider] in account != nil && tokenProvider() == account }
-        var client = service().client
-        client.currentToken = { account }
-        client.authRecovery = nil
-        let svc = LibraryService(client: client)
+        let svc = service()
         let journal = journal
         let store = progressStore
         // After any sync still in flight, so the close carries the final
@@ -1317,7 +1308,9 @@ public final class PlayerEngine {
             if let held {
                 if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
                 if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
-                guard isOurs() else { return }
+                // Signed out meanwhile (`teardown(signingOut:)`): nothing of
+                // the account is kept, or sent to whoever signs in next.
+                guard !Task.isCancelled else { return }
                 // Saved, and heard, here before anything is sent, as a
                 // close without a hold saves: failed, said back or never
                 // sent, the close leaves the book where it was going to
@@ -1337,7 +1330,7 @@ public final class PlayerEngine {
                 // what it sent, and counted here as well it would be
                 // sent, and added, a second time.
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
-                guard isOurs() else { return }
+                guard !Task.isCancelled else { return }
                 let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(0) { $0 + $1.listened }, duration: length)
                 try await svc.closeSession(sessionId: session.id, body: body)
                 journal?.markSynced(pending.map(\.seq))
@@ -1396,11 +1389,16 @@ public final class PlayerEngine {
 
     // MARK: - Teardown
 
-    public func teardown() {
+    /// - Parameter signingOut: the account is signing out or being
+    ///   removed, its data erased: the session's close still on its way
+    ///   keeps and sends nothing. Switched away from, an account stays
+    ///   signed in and its close goes.
+    public func teardown(signingOut: Bool = false) {
         syncRequested = false
         stopSaveLoop()
         sleepTimer?.cancel()
         closeSession()
+        if signingOut { closeTask?.cancel() }
         cleanUpPlayer()
         nowPlaying?.clear()
         AudioSession.deactivate()
