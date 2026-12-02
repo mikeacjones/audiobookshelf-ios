@@ -18,7 +18,7 @@
 #
 # .screenshot-library/ (not committed) holds what build_library.py makes,
 # slow to make and the same every time; the server mounts it read-only.
-# Needs Docker, curl, python3 and swift.
+# Needs Docker, curl, lsof, python3 and swift.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -40,14 +40,23 @@ if [ "${1:-}" != run ] || [ $# -lt 2 ]; then
 fi
 shift
 
-for tool in docker curl python3 swift; do
+for tool in docker curl lsof python3 swift; do
   command -v "$tool" >/dev/null || { echo "Needs $tool" >&2; exit 1; }
 done
 docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
 
+listener() { lsof -nP -tiTCP:"$PROXY_PORT" -sTCP:LISTEN 2>/dev/null; }
+if listener >/dev/null; then
+  echo "127.0.0.1:$PROXY_PORT is in use (pid $(listener | head -1)): another screenshot server is running" >&2
+  exit 1
+fi
+
 # shellcheck source=scripts/throwaway_containers.sh
 . "$REPO/scripts/throwaway_containers.sh"
-trap remove_run_containers EXIT
+PROXY=
+# The proxy is stopped here so that the port is free for the next run at
+# once; it also ends by itself, within a second, if this script is killed.
+trap 'remove_run_containers; [ -z "$PROXY" ] || kill "$PROXY" 2>/dev/null' EXIT
 
 # Only what is missing is made; --force rebuilds.
 python3 -I "$HERE/build_library.py"
@@ -64,10 +73,10 @@ until curl -fsS "$SERVER/status" >/dev/null 2>&1; do
 done
 python3 -I "$HERE/server_state.py" "$SERVER" "$ROOT_PASSWORD" "$LISTENER" "$LISTENER_PASSWORD"
 
-# The proxy ends by itself when this script does.
 python3 -I "$HERE/slow_proxy.py" "$PROXY_PORT" "${SERVER##*:}" "$DOWNLOAD_RATE" >/dev/null 2>&1 &
 PROXY=$!
-until curl -fsS "http://127.0.0.1:$PROXY_PORT/status" >/dev/null 2>&1; do
+# Ready when this run's proxy is the one listening, not another run's.
+until [ "$(listener)" = "$PROXY" ]; do
   kill -0 "$PROXY" 2>/dev/null || { echo "The download proxy could not listen on 127.0.0.1:$PROXY_PORT" >&2; exit 1; }
   sleep 0.2
 done
