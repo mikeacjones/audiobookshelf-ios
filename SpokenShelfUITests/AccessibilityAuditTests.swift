@@ -196,6 +196,31 @@ final class AccessibilityAuditTests: XCTestCase {
         attach(app, "XXXL-Settings")
     }
 
+    /// At the largest text size the mini player covered the bottom of
+    /// the series page's button, as it was when the page opened.
+    func testTheSeriesButtonIsClearOfTheMiniPlayerAtEveryTextSize() {
+        for size in ["UICTContentSizeCategoryL", "UICTContentSizeCategoryAccessibilityXXXL"] {
+            let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", size])
+            app.launch()
+            XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+            app.playFromHome()
+            let mini = app.element("mini.player")
+            XCTAssertTrue(mini.waitForExistence(timeout: 10))
+            app.element("mini.playPause").tap()
+            app.tab("Library").tap()
+            app.buttons["Series"].firstMatch.tap()
+            let list = app.element("library.series")
+            XCTAssertTrue(list.waitForExistence(timeout: 5))
+            list.buttons.firstMatch.tap()
+            let primary = app.element("series.primary")
+            XCTAssertTrue(primary.waitForExistence(timeout: 5))
+            attach(app, "Series-\(size)")
+            XCTAssertLessThanOrEqual(primary.frame.maxY, mini.frame.minY, "\(size): the mini player covers the button")
+            XCTAssertTrue(primary.isHittable, size)
+            app.terminate()
+        }
+    }
+
     private func attach(_ app: XCUIApplication, _ name: String) {
         Thread.sleep(forTimeInterval: 1)
         let attachment = XCTAttachment(screenshot: app.screenshot())
