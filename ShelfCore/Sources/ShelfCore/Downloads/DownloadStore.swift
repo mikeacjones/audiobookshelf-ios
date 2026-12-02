@@ -132,11 +132,9 @@ public final class DownloadStore {
         remove(ids: [id])
     }
 
-    /// Removes several books, saving the records once. The records go
-    /// first: if the app stops part way, what is left is files no record
-    /// names, which the launch sweep deletes. The other order could leave
-    /// a paused book's record without its files, which comes back.
+    /// Removes several books, saving the records once.
     public func remove(ids: Set<String>) {
+        // Records first: an interrupted delete leaves only files no record names, which sweepOrphans deletes.
         let gone = ids.compactMap { records.removeValue(forKey: $0) }
         persist()
         for record in gone { removeFiles(for: record) }
