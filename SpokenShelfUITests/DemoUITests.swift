@@ -740,6 +740,23 @@ final class DemoUITests: XCTestCase {
         add(attachment)
     }
 
+    /// The bar's count and size fit at the largest text size.
+    func testStorageBarFitsAtTheLargestTextSize() throws {
+        let app = XCUIApplication.demo(["-pretendDownloads", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        app.launch()
+        XCTAssertTrue(app.element("home.downloads").waitForExistence(timeout: 20))
+        app.openStorage()
+        app.buttons["storage.select"].tap()
+        app.buttons["Select All"].tap()
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "storage-bar-XXXL"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        try app.performAccessibilityAudit(for: .textClipped) { issue in
+            issue.element?.identifier != "storage.selected"
+        }
+    }
+
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {
         let app = launchHome()
         app.playFromHome()

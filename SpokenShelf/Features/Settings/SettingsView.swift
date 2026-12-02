@@ -537,6 +537,10 @@ struct StorageView: View {
                 ToolbarItem(placement: .bottomBar) {
                     Text(chosen.isEmpty ? LocalizedStringKey("Select Books") : "^[\(chosen.count) book](inflect: true), \(chosenBytes)")
                         .font(.footnote.monospacedDigit())
+                        // The bar does not grow with the text size.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityShowsLargeContentViewer()
                         .accessibilityIdentifier("storage.selected")
                 }
                 .sharedBackgroundVisibility(.hidden)
