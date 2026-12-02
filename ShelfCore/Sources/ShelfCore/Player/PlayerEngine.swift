@@ -1130,6 +1130,10 @@ public final class PlayerEngine {
                     unansweredSessionID = nil
                 }
             }
+            // A session sync sets the place too, stamped when the server
+            // takes it: landing after a place chosen since, it is this
+            // device's late word, not another device's move.
+            progressStore.noteSent(itemId: item.id, place: record.currentTime)
             if let session, sessionIsOpen {
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
                 let listened = pending.reduce(0) { $0 + $1.listened }
@@ -1158,7 +1162,6 @@ public final class PlayerEngine {
             // library's thresholds, so reaching the end is also sent
             // explicitly.
             if !sessionSynced || finished {
-                progressStore.noteSent(itemId: item.id, place: record.currentTime)
                 try await svc.updateProgress(itemId: item.id, update: record.update)
             }
             if progressStore.record(for: item.id)?.updatedAt == record.updatedAt {

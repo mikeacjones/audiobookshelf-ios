@@ -1117,4 +1117,46 @@ final class PendingProgressSyncTests: XCTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }.last, "/api/session/sess-1/close", "nothing trails in after the close")
     }
+
+    /// A server that keeps one place for the book, stamped with its own
+    /// clock when a report sets it.
+    private final class PlaceServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _place = 10.0, _stamp: Int64 = 1
+
+        var place: Double { lock.withLock { _place } }
+
+        func respond(_ request: URLRequest) -> (Int, Data) {
+            let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            switch request.url?.path {
+            case "/api/session/sess-1/sync":
+                Thread.sleep(forTimeInterval: 0.5)
+                fallthrough
+            case "/api/me/progress/book-1":
+                lock.withLock { (_place, _stamp) = (body?["currentTime"] as? Double ?? _place, PlaybackProgressStore.nowMillis()) }
+                return (200, Data("{}".utf8))
+            case "/api/me":
+                let (place, stamp) = lock.withLock { (_place, _stamp) }
+                return (200, Data(#"{"id":"u","username":"mjones","type":"root","mediaProgress":[{"id":"p","libraryItemId":"book-1","duration":100,"progress":0,"currentTime":\#(place),"isFinished":false,"lastUpdate":\#(stamp)}]}"#.utf8))
+            default:
+                return (404, Data())
+            }
+        }
+    }
+
+    /// A report of an earlier place, taken by the server after a place
+    /// chosen since: playing on took the player and the server back to it.
+    func test_aReportLandingAfterAChosenPlaceDoesNotTakeTheBookBack() async throws {
+        let server = PlaceServer()
+        let engine = try await loadMultiFileBook { server.respond($0) }
+        engine.play()
+        await engine.waitForPendingServerCalls()
+        engine.seek(to: 30)
+        try await waitForRequest(path: "/api/session/sess-1/sync")
+        engine.seek(to: 50)
+        engine.play()
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(server.place, 50)
+        engine.teardown()
+    }
 }
