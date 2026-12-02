@@ -600,6 +600,36 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.currentTime, moved, accuracy: 2)
     }
 
+    /// Another book chosen while one plays with its place held: what was
+    /// heard of the first went into the journal as the second's.
+    func test_listeningHeardWhileThePlaceIsHeldIsNotCountedForTheNextBook() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let svc = LibraryService(client: auth.client)
+        let libraries = try await svc.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await svc.itemsPage(libraryId: library.id, limit: 5, page: 0).results
+        XCTAssertGreaterThan(books.count, 1)
+        let first = try await svc.item(id: books[0].id, expanded: true)
+        let second = try await svc.item(id: books[1].id, expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: first)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.path = "me"
+        LatePlayURLProtocol.delay = 4
+        listening.player.play()
+        try await Task.sleep(for: .milliseconds(1500))
+        LatePlayURLProtocol.path = "play"
+        LatePlayURLProtocol.delay = 0
+        await listening.player.load(item: second)
+        listening.player.saveNow()
+        let counted = listening.player.journal?.unsynced(itemID: second.id).reduce(0) { $0 + $1.listened } ?? 0
+        XCTAssertLessThan(counted, 0.5)
+        await listening.player.waitForPendingServerCalls()
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {

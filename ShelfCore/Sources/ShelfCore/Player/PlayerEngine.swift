@@ -312,6 +312,8 @@ public final class PlayerEngine {
         // Before the hold goes: the close must not send a held place.
         closeSession()
         unsettled = nil
+        // What a hold kept unsaved was heard of that book, not this one.
+        if loadedItem?.id != item.id { listenedSinceEntry = 0 }
         sessionTask?.cancel()
         state = .loading
         loadedItem = item
@@ -1345,6 +1347,7 @@ public final class PlayerEngine {
         state = .idle
         loadedItem = nil
         unsettled = nil
+        listenedSinceEntry = 0
         loadedIsMarkedPlayed = false
         session = nil
         chapters = []
