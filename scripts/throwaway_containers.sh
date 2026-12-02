@@ -3,10 +3,11 @@
 # container they start with RUN and remove it with remove_run_containers
 # on exit. A run killed outright cannot, so sourcing this first removes the
 # labelled containers whose run is gone. The label holds the run's pid and
-# start time, so a new process given the same pid is not taken for it; the
-# time is in UTC so that runs with different TZ settings agree on it.
+# start time, so a new process given the same pid is not taken for it. The
+# time is read in the C locale and UTC, so that runs with different locale
+# or TZ settings write and read it the same way.
 
-started() { TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' _; }
+started() { LC_ALL=C TZ=UTC0 ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' _; }
 RUN="spokenshelf.run=$$/$(started $$)"
 
 remove_run_containers() {
