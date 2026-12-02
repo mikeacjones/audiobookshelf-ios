@@ -95,7 +95,9 @@ setup() { # address library-name books [second-user]
   until [ "$total" -ge "$3" ]; do
     [ $SECONDS -lt $deadline ] || { echo "$base lists $total books, expected $3" >&2; exit 1; }
     sleep 0.2
-    total=$(curl -fsS "$base/api/libraries/$lib/items?limit=1" -H "Authorization: Bearer $t" | jq -r ".total // 0")
+    # Counted from the list: a paged request's "total" is cached by the
+    # server, so one asked for mid-scan can stay short for good.
+    total=$(curl -fsS "$base/api/libraries/$lib/items" -H "Authorization: Bearer $t" | jq -r ".results | length")
   done
   if [ -n "${4:-}" ]; then
     # A new user is inactive unless asked for otherwise, and an inactive
