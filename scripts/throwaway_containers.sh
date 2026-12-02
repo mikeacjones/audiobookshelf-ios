@@ -17,8 +17,10 @@ end_run() {
   docker ps -aq --filter "label=$RUN" | xargs docker rm -f -v >/dev/null
 }
 
-docker ps -a --filter label=spokenshelf.run --format '{{.ID}} {{.Label "spokenshelf.run"}}' |
-  while read -r id run; do
-    # Another run starting now may have removed it already.
-    [ "$run" = "${run%%/*}/$(started "${run%%/*}")" ] || docker rm -f -v "$id" >/dev/null 2>&1 || true
-  done
+# By container id only, the label read from that id: nothing in a label
+# can name another container.
+for id in $(docker ps -aq --filter label=spokenshelf.run); do
+  run=$(docker inspect -f '{{index .Config.Labels "spokenshelf.run"}}' "$id" 2>/dev/null) || continue
+  # Another run starting now may have removed it already.
+  [ "$run" = "${run%%/*}/$(started "${run%%/*}")" ] || docker rm -f -v "$id" >/dev/null 2>&1 || true
+done
