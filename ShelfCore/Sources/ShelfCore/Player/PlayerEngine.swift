@@ -452,10 +452,7 @@ public final class PlayerEngine {
     private func settle(_ hold: UUID?, at server: MediaProgress?) async {
         guard let wait = unsettled, wait.id == hold else { return }
         unsettled = nil
-        if let server, let news = news(server, under: wait) {
-            // Each move from where the one before left it, kept within the
-            // book as when it was made.
-            let place = wait.moves.reduce(news) { inBook($1($0) ?? $0) }
+        if let server, let place = settledPlace(server, under: wait) {
             seek(to: place, cause: progressStore.record(for: server.libraryItemId) == nil ? .reload : .sync)
         }
         // At the end, stopped there under the hold: finished now, as the
@@ -464,11 +461,15 @@ public final class PlayerEngine {
         if wait.saveAsked { requestSync() }
     }
 
-    /// The server's place for a held book, where it stands and is not the
-    /// place the hold began at: another device's news.
-    private func news(_ server: MediaProgress, under wait: Unsettled) -> Double? {
+    /// Where a held book stands once the server has said: nil where the
+    /// server's place is no news (it is not the one the hold began at,
+    /// nor this device's own word), and the player's place stands; else
+    /// the server's, with each move made under the hold made again from
+    /// where the one before left it, within the book. `settle` and the
+    /// close of a held session both ask here.
+    private func settledPlace(_ server: MediaProgress, under wait: Unsettled) -> Double? {
         guard serverStands(server, readAfterSending: true), abs(server.currentTime - wait.loadedAt) > 1 else { return nil }
-        return server.currentTime
+        return wait.moves.reduce(server.currentTime) { inBook($1($0) ?? $0) }
     }
 
     private func serverStands(_ server: MediaProgress, readAfterSending: Bool = false) -> Bool {
@@ -1161,6 +1162,8 @@ public final class PlayerEngine {
     /// sessions. Entries are marked synced only after a 2xx.
     private func syncProgress(finished: Bool) async {
         guard let item = loadedItem, duration > 0, let record = saveLocal(finished: finished) else { return }
+        // A place already sent, with nothing heard since: nothing to say.
+        guard record.pendingSync || journal?.unsynced(itemID: item.id).isEmpty == false else { return }
         let svc = service()
         do {
             var sessionSynced = false
@@ -1303,13 +1306,15 @@ public final class PlayerEngine {
                 // Read only now: the sync that was in flight has marked
                 // what it sent, and counted here as well it would be
                 // sent, and added, a second time.
-                // A close sets the book's place. Held, it is the server's
-                // where that is news, and where the hold has settled
-                // since, that.
+                // A close sets the book's place. Held, it is the one the
+                // hold would settle on, and where it has settled since,
+                // that.
                 var place = position
                 if let held {
-                    if let copy = try? await svc.me().progressByItem[item.id], let news = self?.news(copy, under: held) { place = news }
+                    if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
                     if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
+                    // So that the server saying it back is not taken for news.
+                    self?.progressStore.noteSent(itemId: item.id, place: place)
                 }
                 let pending = journal?.unsynced(itemID: item.id).filter { $0.sessionID == session.id } ?? []
                 let body = SessionCloseBody(currentTime: place, timeListened: pending.reduce(heard) { $0 + $1.listened }, duration: length)

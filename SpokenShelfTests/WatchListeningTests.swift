@@ -713,6 +713,23 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertGreaterThan(close["timeListened"] as? Double ?? 0, 1)
     }
 
+    /// Finished here and on the server, opened again at its end: once its
+    /// session opened, its place was sent again.
+    func test_aFinishedBookOpenedAgainAtItsEndSendsNothing() async throws {
+        let id = try await downloadedBook()
+        let item = try XCTUnwrap(listening.downloads.cachedItem(for: id))
+        try await LibraryService(client: auth.client).updateProgress(
+            itemId: id, update: MediaProgressUpdate(duration: item.duration, currentTime: item.duration, progress: 1, isFinished: true))
+        listening.player.progressStore.save(itemId: id, duration: item.duration, currentTime: item.duration, isFinished: true, pendingSync: false)
+        LatePlayURLProtocol.paths = ["play", "sync"]
+        LatePlayURLProtocol.delay = 0.5
+        LatePlayURLProtocol.bodies = [:]
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        await listening.player.load(item: item)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertNil(LatePlayURLProtocol.bodies["sync"])
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {

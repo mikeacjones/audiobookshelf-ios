@@ -208,3 +208,179 @@ private final class OneBookServer: @unchecked Sendable {
         return (status, Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""currentTime": 10,"#, with: #""currentTime": \#(place),"#).utf8))
     }
 }
+
+/// A server streaming books of 224 s in two files, sessions "s1", "s2"...
+/// opened at the book's one place, which a report or a close sets; with
+/// one-shot delays for `/api/me`, `/play` and a sync.
+private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var place: [String: Double] = [:]
+    nonisolated(unsafe) static var stamp: [String: Int64] = [:]
+    nonisolated(unsafe) static var delays: [String: TimeInterval] = [:]
+    nonisolated(unsafe) static var opened = 0
+    nonisolated(unsafe) static var sessionBook: [String: String] = [:]
+    static let lock = NSLock()
+
+    static func reset() {
+        lock.withLock {
+            place = ["book-1": 10, "book-2": 10]
+            stamp = ["book-1": PlaybackProgressStore.nowMillis(), "book-2": PlaybackProgressStore.nowMillis()]
+            delays = [:]; opened = 0; sessionBook = [:]
+        }
+    }
+
+    static func move(_ id: String, to time: Double) { lock.withLock { place[id] = time; stamp[id] = PlaybackProgressStore.nowMillis() } }
+    static func delay(_ kind: String, by seconds: TimeInterval) { lock.withLock { delays[kind] = seconds } }
+
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HeldPlaceServer.self]
+        return URLSession(configuration: config)
+    }()
+
+    static func item(_ id: String) -> ShelfCore.LibraryItem {
+        try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: book(id))
+    }
+
+    private static func book(_ id: String) -> Data {
+        Data(#"{"id": "\#(id)", "libraryId": "lib", "mediaType": "book", "addedAt": 0, "media": {"id": "m-\#(id)", "metadata": {"title": "Book"}, "duration": 224}}"#.utf8)
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let path = request.url?.path ?? ""
+        let parts = request.url?.pathComponents ?? []
+        let time = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["currentTime"] as? Double
+        var delay: TimeInterval = 0
+        var answer: @Sendable () -> (Int, Data) = { (200, Data("{}".utf8)) }
+        Self.lock.withLock {
+            let kind = path == "/api/me" ? "me" : parts.last ?? ""
+            delay = Self.delays.removeValue(forKey: kind) ?? 0
+            if path == "/api/me" {
+                answer = {
+                    let (p, s) = Self.lock.withLock { (Self.place["book-1"] ?? 0, Self.stamp["book-1"] ?? 0) }
+                    return (200, Data(#"{"id":"u","username":"u","mediaProgress":[{"id":"p","libraryItemId":"book-1","duration":224,"progress":0,"currentTime":\#(p),"isFinished":false,"lastUpdate":\#(s)}]}"#.utf8))
+                }
+            } else if kind == "play" {
+                Self.opened += 1
+                let id = parts[3], n = Self.opened
+                Self.sessionBook["s\(n)"] = id
+                answer = {
+                    let (p, s) = Self.lock.withLock { (Self.place[id] ?? 0, Self.stamp[id] ?? 0) }
+                    return (200, Data("""
+                    {"id": "s\(n)", "libraryItemId": "\(id)", "displayTitle": "Book", "duration": 224, "playMethod": 0,
+                     "serverVersion": "2.38.0", "currentTime": \(p), "startedAt": \(s),
+                     "audioTracks": [{"index": 1, "duration": 112, "contentUrl": "/api/items/\(id)/file/1", "startOffset": 0},
+                                     {"index": 2, "duration": 112, "contentUrl": "/api/items/\(id)/file/2", "startOffset": 112}]}
+                    """.utf8))
+                }
+            } else if parts.count > 3, parts[2] == "items" {
+                let id = parts[3]
+                answer = { (200, Self.book(id)) }
+            } else if kind == "sync" || kind == "close" {
+                let sid = parts[3]
+                answer = {
+                    Self.lock.withLock { if let time, let id = Self.sessionBook[sid] { Self.place[id] = time; Self.stamp[id] = PlaybackProgressStore.nowMillis() } }
+                    return (200, Data("{}".utf8))
+                }
+            } else if path.hasPrefix("/api/me/progress"), let time {
+                Self.place[parts.last ?? ""] = time
+                Self.stamp[parts.last ?? ""] = PlaybackProgressStore.nowMillis()
+            } else if path.hasSuffix("/local-all") {
+                answer = { (200, Data(#"{"results":[]}"#.utf8)) }
+            } else if parts.count > 3, parts[2] == "session" {
+                answer = { (404, Data()) }
+            }
+        }
+        let respond = answer
+        nonisolated(unsafe) let runLoop = CFRunLoopGetCurrent()
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
+            let (status, data) = respond()
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) {
+                guard let url = self.request.url, let http = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil) else { return }
+                self.client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: data)
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
+            CFRunLoopWakeUp(runLoop)
+        }
+    }
+
+    override func stopLoading() {}
+}
+
+/// A streamed book played again while the server is slow to say where it
+/// stands, and what is done meanwhile.
+@MainActor
+final class HeldPlaceTests: XCTestCase {
+    private var tempDir: URL!
+    private var engine: PlayerEngine!
+
+    override func setUp() async throws {
+        HeldPlaceServer.reset()
+        tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        let clip = try XCTUnwrap(Bundle.main.url(forResource: "demo-audio-pride-and-prejudice", withExtension: "m4a"))
+        let client = APIClient(baseURL: URL(string: "https://held.example.com")!, token: "t", session: HeldPlaceServer.session,
+                               decoder: JSONDecoder(), encoder: JSONEncoder())
+        engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { "t" }, deviceID: "d")
+        engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
+        engine.pauseMarker = PauseMarker(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        engine.smartRewindEnabled = false
+        engine.journal = ProgressJournal(database: try LibraryDatabase(url: tempDir.appendingPathComponent("db.sqlite")))
+        engine.localURLResolver = { _ in clip }
+    }
+
+    override func tearDown() async throws {
+        engine.teardown()
+        await engine.waitForPendingServerCalls()
+        engine = nil
+        try? FileManager.default.removeItem(at: tempDir)
+    }
+
+    private func until(_ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(30)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// Played from 40 and paused; then played again with the server's
+    /// answer to where the book stands 8 s away.
+    private func playedAgainWhileTheServerIsSlow() async {
+        await engine.load(item: HeldPlaceServer.item("book-1"))
+        engine.seek(to: 40)
+        engine.play()
+        await until { engine.isPlaying && engine.currentTime > 41.5 }
+        engine.pause()
+        await engine.waitForPendingServerCalls()
+        HeldPlaceServer.delay("me", by: 8)
+        engine.play()
+    }
+
+    /// Reopened after half a day with the new session answering after
+    /// the old one's close: the skip was made again from the close's own
+    /// place, taken for news.
+    func test_aSkipMadeWhileTheServerIsAskedIsMadeOnceWhenTheStreamIsReopened() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        engine.skipForward(seconds: 30)
+        engine.pause()
+        let skippedTo = engine.currentTime
+        HeldPlaceServer.delay("play", by: 1.5)
+        engine.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        engine.play()
+        await until { engine.isPlaying && engine.session?.id == "s2" }
+        XCTAssertEqual(engine.currentTime, skippedTo, accuracy: 1)
+    }
+
+    /// Another book chosen: the close gave the other device's place
+    /// without the skip made since.
+    func test_anotherBookChosenWhileTheServerIsAskedLeavesTheBookWhereItsMovesTakeIt() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        HeldPlaceServer.move("book-1", to: 150)
+        engine.skipForward(seconds: 30)
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(HeldPlaceServer.lock.withLock { HeldPlaceServer.place["book-1"] ?? 0 }, 180, accuracy: 1)
+    }
+}
