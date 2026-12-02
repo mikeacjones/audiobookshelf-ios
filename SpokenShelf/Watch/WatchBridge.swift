@@ -118,19 +118,33 @@ final class WatchStorageOnPhone {
         case waiting
         case downloading
         case onWatch
-        /// Asked for and turned down, with the watch's reason.
+        /// Asked for and turned down, or its download there failed, with
+        /// the watch's reason.
         case refused(String)
     }
 
     func state(of id: String) -> BookState {
-        if let book = report?.books.first(where: { $0.id == id }), !requests.unwanted.contains(id) {
-            return book.isComplete ? .onWatch : .downloading
-        }
-        guard let wanted = requests.wanted.first(where: { $0.id == id }) else { return .notOnWatch }
+        let book = requests.unwanted.contains(id) ? nil : report?.books.first { $0.id == id }
+        if book?.isComplete == true { return .onWatch }
+        let wanted = requests.wanted.first { $0.id == id }
         // Refused, if that is the watch's answer to this asking and not
-        // to an earlier one.
-        if let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
-        return .waiting
+        // to an earlier one: it could not take the book, or its download
+        // there failed. Of a book on the watch that the phone did not
+        // ask for, a refusal can only be a failed download.
+        if let refusal = report?.refused[id], wanted.map({ $0.asked == refusal.asked }) ?? (book != nil) { return .refused(refusal.reason) }
+        // Asked again (Retry) and not acted on yet: waiting, like any
+        // asking the watch has not got to.
+        if book != nil { return (wanted?.asked ?? 0) > (report?.carriedOut ?? 0) ? .waiting : .downloading }
+        return wanted == nil ? .notOnWatch : .waiting
+    }
+
+    /// How far the watch has got with downloading a book, 0 to 1, if it
+    /// said so in the last ten seconds. An older figure is not shown at
+    /// all: the watch may have gone out of reach, and its download moves
+    /// on without telling the phone.
+    func progress(of id: String, now: Date = .now) -> Double? {
+        guard let heardAt, now.timeIntervalSince(heardAt) < 10 else { return nil }
+        return report?.books.first { $0.id == id }?.progress
     }
 
     /// Books asked for that the watch does not hold yet, oldest first.
@@ -570,9 +584,9 @@ enum WatchAccount {
 #if DEBUG
 /// A stand-in for the watch, for UI tests of the phone's side: the real
 /// watch end of the link, with the least behind it that answers as a
-/// watch would. A book asked for is "downloading" for a moment and then
-/// held, at 250 MB; one that would pass the limit is refused, with a
-/// reason; one asked off is let go.
+/// watch would. A book asked for is "downloading" (40 percent of the
+/// way) for a moment and then held, at 250 MB; one that would pass the
+/// limit is refused, with a reason; one asked off is let go.
 @MainActor
 final class PretendWatch {
     private let link: WatchSideLink
@@ -619,7 +633,8 @@ final class PretendWatch {
     }
 
     private func report() {
-        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done) }
+        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done,
+                                                        progress: $0.value.done ? nil : 0.4) }
         link.send(storage: WatchStorageReport(books: books, policy: link.requests.policy ?? WatchStoragePolicy(), refused: refused, carriedOut: carriedOut))
     }
 }

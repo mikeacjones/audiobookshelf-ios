@@ -69,6 +69,9 @@ final class AppModel {
     var addingToList: LibraryItem?
     /// The book whose match is being fixed, while that sheet is up.
     var fixingMatch: LibraryItem?
+    /// The player or a sheet is up, over whatever page the tabs show.
+    /// Every full-screen cover and sheet `AppShell` presents belongs here.
+    var coversPages: Bool { isPlayerPresented || isSettingsPresented || addingToList != nil || fixingMatch != nil }
     /// Showing how to put the app on a paired watch that lacks it.
     var isExplainingWatchInstall = false
     /// Whether the account may add files to the server, covers among

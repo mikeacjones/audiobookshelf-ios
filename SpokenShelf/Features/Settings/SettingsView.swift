@@ -699,7 +699,12 @@ private struct WatchStorageSettingsView: View {
                 }
                 ForEach(held) { book in
                     LabeledContent {
-                        Text(book.isComplete ? WatchStorageReport.size(book.bytes) : "Downloading")
+                        switch storage.state(of: book.id) {
+                        case .refused(let reason): Text(reason).foregroundStyle(.orange)
+                        case .onWatch: Text(WatchStorageReport.size(book.bytes))
+                        case .waiting: Text("Waiting for your watch")
+                        default: Text("Downloading")
+                        }
                     } label: {
                         Text(book.title)
                         // Why it is there, when the listener did not

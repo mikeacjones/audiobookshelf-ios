@@ -57,22 +57,27 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         /// What it takes, or will take once its download is done.
         public var bytes: Int64
         public var isComplete: Bool
+        /// How far an unfinished download has got, 0 to 1. Nil when it is
+        /// complete, and always from a 1.1.2 watch, which does not say.
+        public var progress: Double?
 
-        public init(id: String, title: String, bytes: Int64, isComplete: Bool) {
+        public init(id: String, title: String, bytes: Int64, isComplete: Bool, progress: Double? = nil) {
             self.id = id
             self.title = title
             self.bytes = bytes
             self.isComplete = isComplete
+            self.progress = progress
         }
     }
 
     /// Largest first.
     public var books: [Book]
     public var policy: WatchStoragePolicy
-    /// An asking the watch could not meet, and why in a sentence (over
-    /// the limit, no room, not found).
+    /// An asking the watch could not meet, or a download that failed
+    /// there, and why in a sentence (over the limit, no room, not found).
     public struct Refusal: Codable, Equatable, Sendable {
-        /// The `WatchRequests.Book.asked` it answers.
+        /// The `WatchRequests.Book.asked` it answers, or 0 for a download
+        /// the listener started on the watch, which no asking numbers.
         public var asked: Int
         public var reason: String
 
@@ -82,7 +87,8 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         }
     }
 
-    /// Books the phone asked for that the watch could not take.
+    /// Books the phone asked for that the watch could not take, and
+    /// books whose download failed there.
     public var refused: [String: Refusal]
     /// Books the phone asked for that the listener has since taken off
     /// the watch there, or that the watch removed as finished, each with
@@ -99,6 +105,21 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         self.refused = refused
         self.dropped = dropped
         self.carriedOut = carriedOut
+    }
+
+    /// The report without the figures of downloads under way, which
+    /// change many times a second: what decides whether a report is
+    /// news. Their size goes too, which follows the bytes received while
+    /// the total is not yet known.
+    public var withoutFigures: WatchStorageReport {
+        var report = self
+        report.books = books.map { book in
+            var book = book
+            book.progress = nil
+            if !book.isComplete { book.bytes = 0 }
+            return book
+        }
+        return report
     }
 
     public var usedBytes: Int64 { books.reduce(0) { $0 + $1.bytes } }

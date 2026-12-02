@@ -61,6 +61,30 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertTrue(storage.waiting.isEmpty)
     }
 
+    func test_theWatchsProgressIsShownOnlyWhileItIsFresh() {
+        storage.heard(WatchStorageReport(books: [.init(id: "a", title: "Book a", bytes: 100, isComplete: false, progress: 0.4)],
+                                         policy: storage.policy))
+        XCTAssertEqual(storage.progress(of: "a", now: Date().addingTimeInterval(8)), 0.4)
+        XCTAssertNil(storage.progress(of: "a", now: Date().addingTimeInterval(11)), "the watch has gone quiet: no figure, not an old one")
+    }
+
+    func test_aDownloadThatStoppedOnTheWatchShowsAsRefusedWithWhy() {
+        storage.send(item("a"))
+        storage.heard(report([("a", false)], refused: ["a": .init(asked: asked("a"), reason: "The download failed")]))
+        XCTAssertEqual(storage.state(of: "a"), .refused("The download failed"))
+        storage.send(item("a"))
+        XCTAssertEqual(storage.state(of: "a"), .waiting, "Retry: the refusal was of the earlier asking, and the watch has not acted on this one")
+        storage.heard(report([("a", false)]))
+        XCTAssertEqual(storage.state(of: "a"), .downloading, "until it has")
+    }
+
+    /// Started on the watch itself, then failed: not shown as running, nor
+    /// as on the watch.
+    func test_aDownloadStartedOnTheWatchThatFailedShowsAsRefused() {
+        storage.heard(report([("a", false)], refused: ["a": .init(asked: 0, reason: "The download failed")]))
+        XCTAssertEqual(storage.state(of: "a"), .refused("The download failed"))
+    }
+
     func test_whatWasAskedForIsKeptAcrossLaunches() {
         storage.send(item("a"))
         storage.setPolicy(WatchStoragePolicy(limitBytes: nil, removesFinished: false))

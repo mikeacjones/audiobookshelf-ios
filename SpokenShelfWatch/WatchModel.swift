@@ -155,10 +155,12 @@ final class WatchModel {
         reportStorage()
     }
 
-    /// The last report sent, so that a download's progress, which
-    /// changes its record many times a second, does not send one each
-    /// time: the report itself changes only when a book is added,
-    /// finished or removed, or the policy does.
+    /// The last report sent, without its progress figures, so that a
+    /// download's progress, which changes many times a second, does not
+    /// send one each time: a report goes by itself only when a book is
+    /// added, finished or removed, or the policy changes. The figures go
+    /// when the phone asks, which its book page does every two seconds
+    /// while it shows a download to this watch.
     @ObservationIgnored private var lastStorageReport: WatchStorageReport?
 
     /// What a carrying-out of the phone's requests depends on.
@@ -177,8 +179,8 @@ final class WatchModel {
         // time it is back, so the next report goes whatever it says.
         guard link.isPhoneReachable else { lastStorageReport = nil; return }
         let report = listening.storageReport
-        guard evenIfUnchanged || report != lastStorageReport else { return }
-        lastStorageReport = report
+        guard evenIfUnchanged || report.withoutFigures != lastStorageReport else { return }
+        lastStorageReport = report.withoutFigures
         link.send(storage: report)
     }
 

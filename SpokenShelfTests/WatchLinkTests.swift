@@ -406,7 +406,9 @@ final class WatchLinkTests: XCTestCase {
         var heard: [WatchStorageReport] = []
         var asked = 0
         var removed: [String] = []
-        let report = WatchStorageReport(books: [.init(id: "1", title: "Book 1", bytes: 100, isComplete: true)], policy: WatchStoragePolicy())
+        let report = WatchStorageReport(books: [.init(id: "1", title: "Book 1", bytes: 100, isComplete: true),
+                                                .init(id: "2", title: "Book 2", bytes: 300, isComplete: false, progress: 0.4)],
+                                        policy: WatchStoragePolicy())
         phone.onStorage = { heard.append($0) }
         watch.onStorageRequest = { [unowned self] in asked += 1; self.watch.send(storage: report) }
         watch.onRemoveDownload = { removed.append($0) }
@@ -419,6 +421,23 @@ final class WatchLinkTests: XCTestCase {
         phone.removeWatchDownload(id: "1")
         await settle()
         XCTAssertEqual(removed, ["1"])
+    }
+
+    /// A download's figure and, while its total is unknown, its size
+    /// change with every byte: neither makes a report news by itself.
+    func test_aDownloadMovingOnIsNotNewsButOneFinishingIs() {
+        func report(_ bytes: Int64, progress: Double?, complete: Bool = false) -> WatchStorageReport {
+            WatchStorageReport(books: [.init(id: "1", title: "T", bytes: bytes, isComplete: complete, progress: progress)], policy: WatchStoragePolicy())
+        }
+        XCTAssertEqual(report(100, progress: 0.1).withoutFigures, report(900, progress: 0.9).withoutFigures)
+        XCTAssertNotEqual(report(900, progress: 0.9).withoutFigures, report(900, progress: nil, complete: true).withoutFigures)
+    }
+
+    /// Version 1.1.2's watch app says nothing of how far a download has
+    /// got: its books are still read, with no figure.
+    func test_aReportFromAWatchThatSendsNoProgressIsStillRead() throws {
+        let sent = #"{"id":"1","title":"T","bytes":300,"isComplete":false}"#
+        XCTAssertNil(try JSONDecoder().decode(WatchStorageReport.Book.self, from: Data(sent.utf8)).progress)
     }
 
     func test_whatThePhoneAsksForReachesAWatchThatWasAway() async throws {

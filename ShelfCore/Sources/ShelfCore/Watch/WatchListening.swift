@@ -98,17 +98,28 @@ public final class WatchListening {
     // MARK: Storage
 
     /// What is on this watch now: every download, done or under way, with
-    /// the room it takes or has reserved.
+    /// the room it takes or has reserved, and how far one under way has
+    /// got.
     public var storageReport: WatchStorageReport {
-        WatchStorageReport(
+        // A download that failed here is answered as a refusal, with why,
+        // of the asking it was, or of none (0) when the listener started
+        // it here: the phone offers Retry and Cancel, and a new asking
+        // resumes it (`carryOutOnce`).
+        let failed = downloads.records.values.compactMap { record -> (String, WatchStorageReport.Refusal)? in
+            guard record.status == .failed else { return nil }
+            return (record.id, .init(asked: wantedByPhone[record.id] ?? 0, reason: record.lastError ?? "The download failed"))
+        }
+        return WatchStorageReport(
             books: downloads.records.values.map { record in
                 let done = record.status == .completed
                 return .init(id: record.id, title: record.title,
                              bytes: done ? record.downloadedBytes : max(record.totalBytes ?? 0, record.downloadedBytes),
-                             isComplete: done)
+                             isComplete: done, progress: record.isActive ? record.progress : nil)
             },
             policy: storagePolicy,
-            refused: refused,
+            // A turn-down is of a book that is not here: once the listener
+            // has started it on the watch, its download speaks for it.
+            refused: refused.filter { downloads.record(for: $0.key) == nil }.merging(failed) { $1 },
             dropped: dropped,
             carriedOut: carriedOutRevision
         )
@@ -158,6 +169,9 @@ public final class WatchListening {
 
     private func carryOutOnce(_ requests: WatchRequests) async {
         let wanted = Dictionary(requests.wanted.map { ($0.id, $0.asked) }, uniquingKeysWith: { _, later in later })
+        // Asked anew for a book whose download failed here: the phone's
+        // Retry.
+        let retried = requests.wanted.filter { downloads.record(for: $0.id)?.status == .failed && wantedByPhone[$0.id] != $0.asked }
         // Remembered for as long as the book is here, not only while
         // these requests ask for it: the phone may be on another account
         // for now, and a book taken off here meanwhile must still be
@@ -186,6 +200,7 @@ public final class WatchListening {
         // Without a sign-in nothing can be fetched; the requests are not
         // counted as carried out, and are when there is one.
         guard case .signedIn = auth.state else { return }
+        for book in retried { await download(bookID: book.id) }
         for book in requests.wanted
         where downloads.record(for: book.id) == nil && refused[book.id]?.asked != book.asked && dropped[book.id] != book.asked {
             log.record("Asked for by the phone: \(book.title)")
