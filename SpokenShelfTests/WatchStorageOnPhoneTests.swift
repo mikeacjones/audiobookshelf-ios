@@ -58,7 +58,7 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         XCTAssertTrue(storage.isUpToDate)
         storage.heard(report([("a", true)]))
         XCTAssertEqual(storage.state(of: "a"), .onWatch)
-        XCTAssertTrue(storage.waiting.isEmpty)
+        XCTAssertEqual(storage.books.map(\.id), ["a"], "listed once, whatever its state")
     }
 
     func test_theWatchsProgressIsShownOnlyWhileItIsFresh() {
@@ -125,7 +125,7 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         let first = asked("big")
         storage.heard(report([], refused: ["big": .init(asked: first, reason: "Over the watch's limit of 2 GB.")]))
         XCTAssertEqual(storage.state(of: "big"), .refused("Over the watch's limit of 2 GB."))
-        XCTAssertEqual(storage.waiting.map(\.id), ["big"], "still listed, with its reason")
+        XCTAssertEqual(storage.books.map(\.id), ["big"], "still listed, with its reason")
 
         let before = published.count
         storage.send(item("big"))              // Try Sending Again
@@ -314,6 +314,55 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         storage.clear()
         XCTAssertTrue(make().fromLists.isEmpty)
         XCTAssertTrue(make().skipped.isEmpty)
+    }
+
+    /// Settings' one list: turned down first, then on their way, then
+    /// on the watch, largest first. A book asked off is not listed.
+    func test_theBooksAreOneListTurnedDownFirstThenOnTheirWayThenOnTheWatch() {
+        for id in ["waiting", "refused", "fetching", "gone"] { storage.send(item(id)) }
+        let books: [WatchStorageReport.Book] = [
+            .init(id: "small", title: "small", bytes: 100, isComplete: true),
+            .init(id: "large", title: "large", bytes: 300, isComplete: true),
+            .init(id: "fetching", title: "fetching", bytes: 200, isComplete: false),
+            .init(id: "gone", title: "gone", bytes: 100, isComplete: true),
+        ]
+        let refusal = WatchStorageReport.Refusal(asked: asked("refused"), reason: "No room")
+        storage.heard(WatchStorageReport(books: books, policy: storage.policy, refused: ["refused": refusal], carriedOut: storage.requests.revision))
+        storage.send(item("later"))
+        storage.remove("gone")
+        XCTAssertEqual(storage.books.map(\.id), ["refused", "fetching", "waiting", "later", "large", "small"])
+    }
+
+    func test_theRoomLeftIsCountedAgainstTheLimitOnceTheWatchHasReported() {
+        XCTAssertNil(storage.room, "nothing before the watch has reported")
+        storage.heard(report([]))
+        XCTAssertEqual(storage.room, "2 GB left of 2 GB")
+        storage.setPolicy(WatchStoragePolicy(limitBytes: nil))
+        storage.heard(WatchStorageReport(books: [.init(id: "a", title: "a", bytes: 1_500_000_000, isComplete: true)], policy: storage.policy,
+                                         carriedOut: storage.requests.revision))
+        XCTAssertEqual(storage.room, "1.5 GB used", "with no limit, only what is used")
+    }
+
+    /// Add Books: a tap asks, a second takes back an asking the watch has
+    /// not met; a book it holds or is fetching is not taken off.
+    func test_aTapInAddBooksAsksOrTakesBackButLeavesABookTheWatchHasOrIsFetching() {
+        storage.toggle(item("a"))
+        XCTAssertEqual(storage.state(of: "a"), .waiting)
+        storage.toggle(item("a"))
+        XCTAssertEqual(storage.state(of: "a"), .notOnWatch, "waiting: taken back")
+
+        storage.toggle(item("big"))
+        storage.heard(report([], refused: ["big": .init(asked: asked("big"), reason: "No room")]))
+        storage.toggle(item("big"))
+        XCTAssertEqual(storage.state(of: "big"), .notOnWatch, "turned down: taken back")
+
+        storage.toggle(item("b"))
+        storage.toggle(item("c"))
+        storage.heard(report([("b", false), ("c", true)]))
+        storage.toggle(item("b"))
+        storage.toggle(item("c"))
+        XCTAssertEqual(storage.state(of: "b"), .downloading)
+        XCTAssertEqual(storage.state(of: "c"), .onWatch)
     }
 }
 

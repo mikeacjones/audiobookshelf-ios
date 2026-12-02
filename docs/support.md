@@ -63,7 +63,9 @@ On the iPhone, touch and hold the book, or open the menu on its page, and
 choose "Download to Apple Watch". Your watch downloads it from your server
 when SpokenShelf is next open there. A series has "Download Unplayed to
 Apple Watch" in its menu. For a playlist or collection, "Keep on Apple
-Watch" keeps its next unfinished book on your watch.
+Watch" keeps its next unfinished book on your watch. You can also add
+books and lists in Settings: under Downloads, tap Apple Watch, then "Add
+Books…" or "Add List…".
 
 **How do I take a book off my watch?**
 Choose "Remove from Apple Watch" from the same menu, or "Cancel Download to

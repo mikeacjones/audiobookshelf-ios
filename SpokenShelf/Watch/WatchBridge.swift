@@ -147,10 +147,44 @@ final class WatchStorageOnPhone {
         return report?.books.first { $0.id == id }?.progress
     }
 
-    /// Books asked for that the watch does not hold yet, oldest first.
-    var waiting: [WatchRequests.Book] {
-        let held = Set(report?.books.map(\.id) ?? [])
-        return requests.wanted.filter { !held.contains($0.id) }
+    /// Every book the watch holds or has been asked for, as Settings lists
+    /// them: those it could not take first, then those on their way
+    /// (oldest asking first), then those on it, largest first.
+    var books: [WatchStorageReport.Book] {
+        let held = report?.books ?? []
+        let asked = requests.wanted.filter { book in !held.contains { $0.id == book.id } }
+            .map { WatchStorageReport.Book(id: $0.id, title: $0.title, bytes: 0, isComplete: false) }
+        func rank(_ book: WatchStorageReport.Book) -> Int {
+            switch state(of: book.id) {
+            case .refused: 0
+            case .onWatch: 2
+            default: 1
+            }
+        }
+        return (held.filter { !requests.unwanted.contains($0.id) } + asked).sorted { rank($0) < rank($1) }
+    }
+
+    /// "1.2 GB left of 2 GB", or with no limit "1.2 GB used"; nil until
+    /// the watch has reported. What is left is counted in the binary
+    /// gigabytes the limits are named in, so an empty watch has "2 GB
+    /// left of 2 GB".
+    var room: String? {
+        guard let used = report?.usedBytes else { return nil }
+        guard let limit = policy.limitBytes else { return "\(WatchStorageReport.size(used)) used" }
+        return "\(ByteCountFormatter.string(fromByteCount: max(limit - used, 0), countStyle: .binary)) left of \(WatchStorageReport.limitName(limit))"
+    }
+
+    /// A tap in Add Books: asks for a book not asked for, and takes back
+    /// an asking the watch has not met (waiting, or turned down). A book
+    /// the watch holds or is fetching stays: taking it off is a deliberate
+    /// swipe or Edit on the page beneath, and a stray tap in a picker
+    /// should not cost a long download.
+    func toggle(_ item: LibraryItem) {
+        switch state(of: item.id) {
+        case .notOnWatch: send(item)
+        case .waiting, .refused: remove(item.id)
+        case .downloading, .onWatch: break
+        }
     }
 
     /// The limit and finished-book rule in force, as far as the phone

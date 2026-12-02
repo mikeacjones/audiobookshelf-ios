@@ -82,6 +82,20 @@ struct SettingsView: View {
                     }
                     NavigationLink("Storage") { StorageView() }
                         .accessibilityIdentifier("settings.storage")
+                    // With a paired watch that has the app, or one heard from.
+                    let watch = model.watchStorage
+                    if watch.hasWatchApp || watch.report != nil || watch.hasPairedWatch {
+                        NavigationLink { WatchStorageSettingsView() } label: {
+                            LabeledContent("Apple Watch") {
+                                if watch.needsWatchApp {
+                                    Text("Not installed")
+                                } else if watch.report != nil {
+                                    Text("^[\(watch.books.filter { watch.state(of: $0.id) == .onWatch }.count) book](inflect: true)")
+                                }
+                            }
+                        }
+                        .accessibilityIdentifier("settings.watch")
+                    }
                 } header: {
                     Text("Downloads")
                 } footer: {
@@ -137,13 +151,6 @@ struct SettingsView: View {
                 }
 
                 ServerSection()
-                // With a paired watch that has the app, or one heard from.
-                if model.watchStorage.hasWatchApp || model.watchStorage.report != nil || model.watchStorage.hasPairedWatch {
-                    Section {
-                        NavigationLink("Apple Watch") { WatchStorageSettingsView() }
-                            .accessibilityIdentifier("settings.watch")
-                    }
-                }
 
                 Section {
                     LabeledContent("Version", value: Self.version)
@@ -633,16 +640,22 @@ enum DiagnosticsExport {
 }
 
 /// Everything about the Apple Watch's books, from the phone: what is on
-/// it, what is on its way, the room it may take and what happens to
-/// finished books. The watch does the work when its app next runs; this
-/// page says what it last reported and what is still waiting.
+/// it or on its way, adding books and lists, the room it may take and
+/// what happens to finished books. The watch does the work when its app
+/// next runs; this page says what it last reported and what is still
+/// waiting.
 private struct WatchStorageSettingsView: View {
     @Environment(AppModel.self) private var model
+    /// When the watch was last asked how far it has got: a figure older
+    /// than ten seconds by this is no longer shown.
+    @State private var now = Date()
 
     var body: some View {
         let storage = model.watchStorage
         let report = storage.report
         let policy = storage.policy
+        let books = storage.books
+        let kept = model.watchLists.listIDs.compactMap { model.bookLists.list(id: $0) }
         ThemedForm {
             if storage.needsWatchApp {
                 Section {
@@ -653,6 +666,48 @@ private struct WatchStorageSettingsView: View {
                 } footer: {
                     Text("What you choose below is kept, and the watch acts on it once the app is there.")
                 }
+            }
+            Section("On Apple Watch") {
+                if books.isEmpty {
+                    Text("No books on your Apple Watch.").foregroundStyle(.secondary)
+                }
+                ForEach(books) { book in
+                    LabeledContent {
+                        switch storage.state(of: book.id) {
+                        case .refused(let reason): Text(reason).foregroundStyle(.orange)
+                        case .onWatch: Text(WatchStorageReport.size(book.bytes))
+                        case .downloading: Text(storage.progress(of: book.id, now: now).map { "Downloading \(Int($0 * 100))%" } ?? "Downloading")
+                        default: Text("Waiting")
+                        }
+                    } label: {
+                        Text(book.title)
+                        // Why it is there, when the listener did not
+                        // send it themselves.
+                        if storage.fromLists.contains(book.id) { Text("From a kept list") }
+                    }
+                    .accessibilityIdentifier("watch.settings.held")
+                }
+                // Swipe, or Edit: removing is never only a swipe.
+                .onDelete { offsets in offsets.map { books[$0].id }.forEach(storage.remove) }
+                NavigationLink("Add Books…") { WatchBookPicker() }
+                    .accessibilityIdentifier("watch.settings.addBooks")
+            }
+            Section {
+                ForEach(kept) { list in
+                    LabeledContent(list.name, value: list.kind == .playlist ? "Playlist" : "Collection")
+                        .accessibilityIdentifier("watch.settings.list")
+                }
+                .onDelete { offsets in offsets.map { kept[$0] }.forEach { model.keepOnWatch($0, false) } }
+                NavigationLink("Add List…") { WatchListPicker() }
+                    .accessibilityIdentifier("watch.settings.addList")
+                Picker("Keep from Each", selection: Binding(get: { model.watchLists.extra }, set: { model.watchLists.extra = $0 })) {
+                    ForEach(WatchListSync.extraChoices, id: \.self) { Text(WatchListSync.name(extra: $0)).tag($0) }
+                }
+                .accessibilityIdentifier("watch.settings.listDepth")
+            } header: {
+                Text("Lists Kept on Apple Watch")
+            } footer: {
+                Text(model.watchLists.explanation)
             }
             Section {
                 if let report { LabeledContent("Used", value: WatchStorageReport.size(report.usedBytes)) }
@@ -668,85 +723,130 @@ private struct WatchStorageSettingsView: View {
                     storage.setPolicy(WatchStoragePolicy(limitBytes: policy.limitBytes, removesFinished: on))
                 }))
                 .accessibilityIdentifier("watch.settings.removeFinished")
+            } header: {
+                Text("Storage")
             } footer: {
                 Text(storage.isUpToDate
                      ? "Your watch downloads books itself, over its own connection."
                      : "Your watch has not acted on your latest changes yet. It does when SpokenShelf is next open on it.")
             }
-            let kept = model.watchLists.listIDs.compactMap { model.bookLists.list(id: $0) }
-            Section {
-                if kept.isEmpty {
-                    Text("None").foregroundStyle(.secondary)
-                }
-                ForEach(kept) { list in
-                    LabeledContent(list.name, value: list.kind == .playlist ? "Playlist" : "Collection")
-                        .accessibilityIdentifier("watch.settings.list")
-                }
-                .onDelete { offsets in offsets.map { kept[$0] }.forEach { model.keepOnWatch($0, false) } }
-                Picker("Keep from Each", selection: Binding(get: { model.watchLists.extra }, set: { model.watchLists.extra = $0 })) {
-                    ForEach(WatchListSync.extraChoices, id: \.self) { Text(WatchListSync.name(extra: $0)).tag($0) }
-                }
-                .accessibilityIdentifier("watch.settings.listDepth")
-            } header: {
-                Text("Lists Kept on Apple Watch")
-            } footer: {
-                Text(model.watchLists.explanation)
-            }
-            Section("On the Watch") {
-                let held = (report?.books ?? []).filter { !storage.requests.unwanted.contains($0.id) }
-                if held.isEmpty {
-                    Text(report == nil ? "Your watch has not reported yet." : "No books are on the watch.").foregroundStyle(.secondary)
-                }
-                ForEach(held) { book in
-                    LabeledContent {
-                        switch storage.state(of: book.id) {
-                        case .refused(let reason): Text(reason).foregroundStyle(.orange)
-                        case .onWatch: Text(WatchStorageReport.size(book.bytes))
-                        case .waiting: Text("Waiting for your watch")
-                        default: Text("Downloading")
-                        }
-                    } label: {
-                        Text(book.title)
-                        // Why it is there, when the listener did not
-                        // send it themselves.
-                        if storage.fromLists.contains(book.id) { Text("From a kept list") }
-                    }
-                    .accessibilityIdentifier("watch.settings.held")
-                }
-                // Swipe, or Edit: removing is never only a swipe.
-                .onDelete { offsets in offsets.map { held[$0].id }.forEach(storage.remove) }
-            }
-            let waiting = storage.waiting
-            if !waiting.isEmpty {
-                Section {
-                    ForEach(waiting) { book in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(book.title)
-                            if case .refused(let reason) = storage.state(of: book.id) {
-                                Text(reason).font(.footnote).foregroundStyle(.orange)
-                            } else {
-                                Text(storage.fromLists.contains(book.id) ? "From a kept list" : book.author).font(.footnote).foregroundStyle(.secondary)
-                            }
-                        }
-                        .accessibilityIdentifier("watch.settings.waiting")
-                    }
-                    .onDelete { offsets in offsets.map { waiting[$0].id }.forEach(storage.remove) }
-                } header: {
-                    Text("Waiting to Download")
-                } footer: {
-                    Text("Download a book to your watch from its menu: touch and hold a book, or use the menu on its page.")
-                }
-            } else {
-                Section {} footer: {
-                    Text("To put a book on your watch, touch and hold it anywhere in the app, or use the menu on its page, and choose Download to Apple Watch.")
-                }
-            }
         }
         .navigationTitle("Apple Watch")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if storage.report?.books.isEmpty == false || !storage.waiting.isEmpty { EditButton() }
+            if !books.isEmpty || !kept.isEmpty { EditButton() }
         }
         .onAppear { storage.refresh() }
+        .asksWatchForProgress(while: books.contains { storage.state(of: $0.id) == .downloading }, now: $now)
+    }
+}
+
+/// Add Books: the selected library, in progress and Up Next first, to
+/// put on the watch a tap at a time. The page stays open, so several can
+/// be added.
+private struct WatchBookPicker: View {
+    @Environment(AppModel.self) private var model
+    @State private var query = ""
+
+    var body: some View {
+        let cache = model.cache
+        ThemedForm {
+            if query.isEmpty {
+                // Not while searching: the matches start at the top, where
+                // the largest text sizes leave room for little else above
+                // the keyboard.
+                if let room = model.watchStorage.room {
+                    Text(room).foregroundStyle(.secondary).accessibilityIdentifier("watch.add.room")
+                }
+                let home = model.homeSections()
+                let inProgress = home.continueListening
+                let upNext = home.upNext.filter { book in !inProgress.contains { $0.id == book.id } }
+                let shown = Set((inProgress + upNext).map(\.id))
+                section("In Progress", inProgress)
+                section("Up Next", upNext)
+                section("All Books", LibraryQuery.sorted(cache.books.filter { !shown.contains($0.id) }, by: .title, progress: cache.progress))
+            } else {
+                section(nil, cache.searchIndex.search(query).bookIDs.compactMap { cache.book(id: $0) })
+            }
+        }
+        .searchable(text: $query, prompt: "Books")
+        .navigationTitle("Add Books")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func section(_ title: String?, _ books: [LibraryItem]) -> some View {
+        if !books.isEmpty {
+            Section {
+                ForEach(books) { item in
+                    let state = model.watchStorage.state(of: item.id)
+                    let fetched = state == .onWatch || state == .downloading
+                    // Turned down: the watch's reason, as the page beneath shows it.
+                    let detail: Text = if case .refused(let reason) = state {
+                        Text(reason).foregroundStyle(.orange)
+                    } else {
+                        Text(fetched ? "On Apple Watch" : [item.authorName, item.size.map(WatchStorageReport.size) ?? ""].filter { !$0.isEmpty }.joined(separator: " · "))
+                    }
+                    ChoiceRow(title: item.title, detail: detail, checked: state != .notOnWatch) { model.watchStorage.toggle(item) }
+                        .accessibilityIdentifier("watch.add.book")
+                }
+            } header: {
+                if let title { Text(title) }
+            }
+        }
+    }
+}
+
+/// Add List: the selected library's playlists and collections; a tap
+/// keeps one on the watch or stops keeping it, as its own menu does.
+private struct WatchListPicker: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let all = model.bookLists.lists(libraryID: model.cache.selectedLibraryID)
+        ThemedForm {
+            if all.isEmpty {
+                Text("No playlists or collections.").foregroundStyle(.secondary)
+            }
+            ForEach([BookList.Kind.playlist, .collection], id: \.self) { kind in
+                let lists = all.filter { $0.kind == kind }
+                if !lists.isEmpty {
+                    Section(kind == .playlist ? "Playlists" : "Collections") {
+                        ForEach(lists) { list in
+                            let kept = model.isKeptOnWatch(list)
+                            ChoiceRow(title: list.name, detail: Text(list.bookIDs.count == 1 ? "1 book" : "\(list.bookIDs.count) books"),
+                                      checked: kept) { model.keepOnWatch(list, !kept) }
+                                .accessibilityIdentifier("watch.add.list")
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Add List")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// A row of Add Books or Add List: a tap chooses or unchooses, and a
+/// checkmark shows what is chosen.
+private struct ChoiceRow: View {
+    let title: String
+    let detail: Text
+    let checked: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                    detail.font(.footnote).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if checked { Image(systemName: "checkmark").foregroundStyle(.tint).accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .foregroundStyle(.primary)
+        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
