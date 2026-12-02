@@ -17,7 +17,8 @@
 #
 # Every file is the demo library's public-domain Pride and Prejudice clip
 # (SpokenShelf/Demo/SOURCES.md); the other titles are test data, not
-# credits. Every cover is the app's icon. Needs Docker, curl and jq.
+# credits. Every cover is the app's icon. Needs Docker, curl, jq and the
+# bsdtar that macOS has as tar (it reads mtree file lists).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -38,22 +39,24 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
 
 # shellcheck source=scripts/throwaway_containers.sh
 . "$REPO/scripts/throwaway_containers.sh"
-# The books are put together here and copied into the containers, so no
-# server reads or writes anything on this Mac.
-STAGE=$(mktemp -d)
-trap 'remove_run_containers; rm -rf "$STAGE"' EXIT
+trap remove_run_containers EXIT
 
 name() { echo "spokenshelf-live-$$-$1"; }
 
-book() { # server folder file...
-  local dir="$STAGE/$1/$2"; shift 2
-  mkdir -p "$dir"
-  cp "$REPO/SpokenShelf/Assets.xcassets/AppIcon.appiconset/icon-1024.png" "$dir/cover.png"
-  local n=1
+# A book as lines of an mtree file list, which tar turns into an archive
+# of the repository's files under their names in the library; the archive
+# goes straight into the container, so nothing is staged on this Mac.
+book() { # folder file...
+  local dir=$1 n=1; shift
+  entry "$dir/cover.png" "$REPO/SpokenShelf/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
   for f in "$@"; do
-    cp "$AUDIO/$f" "$dir/$(printf '%02d' $n) - $f"
+    entry "$dir/$(printf '%02d' $n) - $f" "$AUDIO/$f"
     n=$((n+1))
   done
+}
+entry() { # path-in-container source
+  # mtree writes a space in a name as \040.
+  printf 'audiobooks/%s type=file mode=0644 contents=%s\n' "${1// /\\040}" "${2// /\\040}"
 }
 
 # Folders are Author/Title or Author/Series/"N - Title", which the server
@@ -61,19 +64,23 @@ book() { # server folder file...
 # files and over ten minutes long: the live tests want a book with three or
 # more files and one longer than ten minutes.
 c=demo-audio-pride-and-prejudice.m4a
-book a "Jane Austen/Pride and Prejudice" $c
-book a "Arthur Conan Doyle/Sherlock Holmes/1 - A Study in Scarlet" $c
-book a "Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes" $c $c $c $c $c $c
-book b "Jane Austen/Emma" $c
-book b "Jane Austen/Persuasion" $c
-book b "Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes" $c $c
+books_a() {
+  book "Jane Austen/Pride and Prejudice" $c
+  book "Arthur Conan Doyle/Sherlock Holmes/1 - A Study in Scarlet" $c
+  book "Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes" $c $c $c $c $c $c
+}
+books_b() {
+  book "Jane Austen/Emma" $c
+  book "Jane Austen/Persuasion" $c
+  book "Arthur Conan Doyle/Sherlock Holmes/3 - The Adventures of Sherlock Holmes" $c $c
+}
 
 for s in a b; do
   # The sign-in rate limit (40 requests per 10 minutes by default) is
   # lifted: test runs sign in far more often than a person does.
   docker create --name "$(name $s)" --label "$RUN" -p 127.0.0.1::80 \
     -e RATE_LIMIT_AUTH_MAX=0 "$IMAGE" >/dev/null
-  docker cp "$STAGE/$s/." "$(name $s):/audiobooks"
+  { echo '#mtree'; "books_$s"; } | tar -cf - @- | docker cp - "$(name $s):/"
 done
 docker start "$(name a)" "$(name b)" >/dev/null
 URL_A="http://$(docker port "$(name a)" 80/tcp | head -1)"
