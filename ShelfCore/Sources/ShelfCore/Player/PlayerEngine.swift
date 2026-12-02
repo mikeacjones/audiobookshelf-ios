@@ -1300,7 +1300,11 @@ public final class PlayerEngine {
         // position and is the last thing the server hears.
         syncRequested = false
         let inFlight = syncTask
+        let earlier = closeTask
         closeTask = Task { [weak self] in
+            // After the close before it, which is cancelled with this one:
+            // a sign-out drops every close still on its way.
+            await withTaskCancellationHandler { await earlier?.value } onCancel: { earlier?.cancel() }
             await inFlight?.value
             // A close sets the book's place. Held, it is the one the hold
             // would settle on, and where it has settled since, that.

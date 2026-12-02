@@ -469,6 +469,29 @@ final class HeldPlaceTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.host == "held-b.example.com" || $0.auth == "Bearer t2" }, "\(requests)")
     }
 
+    /// Another book's session opened after the close began, and then the
+    /// sign-out: only the newest close was dropped, and the first went on
+    /// under the account signed in next.
+    func test_everyCloseStillOnItsWayIsDroppedOnSignOut() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        HeldPlaceServer.delay("me", by: 3)
+        await engine.load(item: HeldPlaceServer.item("book-2"))
+        engine.teardown(signingOut: true)
+        signIn(nil)
+        let progress = tempDir.appendingPathComponent("progress")
+        try FileManager.default.removeItem(at: progress)
+        try await Task.sleep(for: .seconds(1))
+        signIn("t2")
+        client = clientFor("held-b.example.com")
+        await engine.waitForPendingServerCalls()
+        // Past the first close's read of the server, had it gone on.
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: progress.path), "nothing kept of the erased account")
+        let requests = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests }
+        XCTAssertFalse(requests.contains { $0.host == "held-b.example.com" || $0.auth == "Bearer t2" }, "\(requests)")
+    }
+
     /// The account's token renewed while the close waited on the server:
     /// the same account, whose close was dropped, its place and what was
     /// heard lost.
