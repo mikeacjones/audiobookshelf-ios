@@ -553,7 +553,10 @@ final class DemoUITests: XCTestCase {
         app.launch()
         let shelf = app.element("shelf.continue")
         XCTAssertTrue(shelf.waitForExistence(timeout: 15))
-        let width = app.windows.firstMatch.frame.width
+        // The width beside the tabs where they are a rail at the side
+        // (iPhone Duo's outer display), else the window's.
+        let window = app.windows.firstMatch.frame, tabs = app.tab("Home").frame
+        let width = tabs.minX > window.midX ? tabs.minX : window.width
         func frames() -> (CGRect, CGRect) { (shelf.buttons.element(boundBy: 0).frame, shelf.buttons.element(boundBy: 1).frame) }
         XCTAssertGreaterThanOrEqual(shelf.buttons.count, 2)
         var (first, second) = frames()

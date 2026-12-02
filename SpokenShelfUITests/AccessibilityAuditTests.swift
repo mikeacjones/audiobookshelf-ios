@@ -17,6 +17,10 @@ final class AccessibilityAuditTests: XCTestCase {
     /// `testLargestTextSizeScreens` instead, by screenshot.
     static let auditTypes: XCUIAccessibilityAuditType = [.contrast, .elementDetection, .hitRegion, .sufficientElementDescription, .trait]
 
+    /// Whether the tabs, toolbar and clock are a rail at the side (iPhone
+    /// Duo's outer display) rather than bars.
+    private var sideRail = false
+
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
         var unplaced: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
@@ -57,8 +61,14 @@ final class AccessibilityAuditTests: XCTestCase {
         // text that was only half under the bar is not.
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
+        // With none of the app's controls in the side rail, the system
+        // clock is alone there and reads to the audit as text with nothing
+        // behind it; with the status bar hidden the player passes.
+        let clockInRail = sideRail && ["Player", "Bookmarks sheet"].contains(screen)
         try app.performAccessibilityAudit(for: .elementDetection) { issue in
-            if issue.element == nil { XCTFail("\(screen): \(issue.compactDescription), also with the page moved") }
+            if issue.element == nil, !clockInRail {
+                XCTFail("\(screen): \(issue.compactDescription), also with the page moved")
+            }
             return true
         }
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: 90)))
@@ -69,6 +79,7 @@ final class AccessibilityAuditTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         try audit(app, "Home")
+        sideRail = app.tab("Home").frame.minX > app.frame.midX
 
         app.tab("Library").tap()
         if !app.element("library.grid").waitForExistence(timeout: 5) { app.tab("Library").tap() }
@@ -117,7 +128,9 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("library.bookmarksButton").tap()
         XCTAssertTrue(app.element("library.bookmarks").waitForExistence(timeout: 5))
         try audit(app, "Bookmarks")
-        app.navigationBars.buttons.firstMatch.tap()
+        // Back by the tab: on iPhone Duo's outer display the back button
+        // is in the side rail, not the navigation bar.
+        app.tab("Library").tap()
         // Lists, a list's page, and the Add to Playlist sheet.
         app.buttons["Lists"].firstMatch.tap()
         XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 5))
@@ -127,7 +140,7 @@ final class AccessibilityAuditTests: XCTestCase {
             aList.tap()
             XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 5))
             try audit(app, "List page")
-            app.navigationBars.buttons.firstMatch.tap()
+            app.tab("Library").tap()
         }
         app.buttons["Books"].firstMatch.tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 5))
