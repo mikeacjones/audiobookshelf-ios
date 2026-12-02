@@ -835,7 +835,7 @@ private struct ChoiceRow: View {
         Button(action: action) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).lineLimit(3)
+                    Text(title)
                     detail.font(.footnote).foregroundStyle(.secondary)
                 }
                 Spacer()
