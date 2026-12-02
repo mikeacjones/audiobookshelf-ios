@@ -39,7 +39,11 @@ public enum TimeFormat {
         return "\(text)×"
     }
 
+    /// "3 minutes ago", or "just now" for under a second ago or a moment
+    /// ahead (a stamp taken as playback stops can be), which the formatter
+    /// would give as "in 0 seconds".
     public static func relative(_ date: Date, now: Date = Date()) -> String {
+        guard now.timeIntervalSince(date) >= 1 else { return "just now" }
         let formatter = RelativeDateTimeFormatter()
         formatter.unitsStyle = .full
         return formatter.localizedString(for: date, relativeTo: now)

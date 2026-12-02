@@ -448,17 +448,25 @@ private struct FontLicenceView: View {
 }
 
 /// Storage: space used, free space, per-book rows with size and last
-/// played, swipe to delete, Remove All.
+/// played, swipe to delete, Select to delete several, Remove All.
 struct StorageView: View {
     @Environment(AppModel.self) private var model
     @Environment(DownloadStore.self) private var downloads
     @Environment(LibraryCache.self) private var cache
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var confirmRemoveAll = false
+    @State private var editMode = EditMode.inactive
+    @State private var selection = Set<String>()
+    @State private var confirmDelete = false
 
     var body: some View {
         let summary = downloads.storageSummary()
         let reclaimable = DownloadCleanup(store: downloads).reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-        ThemedList {
+        let playing = model.playingFromFiles
+        let deletable = summary.books.filter { $0.id != playing }
+        let chosen = deletable.filter { selection.contains($0.id) }
+        let chosenBytes = Self.bytes(chosen.reduce(0) { $0 + $1.bytes })
+        List(selection: editMode.isEditing ? $selection : nil) { Group {
             Section {
                 LabeledContent("Used by Downloads", value: Self.bytes(summary.totalBytes))
                 if let free = summary.freeBytes { LabeledContent("Free on iPhone", value: Self.bytes(free)) }
@@ -471,19 +479,24 @@ struct StorageView: View {
             Section("Books") {
                 ForEach(summary.books) { entry in
                     let item = cache.book(id: entry.id) ?? downloads.cachedItem(for: entry.id)
-                    HStack {
+                    // At the accessibility sizes, beside the selection circle,
+                    // the title needs the row's whole width: the size goes beneath.
+                    let large = typeSize.isAccessibilitySize
+                    (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item?.title ?? entry.title).lineLimit(2)
-                            Text(entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
+                            Text(item?.title ?? entry.title).lineLimit(large ? 3 : 2)
+                            Text(entry.id == playing ? "Playing, pause to delete" : entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
-                        Spacer()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         Text(Self.bytes(entry.bytes)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("storage.book")
+                    .selectionDisabled(entry.id == playing)
                     .swipeActions {
-                        Button("Delete", role: .destructive) {
-                            if let item { model.removeDownload(item) } else { model.downloadManager.remove(id: entry.id) }
+                        if entry.id != playing {
+                            Button("Delete", role: .destructive) { model.removeDownloads([entry.id]) }
                         }
                     }
                 }
@@ -501,8 +514,62 @@ struct StorageView: View {
                         }
                 }
             }
-        }
+        }.themedGroupedRows() }
+        .themedScreen()
+        .environment(\.editMode, $editMode)
         .navigationTitle("Storage")
+        .toolbar {
+            if !deletable.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(editMode.isEditing ? "Done" : "Select") { setEditing(!editMode.isEditing) }
+                        .accessibilityIdentifier("storage.select")
+                }
+            }
+            if editMode.isEditing {
+                ToolbarItem(placement: .bottomBar) {
+                    let all = !chosen.isEmpty && chosen.count == deletable.count
+                    Button(all ? "Deselect All" : "Select All") {
+                        selection = all ? [] : Set(deletable.map(\.id))
+                    }
+                }
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Text(chosen.isEmpty ? LocalizedStringKey("Select Books") : "^[\(chosen.count) book](inflect: true), \(chosenBytes)")
+                        .font(.footnote.monospacedDigit())
+                        // The bar does not grow with the text: shrink rather than cut off.
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
+                        .accessibilityShowsLargeContentViewer()
+                        .accessibilityIdentifier("storage.selected")
+                }
+                .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible, placement: .bottomBar)
+                ToolbarItem(placement: .bottomBar) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                        .disabled(chosen.isEmpty)
+                        .accessibilityIdentifier("storage.delete")
+                        .confirmationDialog("Delete Downloads", isPresented: $confirmDelete) {
+                            Button("^[Delete \(chosen.count) Download](inflect: true)", role: .destructive) {
+                                model.removeDownloads(Set(chosen.map(\.id)))
+                                setEditing(false)
+                            }
+                        } message: {
+                            Text("Frees \(chosenBytes). Your progress and library stay.")
+                        }
+                }
+            }
+        }
+        .onChange(of: deletable.isEmpty) { _, empty in if empty { setEditing(false) } }
+        // A chosen book that starts playing leaves the selection for good,
+        // and a confirmation that counted it closes.
+        .onChange(of: playing) { _, id in
+            if let id, selection.remove(id) != nil { confirmDelete = false }
+        }
+    }
+
+    private func setEditing(_ on: Bool) {
+        selection = []
+        withAnimation { editMode = on ? .active : .inactive }
     }
 
     static func bytes(_ value: Int64) -> String {

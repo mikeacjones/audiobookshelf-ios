@@ -891,11 +891,21 @@ final class AppModel {
     }
 
     func removeDownload(_ item: LibraryItem) {
-        // The book playing from its files keeps them until it is paused.
-        if player.loadedItem?.id == item.id, player.isPlaying, !player.isStreaming {
-            return showToast("Pause the book before removing its download")
+        removeDownloads([item.id])
+    }
+
+    /// The book playing from its downloaded files: they stay until it is
+    /// paused, so neither a delete nor Storage's selection takes them.
+    var playingFromFiles: String? {
+        player.isPlaying && !player.isStreaming ? player.loadedItem?.id : nil
+    }
+
+    func removeDownloads(_ ids: Set<String>) {
+        var ids = ids
+        if let playing = playingFromFiles, ids.remove(playing) != nil {
+            showToast("Pause the book before removing its download")
         }
-        downloadManager.remove(id: item.id)
+        downloadManager.remove(ids: ids)
     }
 
     func pauseDownload(_ item: LibraryItem) {

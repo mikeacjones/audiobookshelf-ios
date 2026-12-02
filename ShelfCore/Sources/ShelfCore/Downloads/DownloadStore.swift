@@ -129,12 +129,16 @@ public final class DownloadStore {
 
     /// Removes the record, its audio files and any resume data together.
     public func remove(id: String) {
-        if let rec = records[id] {
-            removeFiles(for: rec)
-        }
-        removeResumeData(recordID: id)
-        records.removeValue(forKey: id)
+        remove(ids: [id])
+    }
+
+    /// Removes several books, saving the records once.
+    public func remove(ids: Set<String>) {
+        // Records first: an interrupted delete leaves only files no record names, which sweepOrphans deletes.
+        let gone = ids.compactMap { records.removeValue(forKey: $0) }
         persist()
+        for record in gone { removeFiles(for: record) }
+        for id in ids { removeResumeData(recordID: id) }
     }
 
     /// Forgets records without touching any file, for maintenance code that
