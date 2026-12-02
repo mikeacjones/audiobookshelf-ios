@@ -86,6 +86,19 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.storageReport.refused["mine"], .init(asked: 0, reason: "The network connection was lost."))
     }
 
+    /// Turned down when the phone asked, then started on the watch itself:
+    /// the old turn-down no longer stands for it, running or failed.
+    func test_aBookStartedOnTheWatchAfterATurnDownIsReportedByItsDownload() async throws {
+        let id = try await firstBookID()
+        listening.storagePolicy.limitBytes = 1
+        await listening.carryOut(WatchRequests(wanted: [book(id, asked: 1)], revision: 1))
+        XCTAssertNotNil(listening.storageReport.refused[id])
+        listening.downloads.upsert(record(id, .downloading))
+        XCTAssertNil(listening.storageReport.refused[id], "downloading")
+        listening.downloads.upsert(record(id, .failed, lastError: "The network connection was lost."))
+        XCTAssertEqual(listening.storageReport.refused[id], .init(asked: 1, reason: "The network connection was lost."))
+    }
+
     // MARK: What the phone asked for
 
     private func book(_ id: String, asked: Int = 1) -> WatchRequests.Book { .init(id: id, title: "Asked \(id)", author: "Author", asked: asked) }

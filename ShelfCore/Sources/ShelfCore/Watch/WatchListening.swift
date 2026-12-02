@@ -117,7 +117,9 @@ public final class WatchListening {
                              isComplete: done, progress: record.isActive ? record.progress : nil)
             },
             policy: storagePolicy,
-            refused: refused.merging(failed) { kept, _ in kept },
+            // A turn-down is of a book that is not here: once the listener
+            // has started it on the watch, its download speaks for it.
+            refused: refused.filter { downloads.record(for: $0.key) == nil }.merging(failed) { $1 },
             dropped: dropped,
             carriedOut: carriedOutRevision
         )
