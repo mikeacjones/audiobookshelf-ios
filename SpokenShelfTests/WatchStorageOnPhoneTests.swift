@@ -73,7 +73,9 @@ final class WatchStorageOnPhoneTests: XCTestCase {
         storage.heard(report([("a", false)], refused: ["a": .init(asked: asked("a"), reason: "The download failed")]))
         XCTAssertEqual(storage.state(of: "a"), .refused("The download failed"))
         storage.send(item("a"))
-        XCTAssertEqual(storage.state(of: "a"), .downloading, "Retry: the refusal was of the earlier asking")
+        XCTAssertEqual(storage.state(of: "a"), .waiting, "Retry: the refusal was of the earlier asking, and the watch has not acted on this one")
+        storage.heard(report([("a", false)]))
+        XCTAssertEqual(storage.state(of: "a"), .downloading, "until it has")
     }
 
     func test_whatWasAskedForIsKeptAcrossLaunches() {

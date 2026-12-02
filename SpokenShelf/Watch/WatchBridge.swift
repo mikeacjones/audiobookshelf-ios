@@ -131,7 +131,9 @@ final class WatchStorageOnPhone {
         // to an earlier one: it could not take the book, or its download
         // there failed.
         if let wanted, let refusal = report?.refused[id], refusal.asked == wanted.asked { return .refused(refusal.reason) }
-        if book != nil { return .downloading }
+        // Asked again (Retry) and not acted on yet: waiting, like any
+        // asking the watch has not got to.
+        if book != nil { return (wanted?.asked ?? 0) > (report?.carriedOut ?? 0) ? .waiting : .downloading }
         return wanted == nil ? .notOnWatch : .waiting
     }
 
