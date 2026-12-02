@@ -96,11 +96,11 @@ The macOS jobs (`ci.yml`, `ui-full.yml`) run on a self-hosted GitHub Actions run
 
 The repository is public, and a self-hosted runner executes whatever a workflow says on that machine. Settings, Actions, General, "Approval for running fork pull request workflows" is therefore set to require approval for all external contributors; read a fork's changes to `.github/workflows` and the build scripts before approving its run. The jobs that hold secrets (`listing.yml`'s upload, `release.yml`) stay on GitHub-hosted runners.
 
-Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads, library sync, offline sessions, bookmarks, stream-to-download switch) and a few UI tests run only when a server is passed to the test runner (`TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER`, `_PASS`, with `_USER2`, `_PASS2` and `_USER3`, `_PASS3` for other users on that server, and `TEST_RUNNER_SPOKENSHELF_LIVE2_URL`, `_USER`, `_PASS` for a second server); otherwise they skip. They play a few seconds of books and put the account back as they found it (positions, sessions and bookmarks they create are removed).
+Live server tests in the unit suite (sign-in, token refresh, multi-file playback, downloads, library sync, offline sessions, bookmarks, stream-to-download switch) and a few UI tests run only when a server is passed to the test runner (`TEST_RUNNER_SPOKENSHELF_LIVE_URL`, `_USER`, `_PASS`, with `_USER2`, `_PASS2` and `_USER3`, `_PASS3` for other users on that server, `_SSO_USER` for the user its single sign-on provider signs in, and `TEST_RUNNER_SPOKENSHELF_LIVE2_URL`, `_USER`, `_PASS` for a second server); otherwise they skip. They play a few seconds of books and put the account back as they found it (positions, sessions and bookmarks they create are removed).
 
 ### Local test servers
 
-The one way to run against live servers is `scripts/live_servers.sh run <command>`. It starts two fresh Audiobookshelf servers in Docker on free ports, runs the command with those variables set to them, and removes both with all their data when the command ends, however it ends; a run killed outright is cleaned up by the next one. A run that ends on a signal stops the command too, but not anything the command left running in the background.
+The one way to run against live servers is `scripts/live_servers.sh run <command>`. It starts two fresh Audiobookshelf servers in Docker on free ports, and a single sign-on provider for the first, runs the command with those variables set to them, and removes them with all their data when the command ends, however it ends; a run killed outright is cleaned up by the next one. A run that ends on a signal stops the command too, but not anything the command left running in the background.
 
 ```sh
 scripts/live_servers.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
@@ -111,9 +111,10 @@ scripts/live_servers.sh run bash    # a shell with the servers, to work by hand;
 | | Users | Books: tags; genres |
 | --- | --- | --- |
 | Server A | `root`, `reader`, `limited` | Pride and Prejudice (`Classics`, `Romance`, `Book Club`; `Classics`, `Romance`), A Study in Scarlet (no tags; `Mystery`), The Adventures of Sherlock Holmes (`Classics`, `Mystery`; `Mystery`, `Short Stories`) |
+| Sign-on provider ([mock-oauth2-server](https://github.com/navikt/mock-oauth2-server) 7.0.2) | `sso-listener`, signed in at once with no page to fill in; Server A signs it up on first sign-in | |
 | Server B | `root` | Emma (`Classics`, `Romance`; `Classics`, `Romance`), Persuasion (none of either), The Adventures of Sherlock Holmes (`Mystery`, `Short Stories`; `Mystery`) |
 
-`reader` may not edit; `limited` may edit books but sees only those tagged `Classics`. Every password is `spokenshelf-test`. Every file is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`); the other titles are test data, not credits. The servers run with the sign-in rate limit lifted, and the simulator reaches them at the same `127.0.0.1` addresses. It needs Docker, `curl`, `jq` and macOS's `tar`.
+`reader` may not edit; `limited` may edit books but sees only those tagged `Classics`. Every password is `spokenshelf-test`. Every file is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`); the other titles are test data, not credits. The servers run with the sign-in rate limit lifted, and the simulator reaches them at the same `127.0.0.1` addresses. It needs Docker (one whose containers reach this Mac at `host.docker.internal`, as Docker Desktop's do: server A reaches the provider there), `curl`, `jq` and macOS's `tar`.
 
 ## App Store listing
 

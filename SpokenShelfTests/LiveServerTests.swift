@@ -115,6 +115,78 @@ final class LiveServerTests: XCTestCase {
         XCTAssertEqual(auth.state, .signedOut)
     }
 
+    // MARK: - Single sign-on
+
+    /// Signed in through server A's OpenID provider by the app's own flow.
+    /// Only the browser is stood in for: the provider signs its one user
+    /// in without a page, so following its redirects to the app's
+    /// callback is what a person's sign-in would do.
+    private func singleSignOnAuth() async throws -> AuthStore {
+        let creds = try creds()
+        guard let user = ProcessInfo.processInfo.environment["SPOKENSHELF_LIVE_SSO_USER"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_SSO_USER to run single sign-on tests")
+        }
+        let auth = AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain))
+        let offered = await auth.serverOffersOpenID(url: creds.url)
+        XCTAssertTrue(offered, "the server lists OpenID")
+        let browser = URLSession(configuration: .ephemeral, delegate: NoRedirects(), delegateQueue: nil)
+        await auth.signInWithOpenID(url: creds.url) { page in
+            var next = page
+            while next.scheme != OpenIDSignIn.callbackScheme {
+                let (_, response) = try await browser.data(from: next)
+                let location = try XCTUnwrap((response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location"), "\(next)")
+                next = try XCTUnwrap(URL(string: location, relativeTo: next)).absoluteURL
+            }
+            return next
+        }
+        guard case .signedIn(let signedIn) = auth.state else {
+            XCTFail("single sign-on failed: \(auth.lastError ?? "")")
+            throw CancellationError()
+        }
+        XCTAssertEqual(signedIn.username, user)
+        return auth
+    }
+
+    func test_singleSignOnSignsInAndItsTokenIsRefreshed() async throws {
+        let auth = try await singleSignOnAuth()
+        XCTAssertNil(auth.serverStore.storedPassword(), "no password to fall back on")
+        let me: MeResponse = try await auth.client.get("/api/me")
+        let firstRefresh = try XCTUnwrap(keychain.get(Keychain.Key.refreshToken))
+
+        try keychain.set("not.a.valid-token", for: Keychain.Key.accessToken)
+        let again: MeResponse = try await auth.client.get("/api/me")
+        XCTAssertEqual(again.id, me.id)
+        XCTAssertNotEqual(keychain.get(Keychain.Key.refreshToken), firstRefresh, "renewed with the refresh token")
+        auth.signOut()
+    }
+
+    /// The phone's side of lending to the watch, and the watch's use of
+    /// what it lends; the link between them is not part of it.
+    func test_singleSignOnAccountLendsTheWatchATokenAndRenewsTheOneRefused() async throws {
+        let phone = try await singleSignOnAuth()
+        let suite = "live-lend-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let lending = await WatchAccount.lentToken(auth: phone, isDemo: false, refused: nil, defaults: defaults)
+        let lent = try XCTUnwrap(lending)
+        let watchKeychain = Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        defer {
+            for key in [Keychain.Key.accessToken, Keychain.Key.serverURL, Keychain.Key.username] { watchKeychain.delete(key) }
+        }
+        let watch = AuthStore(keychain: watchKeychain, serverStore: ServerConfigStore(keychain: watchKeychain))
+        await watch.adoptLentSession(url: lent.serverURL, username: lent.username, token: lent.accessToken)
+        guard case .signedIn(let user) = watch.state else { return XCTFail("the lent token was not accepted: \(watch.lastError ?? "")") }
+        XCTAssertEqual(user.username, lent.username)
+
+        let renewed = await WatchAccount.lentToken(auth: phone, isDemo: false, refused: WatchLentToken.fingerprint(of: lent.accessToken), defaults: defaults)
+        let token = try XCTUnwrap(renewed?.accessToken, "the phone renews the refused token")
+        XCTAssertNotEqual(token, lent.accessToken)
+        watch.acceptLentToken(token)
+        let me: MeResponse = try await watch.client.get("/api/me")
+        XCTAssertEqual(me.username, lent.username)
+        phone.signOut()
+    }
+
     func test_coverLoadsWithoutAToken() async throws {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)

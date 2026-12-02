@@ -37,7 +37,9 @@ final class OpenIDSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieAcceptPolicy = .always
         config.httpShouldSetCookies = true
-        config.httpCookieStorage = HTTPCookieStorage()
+        // The ephemeral configuration's own cookie store: one made with
+        // HTTPCookieStorage() keeps nothing, and the server's session
+        // cookie would not come back with the callback.
         config.timeoutIntervalForRequest = 20
         self.session = URLSession(configuration: config, delegate: NoRedirects(), delegateQueue: nil)
     }
@@ -56,7 +58,9 @@ final class OpenIDSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
     }
 
     /// Runs the whole flow and returns the signed-in user with tokens.
-    func run() async throws -> LoginUser {
+    /// `browse` stands in for the browser in tests: given the provider's
+    /// page, it returns the callback URL.
+    func run(browse: ((URL) async throws -> URL)? = nil) async throws -> LoginUser {
         let (verifier, challenge) = Self.pkcePair()
         let state = Self.base64URL(Data((0..<16).map { _ in UInt8.random(in: 0...255) }))
 
@@ -75,7 +79,8 @@ final class OpenIDSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
             throw OpenIDError.server(String(data: data, encoding: .utf8)?.prefix(200).description ?? "The server didn't start single sign-on")
         }
 
-        let callback = try await authenticate(at: providerURL.absoluteURL)
+        let page = providerURL.absoluteURL
+        let callback = if let browse { try await browse(page) } else { try await authenticate(at: page) }
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         if let error = items.first(where: { $0.name == "error" })?.value { throw OpenIDError.server(error) }
         guard items.first(where: { $0.name == "state" })?.value == state,
@@ -126,7 +131,7 @@ final class OpenIDSignIn: NSObject, ASWebAuthenticationPresentationContextProvid
 
 /// Keeps the first response's redirect (and its cookies) instead of
 /// following it to the identity provider.
-private final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? {
         nil
@@ -162,11 +167,11 @@ extension AuthStore {
     ///   is already on this phone, the user it must be. The provider
     ///   decides who signs in; anyone else's session is not taken, and
     ///   nothing of theirs is stored.
-    func signInWithOpenID(url: String, expecting: String? = nil) async {
+    func signInWithOpenID(url: String, expecting: String? = nil, browse: ((URL) async throws -> URL)? = nil) async {
         guard let base = ServerConfig.normalize(url) else { return }
         lastError = nil
         do {
-            let user = try await OpenIDSignIn(base: base, headers: serverStore.customHeaders).run()
+            let user = try await OpenIDSignIn(base: base, headers: serverStore.customHeaders).run(browse: browse)
             if let expecting, user.username.caseInsensitiveCompare(expecting) != .orderedSame {
                 lastError = "That signed in as \(user.username). Sign in as \(expecting), or sign out of this account first."
                 return

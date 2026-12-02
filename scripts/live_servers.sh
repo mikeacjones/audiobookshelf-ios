@@ -1,12 +1,12 @@
 #!/bin/bash
-# Two throwaway Audiobookshelf servers with different libraries, for the
-# live tests and for trying multi-account work by hand.
-#
+# Two throwaway Audiobookshelf servers with different libraries, the first
+# with a single sign-on provider, for the live tests and for trying
+# multi-account work by hand.
 #   scripts/live_servers.sh run <command> [args...]
 #
-# Starts two fresh servers on free ports, runs the command with the
+# Starts them on free ports, runs the command with the
 # TEST_RUNNER_SPOKENSHELF_LIVE* variables pointing at them, and removes
-# both with all their data when it ends, however it ends. The exit status
+# them with all their data when it ends, however it ends. The exit status
 # is the command's. `scripts/live_servers.sh run bash` gives a shell.
 # Needs Docker, curl, jq and macOS's tar (it reads mtree file lists).
 set -euo pipefail
@@ -65,9 +65,18 @@ for s in a b; do
     done
   } | sed '/^audiobooks/s/ /\\040/g; s/|/ contents=/' | tar -cf - @- | docker cp - "$(name $s):/"
 done
-docker start "$(name a)" "$(name b)" >/dev/null
+# Server A's single sign-on provider. It signs whoever asks in as its one
+# user, with no page to fill in, so a test can follow the redirects where
+# a person would use the browser. Its keys live only in the container.
+SSO_USER=sso-listener
+docker create --name "$(name sso)" --label "$RUN" -p 127.0.0.1::8080 -e JSON_CONFIG="$(jq -cn --arg u "$SSO_USER" \
+  '{interactiveLogin: false, tokenCallbacks: [{issuerId: "sso", requestMappings: [{requestParam: "grant_type", match: "*",
+    claims: {sub: $u, preferred_username: $u, email: "\($u)@example.com", email_verified: true}}]}]}')" \
+  ghcr.io/navikt/mock-oauth2-server:7.0.2 >/dev/null
+docker start "$(name a)" "$(name b)" "$(name sso)" >/dev/null
 URL_A="http://$(docker port "$(name a)" 80/tcp | head -1)"
 URL_B="http://$(docker port "$(name b)" 80/tcp | head -1)"
+URL_SSO="http://$(docker port "$(name sso)" 8080/tcp | head -1)/sso"
 
 # As root on server A, $base, with token $t.
 user() { # name [JSON fields to add, each after a comma]
@@ -110,6 +119,21 @@ setup() { # address library-name server
   user reader
   # May edit, but sees only the books tagged Classics.
   user limited ',"permissions":{"update":true,"accessAllTags":false},"itemTagsSelected":["Classics"]'
+  # The browser reaches the provider at its published address, the server
+  # through Docker's name for this Mac. The provider names its issuer
+  # after the address it is asked at, which for tokens is the server's.
+  local inside=${URL_SSO/127.0.0.1/host.docker.internal}
+  curl -fsS -X PATCH "$base/api/auth-settings" -H "Authorization: Bearer $t" -H 'Content-Type: application/json' \
+    -d "$(jq -cn --arg in "$inside" --arg out "$URL_SSO" '{authActiveAuthMethods: ["local", "openid"],
+      authOpenIDIssuerURL: $in, authOpenIDAuthorizationURL: "\($out)/authorize", authOpenIDTokenURL: "\($in)/token",
+      authOpenIDUserInfoURL: "\($in)/userinfo", authOpenIDJwksURL: "\($in)/jwks",
+      authOpenIDClientID: "spokenshelf", authOpenIDClientSecret: "spokenshelf-test", authOpenIDAutoRegister: true,
+      authOpenIDSubfolderForRedirectURLs: ""}')" >/dev/null
+  # Signing in fetches the provider's keys, so it must be answering.
+  until curl -fsS "$URL_SSO/.well-known/openid-configuration" >/dev/null 2>&1; do
+    [ $SECONDS -lt $deadline ] || { echo "No sign-on provider answered at $URL_SSO" >&2; exit 1; }
+    sleep 0.2
+  done
 }
 setup "$URL_A" "Shelf A" a & A=$!
 setup "$URL_B" "Shelf B" b & B=$!
@@ -122,8 +146,9 @@ export TEST_RUNNER_SPOKENSHELF_LIVE_USER2=reader
 export TEST_RUNNER_SPOKENSHELF_LIVE_PASS2="$PASSWORD"
 export TEST_RUNNER_SPOKENSHELF_LIVE_USER3=limited
 export TEST_RUNNER_SPOKENSHELF_LIVE_PASS3="$PASSWORD"
+export TEST_RUNNER_SPOKENSHELF_LIVE_SSO_USER="$SSO_USER"
 export TEST_RUNNER_SPOKENSHELF_LIVE2_URL="$URL_B"
 export TEST_RUNNER_SPOKENSHELF_LIVE2_USER=root
 export TEST_RUNNER_SPOKENSHELF_LIVE2_PASS="$PASSWORD"
-echo "Server A: $URL_A (root, reader, limited)  Server B: $URL_B (root)  password $PASSWORD" >&2
+echo "Server A: $URL_A (root, reader, limited; single sign-on as $SSO_USER at $URL_SSO)  Server B: $URL_B (root)  password $PASSWORD" >&2
 "$@"
