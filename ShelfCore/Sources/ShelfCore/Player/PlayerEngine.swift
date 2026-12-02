@@ -427,7 +427,6 @@ public final class PlayerEngine {
 
     /// A book taken up again: another device may have moved it on since.
     private func checkPlace(of item: LibraryItem, hold: UUID) async {
-        await syncTask?.value
         await syncPendingProgress()
         let copy = try? await service().me().progressByItem[item.id]
         guard loadedItem?.id == item.id, !Task.isCancelled else { return }
@@ -1277,6 +1276,9 @@ public final class PlayerEngine {
     /// local position is kept in the position history so it can be
     /// reached again.
     public func syncPendingProgress() async {
+        // After the sync in flight: its earlier place, landing after
+        // this one, took the server back.
+        await syncTask?.value
         await upload.send()
     }
 
