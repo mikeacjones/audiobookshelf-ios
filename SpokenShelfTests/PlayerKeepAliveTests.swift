@@ -222,6 +222,10 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var closeFails = false
     /// The next sync taken and its answer lost.
     nonisolated(unsafe) static var syncUnanswered = false
+    /// The token the device's Keychain holds for the account's slot.
+    nonisolated(unsafe) static var keychain: String?
+    /// Each request's server and bearer token.
+    nonisolated(unsafe) static var requests: [(host: String, auth: String?)] = []
     static let lock = NSLock()
 
     static func reset() {
@@ -229,6 +233,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
             place = ["book-1": 10, "book-2": 10]
             stamp = ["book-1": PlaybackProgressStore.nowMillis(), "book-2": PlaybackProgressStore.nowMillis()]
             delays = [:]; opened = 0; sessionBook = [:]; closeFails = false; syncUnanswered = false
+            keychain = "t"; requests = []
         }
     }
 
@@ -259,6 +264,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
         var delay: TimeInterval = 0
         var answer: @Sendable () -> (Int, Data) = { (200, Data("{}".utf8)) }
         Self.lock.withLock {
+            Self.requests.append((request.url?.host ?? "", request.value(forHTTPHeaderField: "Authorization")))
             let kind = path == "/api/me" ? "me" : parts.last ?? ""
             delay = Self.delays.removeValue(forKey: kind) ?? 0
             if path == "/api/me" {
@@ -325,17 +331,25 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
 final class HeldPlaceTests: XCTestCase {
     private var tempDir: URL!
     private var engine: PlayerEngine!
-    /// The account's sign-in: nil once signed out.
-    private var token: String? = "t"
+    private var client: APIClient!
+
+    /// A client for a server that reads the token from the slot's
+    /// Keychain, as an account's does.
+    private func clientFor(_ host: String) -> APIClient {
+        APIClient(baseURL: URL(string: "https://\(host)")!, token: nil, session: HeldPlaceServer.session, decoder: JSONDecoder(),
+                  encoder: JSONEncoder(), currentToken: { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain } })
+    }
+
+    private func signIn(_ token: String?) { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain = token } }
 
     override func setUp() async throws {
         HeldPlaceServer.reset()
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let clip = try XCTUnwrap(Bundle.main.url(forResource: "demo-audio-pride-and-prejudice", withExtension: "m4a"))
-        let client = APIClient(baseURL: URL(string: "https://held.example.com")!, token: "t", session: HeldPlaceServer.session,
-                               decoder: JSONDecoder(), encoder: JSONEncoder())
-        engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { [weak self] in self?.token }, deviceID: "d")
+        client = clientFor("held-a.example.com")
+        engine = PlayerEngine(service: { [unowned self] in LibraryService(client: self.client) },
+                              tokenProvider: { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain } }, deviceID: "d")
         engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
         engine.pauseMarker = PauseMarker(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         engine.smartRewindEnabled = false
@@ -429,9 +443,30 @@ final class HeldPlaceTests: XCTestCase {
         await playedAgainWhileTheServerIsSlow()
         try await Task.sleep(for: .seconds(1))
         engine.teardown()
-        token = nil
+        signIn(nil)
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
+    }
+
+    /// The same with another account signed in on the slot (after a sign-
+    /// out, or with the last account removed) while the close waited on
+    /// the server: it took that account for its own, kept the erased
+    /// account's place, and sent its close with the new account's token.
+    func test_aCloseDuringACheckBelongsToTheAccountItBeganUnder() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        HeldPlaceServer.delay("me", by: 3)
+        engine.teardown()
+        signIn(nil)
+        let progress = tempDir.appendingPathComponent("progress")
+        try FileManager.default.removeItem(at: progress)
+        try await Task.sleep(for: .seconds(1))
+        signIn("t2")
+        client = clientFor("held-b.example.com")
+        await engine.waitForPendingServerCalls()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: progress.path), "nothing kept of the erased account")
+        let requests = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests }
+        XCTAssertFalse(requests.contains { $0.host == "held-b.example.com" || $0.auth == "Bearer t2" }, "\(requests)")
     }
 
     /// Home and the book page follow the place a close during a check
