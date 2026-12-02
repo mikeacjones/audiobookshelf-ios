@@ -723,8 +723,12 @@ public final class PlayerEngine {
         lastRecoveryAttempt = Date()
         stopSaveLoop()
         // Saved as pending so `load` resumes here rather than at the
-        // server's slightly older position.
-        progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true)
+        // server's slightly older position; not while held, as a place
+        // the server has yet to confirm. `load` ends the hold, and its
+        // session says where the book stands.
+        if unsettled == nil {
+            progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true)
+        }
         state = .idle
         await load(item: item)
         if wasPlaying, state == .ready { play(applyingSmartRewind: false) }
