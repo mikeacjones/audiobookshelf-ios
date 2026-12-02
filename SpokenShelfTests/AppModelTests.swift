@@ -1226,27 +1226,22 @@ final class BookmarkActionTests: XCTestCase {
         XCTAssertTrue(engine.calls.isEmpty, "the book arriving later was taken for the one asked for")
     }
 
-    func test_closingTheListEndsTheWait() async throws {
-        let engine = PassageTranscriberTests.ScriptedEngine()
-        let bookmark = try await bookmark(heardBy: engine)
-        download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark)
-        model.stopAwaitingDownloads(of: [bookmark.id])
-        download(of: bookmark, is: .completed)
-        try await Task.sleep(for: .milliseconds(300))
-        XCTAssertTrue(engine.calls.isEmpty)
-    }
-
-    /// The player's bookmarks, opened over Library's, are a second list.
-    /// Its closing used to end every wait, the open list's among them.
-    func test_anotherListClosingLeavesAWaitAlone() async throws {
-        let engine = PassageTranscriberTests.ScriptedEngine()
-        let bookmark = try await bookmark(heardBy: engine)
-        download(of: bookmark, is: .downloading)
-        model.transcribeWhenDownloaded(bookmark)
-        model.stopAwaitingDownloads(of: [])
-        download(of: bookmark, is: .completed)
-        await wait(for: "the list still open gets its passage") { !engine.calls.isEmpty }
+    /// A wait belongs to no screen: no list is showing here. Each
+    /// bookmark is transcribed when its own book has arrived.
+    func test_aBookmarkAskedForIsTranscribedWhenItsBookArrivesWhateverIsShowing() async throws {
+        let first = try await bookmark(heardBy: PassageTranscriberTests.ScriptedEngine())
+        let other = try XCTUnwrap(model.cache.books.dropFirst().first)
+        let second = await model.bookmarks.add(itemID: other.id, time: 40, title: "mine")
+        download(of: first, is: .downloading)
+        download(of: second, is: .queued)
+        model.transcribeWhenDownloaded(first)
+        model.transcribeWhenDownloaded(second)
+        download(of: first, is: .completed)
+        await wait(for: "the first book's bookmark has its passage") { state(of: first) == nil }
+        XCTAssertEqual(state(of: second), .awaitingDownload(underWay: true), "the other book has not come")
+        download(of: second, is: .completed)
+        await wait(for: "then the other's has") { model.transcriptions.isEmpty }
+        XCTAssertEqual(model.bookmarks.bookmarks(for: other.id).first { $0.time == 40 }?.title, "mine\n“It is a truth universally acknowledged.”")
     }
 
     func test_aDownloadThatFailsSaysSoOnTheWaitingRow() async throws {

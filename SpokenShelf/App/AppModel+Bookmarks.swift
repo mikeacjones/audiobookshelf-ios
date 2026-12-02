@@ -61,7 +61,9 @@ extension AppModel {
     func transcribe(_ bookmark: Bookmark) {
         if case .running = transcriptions[bookmark.id]?.state { return }
         transcriptions[bookmark.id] = (bookmark, .running())
-        UIAccessibility.post(notification: .announcement, argument: "Transcribing")
+        // Said so as to stand alone: a bookmark that waited for its book
+        // is transcribed wherever the listener is by then.
+        UIAccessibility.post(notification: .announcement, argument: "Transcribing bookmark")
         let (figures, installing) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         Task { [transcriber] in
             async let heard = transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing)
@@ -88,7 +90,7 @@ extension AppModel {
                 await bookmarks.rename(current, to: BookmarkNote.adding(transcript: text, to: current.title, automatic: automatic))
                 transcriptions[bookmark.id] = nil
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                UIAccessibility.post(notification: .announcement, argument: "Transcribed")
+                UIAccessibility.post(notification: .announcement, argument: "Bookmark transcribed")
             case .failure(let error):
                 let why = (error as? TranscriptionFailure)?.message ?? "That passage couldn't be transcribed."
                 transcriptions[bookmark.id] = (current, .failed(why))
@@ -99,7 +101,9 @@ extension AppModel {
 
     /// Transcribes a bookmark as soon as its book is on this device: now,
     /// or when its download ends, which is asked for unless it is already
-    /// on its way (asking again would start it over).
+    /// on its way (asking again would start it over). Once asked, that
+    /// happens whichever screen is showing: the wait is the model's, kept
+    /// in memory, and only `settleTranscriptions` or signing out ends it.
     func transcribeWhenDownloaded(_ bookmark: Bookmark) {
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
         guard let item = knownBook(id: bookmark.libraryItemId) else {
@@ -109,13 +113,6 @@ extension AppModel {
         let underWay = downloads.active.contains { $0.id == item.id }
         transcriptions[bookmark.id] = (bookmark, .awaitingDownload(underWay: underWay))
         if !underWay { download(item) }
-    }
-
-    /// The bookmark list that asked for these closed: they wait no
-    /// longer. What another list asked for, one still open beneath it,
-    /// goes on waiting.
-    func stopAwaitingDownloads(of asked: Set<String>) {
-        transcriptions = transcriptions.filter { if case .awaitingDownload = $0.value.state, asked.contains($0.key) { false } else { true } }
     }
 
     private static let bookNotDownloaded = "The book couldn't be downloaded."
