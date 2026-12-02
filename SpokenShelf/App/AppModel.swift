@@ -894,10 +894,15 @@ final class AppModel {
         removeDownloads([item.id])
     }
 
+    /// The book playing from its downloaded files: they stay until it is
+    /// paused, so neither a delete nor Storage's selection takes them.
+    var playingFromFiles: String? {
+        player.isPlaying && !player.isStreaming ? player.loadedItem?.id : nil
+    }
+
     func removeDownloads(_ ids: Set<String>) {
         var ids = ids
-        // The book playing from its files keeps them until it is paused.
-        if let playing = player.loadedItem?.id, player.isPlaying, !player.isStreaming, ids.remove(playing) != nil {
+        if let playing = playingFromFiles, ids.remove(playing) != nil {
             showToast("Pause the book before removing its download")
         }
         downloadManager.remove(ids: ids)

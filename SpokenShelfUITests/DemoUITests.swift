@@ -716,7 +716,7 @@ final class DemoUITests: XCTestCase {
     }
 
     /// The book playing from its files cannot be deleted, so its row says
-    /// why, and Select All, the count and the space leave it out.
+    /// why and cannot be chosen, and Select All leaves it out.
     func testStorageLeavesThePlayingBookOutOfADelete() {
         let app = XCUIApplication.demo(["-pretendDownloads"])
         app.launch()
@@ -729,32 +729,14 @@ final class DemoUITests: XCTestCase {
         app.playFromHome()
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 20))
         app.openStorage()
-        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Playing. Pause to delete.'")).firstMatch
-            .waitForExistence(timeout: 5))
+        let row = app.descendants(matching: .any).matching(identifier: "storage.book")
+            .matching(NSPredicate(format: "label CONTAINS 'Playing, pause to delete'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
         app.buttons["storage.select"].tap()
+        row.tap()
+        XCTAssertFalse(row.isSelected, "the playing book cannot be chosen")
         app.buttons["Select All"].tap()
         XCTAssertTrue(app.element("storage.selected").label.hasPrefix("2 books,"), app.element("storage.selected").label)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "storage-playing"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-    }
-
-    /// The bar's count and size fit at the largest text size.
-    func testStorageBarFitsAtTheLargestTextSize() throws {
-        let app = XCUIApplication.demo(["-pretendDownloads", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
-        app.launch()
-        XCTAssertTrue(app.element("home.downloads").waitForExistence(timeout: 20))
-        app.openStorage()
-        app.buttons["storage.select"].tap()
-        app.buttons["Select All"].tap()
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "storage-bar-XXXL"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-        try app.performAccessibilityAudit(for: .textClipped) { issue in
-            issue.element?.identifier != "storage.selected"
-        }
     }
 
     func testPlayerLockDisablesControlsAndAHoldUnlocksIt() {

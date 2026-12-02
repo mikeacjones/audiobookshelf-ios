@@ -462,9 +462,7 @@ struct StorageView: View {
     var body: some View {
         let summary = downloads.storageSummary()
         let reclaimable = DownloadCleanup(store: downloads).reclaimableBytes(finishedAt: model.finishedDownloadTimes(), loadedItemID: model.player.loadedItem?.id)
-        // The book playing from its files keeps them (AppModel.removeDownloads),
-        // so it is never counted among what a delete frees.
-        let playing = model.player.isPlaying && !model.player.isStreaming ? model.player.loadedItem?.id : nil
+        let playing = model.playingFromFiles
         let deletable = summary.books.filter { $0.id != playing }
         let chosen = deletable.filter { selection.contains($0.id) }
         let chosenBytes = Self.bytes(chosen.reduce(0) { $0 + $1.bytes })
@@ -487,7 +485,7 @@ struct StorageView: View {
                     (large ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout())) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item?.title ?? entry.title).lineLimit(large ? 3 : 2)
-                            Text(entry.id == playing ? "Playing. Pause to delete." : entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
+                            Text(entry.id == playing ? "Playing, pause to delete" : entry.lastPlayedAt.map { "Played \(TimeFormat.relative($0))" } ?? "Not played yet")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -537,7 +535,7 @@ struct StorageView: View {
                 ToolbarItem(placement: .bottomBar) {
                     Text(chosen.isEmpty ? LocalizedStringKey("Select Books") : "^[\(chosen.count) book](inflect: true), \(chosenBytes)")
                         .font(.footnote.monospacedDigit())
-                        // The bar does not grow with the text size.
+                        // The bar does not grow with the text: shrink rather than cut off.
                         .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .accessibilityShowsLargeContentViewer()
