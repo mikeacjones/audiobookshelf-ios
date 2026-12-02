@@ -325,6 +325,8 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
 final class HeldPlaceTests: XCTestCase {
     private var tempDir: URL!
     private var engine: PlayerEngine!
+    /// The account's sign-in: nil once signed out.
+    private var token: String? = "t"
 
     override func setUp() async throws {
         HeldPlaceServer.reset()
@@ -333,7 +335,7 @@ final class HeldPlaceTests: XCTestCase {
         let clip = try XCTUnwrap(Bundle.main.url(forResource: "demo-audio-pride-and-prejudice", withExtension: "m4a"))
         let client = APIClient(baseURL: URL(string: "https://held.example.com")!, token: "t", session: HeldPlaceServer.session,
                                decoder: JSONDecoder(), encoder: JSONEncoder())
-        engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { "t" }, deviceID: "d")
+        engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { [weak self] in self?.token }, deviceID: "d")
         engine.progressStore = PlaybackProgressStore(directory: tempDir.appendingPathComponent("progress"))
         engine.pauseMarker = PauseMarker(defaults: UserDefaults(suiteName: UUID().uuidString)!)
         engine.smartRewindEnabled = false
@@ -418,6 +420,18 @@ final class HeldPlaceTests: XCTestCase {
         await engine.waitForPendingServerCalls()
         XCTAssertEqual(engine.progressStore.record(for: "book-1")?.currentTime ?? 0, skippedTo, accuracy: 1)
         XCTAssertGreaterThan(engine.journal?.unsynced(itemID: "book-1").reduce(0) { $0 + $1.listened } ?? 0, 0.5)
+    }
+
+    /// Signed out during the check: the close, finishing after the
+    /// account was erased, saved its place and listening again, which
+    /// the next account to sign in sent.
+    func test_aCloseDuringACheckKeepsNothingOnceSignedOut() async throws {
+        await playedAgainWhileTheServerIsSlow()
+        try await Task.sleep(for: .seconds(1))
+        engine.teardown()
+        token = nil
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(engine.progressStore.record(for: "book-1")?.pendingSync, false)
     }
 
     /// The same after a report that got no answer, when the server says

@@ -1296,6 +1296,7 @@ public final class PlayerEngine {
         let svc = service()
         let journal = journal
         let store = progressStore
+        let tokenProvider = tokenProvider
         // After any sync still in flight, so the close carries the final
         // position and is the last thing the server hears.
         syncRequested = false
@@ -1308,6 +1309,10 @@ public final class PlayerEngine {
             if let held {
                 if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
                 if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
+                // Signed out meanwhile, the account's places and listening
+                // are erased: none of it is kept, or sent to whoever signs
+                // in next. (An account switched away from stays signed in.)
+                guard tokenProvider() != nil else { return }
                 // Saved, and heard, here before anything is sent, as a
                 // close without a hold saves: failed, said back or never
                 // sent, the close leaves the book where it was going to
