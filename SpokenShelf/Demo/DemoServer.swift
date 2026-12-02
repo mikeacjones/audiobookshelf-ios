@@ -684,11 +684,14 @@ enum DemoServer {
     /// Whether the demo user may change books (`-demo-editing`).
     private static var allowsEditing: Bool { ProcessInfo.processInfo.arguments.contains("-demo-editing") }
 
-    /// A book's JSON with the title a match gave it, if one was applied.
+    /// A book's JSON with the title a match gave it and the tags an edit
+    /// gave it, if either was applied.
     private static func retitled(_ item: [String: Any], id: String) -> [String: Any] {
-        guard let title = store.read({ $0.titles[id] }), var media = item["media"] as? [String: Any],
+        let (title, tags) = store.read { ($0.titles[id], $0.tags[id]) }
+        guard title != nil || tags != nil, var media = item["media"] as? [String: Any],
               var metadata = media["metadata"] as? [String: Any] else { return item }
-        metadata["title"] = title
+        if let title { metadata["title"] = title }
+        if let tags { media["tags"] = tags }
         media["metadata"] = metadata
         var item = item
         item["media"] = media
@@ -720,6 +723,7 @@ enum DemoServer {
         guard catalog.book(id: id) != nil else { return .notFound }
         let metadata = (r.jsonObject?["metadata"] as? [String: Any]) ?? [:]
         if let title = metadata["title"] as? String { store.write { $0.titles[id] = title } }
+        if let tags = r.jsonObject?["tags"] as? [String] { store.write { $0.tags[id] = tags } }
         return .json(["updated": true])
     }
 

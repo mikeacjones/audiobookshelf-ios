@@ -110,6 +110,13 @@ public struct SearchIndex: Sendable {
         return results
     }
 
+    /// Whether every word of `query` prefixes a word of `text`, folded as
+    /// a search is; an empty query matches everything.
+    public static func matches(_ query: String, in text: String) -> Bool {
+        let q = tokens(query)
+        return q.isEmpty || matches(q, tokens(text))
+    }
+
     private static func matches(_ query: [String], _ field: [String]) -> Bool {
         guard !field.isEmpty else { return false }
         return query.allSatisfy { q in field.contains { $0.hasPrefix(q) } }

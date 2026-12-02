@@ -71,14 +71,21 @@ final class AppModel {
     var addingToList: LibraryItem?
     /// The book whose match is being fixed, while that sheet is up.
     var fixingMatch: LibraryItem?
+    /// The book whose tags are being edited, while that sheet is up.
+    var editingTags: LibraryItem?
     /// The player or a sheet is up, over whatever page the tabs show.
     /// Every full-screen cover and sheet `AppShell` presents belongs here.
-    var coversPages: Bool { isPlayerPresented || isSettingsPresented || addingToList != nil || fixingMatch != nil }
+    var coversPages: Bool {
+        isPlayerPresented || isSettingsPresented || addingToList != nil || fixingMatch != nil || editingTags != nil
+    }
     /// Showing how to put the app on a paired watch that lacks it.
     var isExplainingWatchInstall = false
     /// Whether the account may add files to the server, covers among
     /// them. Known offline too, from the last time the server said.
     private(set) var canUploadCovers = false
+    /// Whether the account may change a book's tags
+    /// (`MeResponse.Permissions.mayEditTags`). Known offline too.
+    private(set) var canEditTags = false
     /// Bumped to ask the Search tab to put the cursor in its field.
     var searchFocusRequests = 0
     /// The book Up Next will start when the countdown ends.
@@ -188,6 +195,7 @@ final class AppModel {
         // Known offline too, from the last time the server said.
         self.bookLists.canEditCollections = environment.defaults.bool(forKey: Self.canEditCollectionsKey)
         self.canUploadCovers = environment.defaults.bool(forKey: Self.canUploadCoversKey)
+        self.canEditTags = environment.defaults.bool(forKey: Self.canEditTagsKey)
         LibraryService.loadCoverRevisions(from: environment.defaults)
 
         engine.progressStore = progressStore
@@ -563,9 +571,14 @@ final class AppModel {
             canUploadCovers = mayUpload
             defaults.set(mayUpload, forKey: Self.canUploadCoversKey)
         }
+        if let permissions = me.permissions {
+            canEditTags = permissions.mayEditTags
+            defaults.set(canEditTags, forKey: Self.canEditTagsKey)
+        }
     }
 
     static let canEditCollectionsKey = "account.canEditCollections"
+    static let canEditTagsKey = "account.canEditTags"
     static let canUploadCoversKey = "account.canUploadCovers"
 
     // MARK: Fixing a book's match
@@ -585,6 +598,14 @@ final class AppModel {
         try await service.applyMatch(itemID: item.id, update)
         if update.url != nil { LibraryService.coverChanged(for: item.id, in: defaults) }
         await syncNow(full: true)
+    }
+
+    /// Saves tag changes to a book on the server, then reads the book
+    /// again so every screen shows its tags as they now are. Throws when
+    /// the server does not take them.
+    func setTags(_ edit: TagEdit, for item: LibraryItem) async throws {
+        try await service.saveTags(itemID: item.id, edit)
+        await cache.refresh(service: service, changed: [item.id])
     }
 
     // MARK: Playback actions
@@ -684,6 +705,8 @@ final class AppModel {
         systemSearch.forget()
         bookLists.canEditCollections = false
         defaults.removeObject(forKey: Self.canEditCollectionsKey)
+        canEditTags = false
+        defaults.removeObject(forKey: Self.canEditTagsKey)
         canUploadCovers = false
         defaults.removeObject(forKey: Self.canUploadCoversKey)
         bookLists.refresh()

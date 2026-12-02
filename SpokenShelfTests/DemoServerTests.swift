@@ -173,6 +173,14 @@ final class DemoServerTests: XCTestCase {
         XCTAssertEqual(metadata["authorNameLF"] as? String, "Wells, H. G.")
     }
 
+    /// Without `-demo-editing` the demo user may not change books.
+    func test_tagsCannotBeChangedWithoutEditing() async throws {
+        let (status, _, _) = try await send("PATCH", "/api/items/li-emma/media", json: ["tags": ["Changed"]])
+        XCTAssertEqual(status, 403)
+        let emma = try await service.item(id: "li-emma")
+        XCTAssertEqual(emma.shownTags, ["Book Club", "To Listen"])
+    }
+
     func test_seriesAreOrderedBySequence() async throws {
         let series = try await service.series(libraryId: libraryID)
         let oz = try XCTUnwrap(series.first { $0.name == "Oz" })

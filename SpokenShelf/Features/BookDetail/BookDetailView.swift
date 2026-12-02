@@ -73,6 +73,7 @@ struct BookDetailView: View {
                         Button("Add to Up Next", systemImage: "text.badge.plus") { queue.append(item.id) }
                     }
                     Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
+                    EditTagsMenuItem(item: item)
                     FixMatchMenuItem(item: item)
                 } label: {
                     Image(systemName: "ellipsis.circle")

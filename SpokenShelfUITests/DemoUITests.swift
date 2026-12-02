@@ -653,6 +653,61 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(app.element("match.apply").exists, "and the sheet has closed")
     }
 
+    /// A book's tags are edited from its page's menu: add one the library
+    /// has, add one by typing a known name in other letters, create one,
+    /// take one off, and leave a new one in the field when tapping Done.
+    func testEditingABooksTags() {
+        let plain = XCUIApplication.demo()
+        plain.launch()
+        openEmma(in: plain)
+        plain.element("detail.more").tap()
+        XCTAssertTrue(plain.buttons["Add to Playlist…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(plain.buttons["Edit Tags…"].exists, "not without permission to change books")
+        plain.terminate()
+
+        let app = XCUIApplication.demo(["-demo-editing"])
+        app.launch()
+        openEmma(in: app)
+        app.element("detail.more").tap()
+        XCTAssertTrue(app.buttons["Edit Tags…"].waitForExistence(timeout: 5))
+        app.buttons["Edit Tags…"].tap()
+        let field = app.textFields["tags.field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.element("tags.done").isEnabled, "nothing changed yet")
+
+        app.buttons["Kids"].tap()
+        field.tap()
+        field.typeText("road trip\n")
+        field.tap()
+        field.typeText("Sunday Listening")
+        app.element("tags.add").tap()
+        app.buttons.matching(NSPredicate(format: "label == 'To Listen' AND selected == true")).firstMatch.tap()
+        field.tap()
+        field.typeText("Rainy Days")
+        app.element("tags.done").tap()
+
+        XCTAssertTrue(field.waitForNonExistence(timeout: 15), "the sheet has closed")
+        let chip = app.buttons["Rainy Days"]
+        for _ in 0..<8 where !(chip.exists && chip.isHittable) { app.swipeUp() }
+        for tag in ["Book Club", "Kids", "Road Trip", "Sunday Listening", "Rainy Days"] {
+            XCTAssertTrue(app.buttons[tag].waitForExistence(timeout: 10), "missing \(tag)")
+        }
+        XCTAssertFalse(app.buttons["To Listen"].exists)
+        XCTAssertFalse(app.buttons["road trip"].exists, "typed in other letters, added as the library has it")
+    }
+
+    private func openEmma(in app: XCUIApplication) {
+        XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        app.tab("Search").tap()
+        let field = app.searchFields.firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.typeText("Emma")
+        XCTAssertTrue(app.element("book.li-emma").waitForExistence(timeout: 5))
+        app.element("book.li-emma").tap()
+        XCTAssertTrue(app.element("detail.more").waitForExistence(timeout: 5))
+    }
+
     /// While downloads are unfinished Home shows a sign of it; a tap
     /// lists them, each with its progress and a way to cancel.
     func testHomeShowsUnfinishedDownloadsAndTheListCancelsThem() {
