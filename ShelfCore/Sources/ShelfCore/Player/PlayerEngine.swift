@@ -309,8 +309,9 @@ public final class PlayerEngine {
             }
         }
         needsLoadOnPlay = false
-        unsettled = nil
+        // Before the hold goes: the close must not send a held place.
         closeSession()
+        unsettled = nil
         sessionTask?.cancel()
         state = .loading
         loadedItem = item
@@ -817,9 +818,11 @@ public final class PlayerEngine {
            player?.currentItem?.status == .failed || sessionOpenedAt.map({ Date().timeIntervalSince($0) > 12 * 3600 }) == true {
             needsLoadOnPlay = true
             // As of when it was saved: stamped now, this old place was
-            // newer than another device's since.
-            progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true,
-                               updatedAt: progressStore.record(for: item.id)?.updatedAt ?? PlaybackProgressStore.nowMillis())
+            // newer than another device's since. Not while held.
+            if unsettled == nil {
+                progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true,
+                                   updatedAt: progressStore.record(for: item.id)?.updatedAt ?? PlaybackProgressStore.nowMillis())
+            }
             return play(applyingSmartRewind: applyingSmartRewind)
         }
         guard let player, let item = loadedItem else { return }
@@ -1251,6 +1254,10 @@ public final class PlayerEngine {
     /// caller is moving on to another book or shutting the player down.
     private func closeSession() {
         guard let session, sessionIsOpen, let item = loadedItem else { return }
+        // A close sets the book's place. Held, the place is not this
+        // device's to send: the session's listening goes up later with
+        // the journal, closed at the server's place where that stands.
+        guard unsettled == nil else { return sessionIsOpen = false }
         saveLocal()
         sessionIsOpen = false
         let position = currentTime

@@ -571,6 +571,35 @@ final class WatchListeningTests: XCTestCase {
         await listening.player.waitForPendingServerCalls()
     }
 
+    /// Played again with the server slow to say where the book stands,
+    /// paused, and played after half a day: the reopen saved the place
+    /// heard meanwhile as the newest and sent it over another device's.
+    func test_aStreamReopenedWhileThePlaceIsHeldGoesWhereAnotherDeviceTookIt() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let svc = LibraryService(client: auth.client)
+        let item = try await svc.item(id: try await firstBookID(), expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: item)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        try await Task.sleep(for: .milliseconds(20))
+        let moved = listening.player.currentTime + 60
+        try await svc.updateProgress(itemId: item.id, update: MediaProgressUpdate(duration: item.duration, currentTime: moved, progress: moved / item.duration))
+        LatePlayURLProtocol.path = "me"
+        LatePlayURLProtocol.delay = 2
+        defer { LatePlayURLProtocol.path = "play"; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .milliseconds(300))
+        listening.player.pause()
+        listening.player.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        listening.player.play()
+        await eventually("it plays again") { listening.player.state == .playing }
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, moved, accuracy: 2)
+    }
+
     /// Previous and next chapter step from where the book stands, not
     /// from the 0:00 it was loaded at.
     func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
