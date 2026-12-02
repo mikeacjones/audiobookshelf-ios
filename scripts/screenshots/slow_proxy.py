@@ -13,7 +13,7 @@ but the player's requests carry the system media player's User-Agent
 (AppleCoreMedia) and arrive on its own connections.
 
 Usage: slow_proxy.py LISTEN_PORT SERVER_PORT [BYTES_PER_SECOND]
-server.sh starts and stops it; it is not run by hand.
+server.sh starts it; it is not run by hand.
 """
 import asyncio
 import os

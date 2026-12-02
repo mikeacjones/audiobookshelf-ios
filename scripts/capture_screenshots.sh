@@ -1,9 +1,9 @@
 #!/bin/bash
 # Captures the App Store screenshots and composes the final images.
 #
-#   1. Runs inside a fresh local screenshot server (scripts/screenshots/
-#      server.sh run), removed when the capture ends: public-domain books
-#      with public-domain cover art, an invented account.
+#   1. Starts a fresh local screenshot server for each simulator
+#      (scripts/screenshots/server.sh run): public-domain books with
+#      public-domain cover art, an invented account.
 #   2. Runs SpokenShelfUITests/ScreenshotTests on each iPhone simulator, with
 #      the app signed in to that server, and
 #      SpokenShelfWatchUITests/WatchScreenshotTests on a watch simulator.
@@ -38,16 +38,6 @@ if [ "${1:-}" = compose ]; then
   compose
   exit 0
 fi
-
-# The server, unless one was given. Its address and the invented account
-# reach the tests as TEST_RUNNER_ variables, which xcodebuild passes on
-# without the prefix.
-if [ -z "${SCREENSHOT_SERVER_URL:-}" ]; then
-  exec scripts/screenshots/server.sh run scripts/capture_screenshots.sh "$@"
-fi
-export TEST_RUNNER_SCREENSHOT_SERVER_URL="$SCREENSHOT_SERVER_URL"
-export TEST_RUNNER_SCREENSHOT_SERVER_USER="$SCREENSHOT_SERVER_USER"
-export TEST_RUNNER_SCREENSHOT_SERVER_PASS="$SCREENSHOT_SERVER_PASS"
 
 # iPhone 18 Pro Max: the large iPhone size (1320x2868). iPhone 18 Pro: the
 # medium size (1206x2622), the one App Store Connect names as required.
@@ -146,7 +136,7 @@ for entry in "${DEVICES[@]}"; do
 
   result="$WORK/$slug.xcresult"
   set +e
-  xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
+  scripts/screenshots/server.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfUITests \
     -destination "platform=iOS Simulator,name=$device" -derivedDataPath "$DERIVED" \
     -only-testing:SpokenShelfUITests/ScreenshotTests \
     -resultBundlePath "$result" test > "$WORK/$slug.log" 2>&1
@@ -162,9 +152,6 @@ for entry in "${DEVICES[@]}"; do
   # Only this simulator's: "iPhone-18-Pro-" also begins the Pro Max's names.
   rm -f "$RAW/$slug"-[0-9][0-9]-*.png
   export_attachments "$result" "$slug"
-  # The account's place in its books moved while the player ran: put the
-  # server back as it was for the next simulator.
-  if [ -n "${SCREENSHOT_SERVER_DIRECT_URL:-}" ]; then scripts/screenshots/server.sh restore >/dev/null; fi
 done
 
 if [ -z "${SKIP_WATCH:-}" ]; then
@@ -203,7 +190,7 @@ if [ -z "${SKIP_WATCH:-}" ]; then
 
   result="$WORK/watch.xcresult"
   set +e
-  xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
+  scripts/screenshots/server.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelfWatch \
     -destination "platform=watchOS Simulator,name=$WATCH" -derivedDataPath "$derived" \
     -only-testing:SpokenShelfWatchUITests/WatchScreenshotTests \
     -resultBundlePath "$result" test-without-building > "$WORK/watch.log" 2>&1

@@ -100,7 +100,7 @@ Live server tests in the unit suite (sign-in, token refresh, multi-file playback
 
 ### Local test servers
 
-`scripts/live_servers.sh run <command>` starts two fresh Audiobookshelf servers in Docker with different libraries, runs the command with those variables set to them, and removes both servers with all their data when the command ends, whether it passes, fails or is interrupted. Every run starts from nothing and has servers of its own on free ports, so runs at the same time never meet, and a run that was killed outright is cleaned up by the next one. This is the one way to run against live servers:
+The one way to run against live servers is `scripts/live_servers.sh run <command>`. It starts two fresh Audiobookshelf servers in Docker on free ports, runs the command with those variables set to them, and removes both with all their data when the command ends, however it ends; a run killed outright is cleaned up by the next one.
 
 ```sh
 scripts/live_servers.sh run xcodebuild -project SpokenShelf.xcodeproj -scheme SpokenShelf \
@@ -113,7 +113,7 @@ scripts/live_servers.sh run bash    # a shell with the servers, to work by hand;
 | Server A | `root`, `reader` | Pride and Prejudice, A Study in Scarlet, The Adventures of Sherlock Holmes |
 | Server B | `root` | Emma, Persuasion, The Adventures of Sherlock Holmes |
 
-The addresses are printed when the servers are up. One title is on both servers, and server A has a second user (who may not edit collections), so "the same book on two servers" and "two users on one server" are both covered. Every password is `spokenshelf-test`. The audio is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`) in every file; the other titles are test data, not credits. The servers run with the sign-in rate limit lifted. Starting them takes 15 to 30 seconds. It needs Docker, `curl` and `jq`. The simulator reaches the servers at the same `127.0.0.1` addresses.
+One title is on both servers, and server A has a second user (who may not edit collections), so "the same book on two servers" and "two users on one server" are both covered. Every password is `spokenshelf-test`. The audio is the demo library's public-domain *Pride and Prejudice* clip (`SpokenShelf/Demo/SOURCES.md`) in every file; the other titles are test data, not credits. The servers run with the sign-in rate limit lifted. It needs Docker, `curl` and `jq`. The simulator reaches the servers at the same `127.0.0.1` addresses.
 
 ## App Store listing
 
