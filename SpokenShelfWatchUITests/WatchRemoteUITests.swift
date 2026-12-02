@@ -124,7 +124,7 @@ extension XCUIApplication {
         let row = buttons["watch.shelf.book.\(bookID)"]
         XCTAssertTrue(row.waitForExistence(timeout: 15), "the shelf lists the book")
         let play = buttons["watch.book.play"]
-        let account = staticTexts["watch.account"]
+        let account = descendants(matching: .any)["watch.account"]
         for _ in 0..<8 where !play.exists {
             // A row under the account line at the foot takes no tap
             // there: it is scrolled up first.
@@ -212,6 +212,9 @@ final class WatchShelfUITests: XCTestCase {
         XCTAssertTrue(pride.waitForExistence(timeout: 15))
         XCTAssertFalse(value(app.buttons["watch.shelf.book.island"]).contains("download"), value(app.buttons["watch.shelf.book.island"]))
         XCTAssertTrue(value(pride).hasSuffix(", downloaded"), value(pride))
+        let account = app.descendants(matching: .any)["watch.account"]
+        XCTAssertTrue(account.frame.minX <= pride.frame.minX && account.frame.maxX >= pride.frame.maxX,
+                      "the account line covers rows from side to side (\(account.frame) over \(pride.frame))")
         let holmes = app.buttons["watch.shelf.book.holmes"]
         app.scroll(to: holmes)
         app.nudgeUp()

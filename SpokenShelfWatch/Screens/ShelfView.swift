@@ -87,10 +87,12 @@ struct ShelfView: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("watch.account")
                     .padding(.horizontal, 8)
-                    // Rows scroll under it.
+                    // Rows scroll under it, edge to edge.
+                    .frame(maxWidth: .infinity)
                     .background(.background)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("watch.account")
             }
         }
         .navigationDestination(for: ShelfDestination.self) { destination in
