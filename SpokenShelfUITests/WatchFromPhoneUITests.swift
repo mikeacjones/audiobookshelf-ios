@@ -142,8 +142,8 @@ final class WatchFromPhoneUITests: XCTestCase {
     }
 
     /// Add Books: a tap asks the watch for a book and the picker stays
-    /// open for the next. With a 1 GB limit the stand-in watch holds four
-    /// 250 MB books and turns the fifth down; the page lists it first,
+    /// open for the next. The stand-in watch holds four books and turns
+    /// the fifth down for want of space; the page lists it first,
     /// with why. A second tap takes the turned-down one back; a tap on one
     /// the watch has does not remove it. Search narrows the picker to one
     /// flat list. Removing through Edit still works.
@@ -172,11 +172,13 @@ final class WatchFromPhoneUITests: XCTestCase {
 
         app.navigationBars.buttons.firstMatch.tap()
         let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
-        let refused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 5 && held.firstMatch.label.contains("limit") }, object: nil)
+        let refused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 5 && held.firstMatch.label.contains("space") }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [refused], timeout: 15), .completed, "one list, the turned-down book first (\(held.firstMatch.label))")
 
         app.element("watch.settings.addBooks").tap()
-        XCTAssertTrue(rows.element(boundBy: 4).label.contains("limit"), "the picker says why it is not coming (\(rows.element(boundBy: 4).label))")
+        let room = app.element("watch.add.room").label
+        XCTAssertTrue(room.hasPrefix("1"), "four books of a few hundred KB leave nearly all of 1 GB (\(room))")
+        XCTAssertTrue(rows.element(boundBy: 4).label.contains("space"), "the picker says why it is not coming (\(rows.element(boundBy: 4).label))")
         rows.element(boundBy: 4).tap()
         XCTAssertTrue(rows.element(boundBy: 4).waitForSelected(false), "a second tap takes back an asking not met")
         rows.firstMatch.tap()
