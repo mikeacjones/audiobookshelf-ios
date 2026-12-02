@@ -131,11 +131,21 @@ struct EditTagsSheet: View {
             do {
                 try await model.setTags(edit, for: item)
                 dismiss()
-            } catch APIError.http(let status, _) where status == 403 {
-                message = "Your account isn't allowed to change this on the server."
             } catch {
-                message = "The server didn't take the change. Nothing was changed."
+                message = Self.message(for: error)
             }
+        }
+    }
+
+    /// What a failed save says. Only a refusal is known to have changed
+    /// nothing: without an answer the change may have been made, and
+    /// Done can be tapped again, since it reads the book first and sends
+    /// nothing if the change is there.
+    static func message(for error: Error) -> String {
+        switch error {
+        case APIError.http(403, _): "Your account isn't allowed to change this on the server."
+        case APIError.http(let status, _) where status < 500: "The server didn't take the change. Nothing was changed."
+        default: "The server didn't confirm the change. It may have been saved; tap Done to try again."
         }
     }
 }

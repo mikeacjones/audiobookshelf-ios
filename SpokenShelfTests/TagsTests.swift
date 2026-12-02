@@ -36,6 +36,17 @@ final class TagsTests: XCTestCase {
         XCTAssertNil(index.spelling(for: "   "))
     }
 
+    /// Only a refusal is said to have changed nothing.
+    func test_aFailedSaveSaysWhatIsKnown() {
+        XCTAssertEqual(EditTagsSheet.message(for: APIError.http(status: 403, message: nil)),
+                       "Your account isn't allowed to change this on the server.")
+        XCTAssertEqual(EditTagsSheet.message(for: APIError.http(status: 400, message: nil)),
+                       "The server didn't take the change. Nothing was changed.")
+        let unconfirmed = "The server didn't confirm the change. It may have been saved; tap Done to try again."
+        XCTAssertEqual(EditTagsSheet.message(for: APIError.transport(underlying: URLError(.timedOut))), unconfirmed)
+        XCTAssertEqual(EditTagsSheet.message(for: APIError.http(status: 502, message: nil)), unconfirmed)
+    }
+
     /// Saving puts the changes onto the tags the server has now, keeping
     /// what the sheet never saw.
     func test_anEditMergesOntoTheTagsAsTheyAreNow() {
