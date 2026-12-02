@@ -1116,7 +1116,8 @@ final class DemoUITests: XCTestCase {
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        field.typeText("road trip")
+        // Search, as a listener does, so the keyboard is out of the way.
+        field.typeText("road trip\n")
         XCTAssertTrue(app.element("book.li-treasure-island").waitForExistence(timeout: 5), "a book by its tag")
         let tag = app.buttons.matching(NSPredicate(format: "label == 'Road Trip'")).firstMatch
         for _ in 0..<6 where !(tag.exists && tag.isHittable) { app.swipeUp() }
