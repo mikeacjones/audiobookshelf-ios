@@ -604,7 +604,17 @@ final class AppModel {
     /// the server now has them. Throws when the server does not take
     /// them, or its answer does not arrive.
     func setTags(_ edit: TagEdit, for item: LibraryItem) async throws {
-        await cache.setTags(try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
+        await showSaved(tags: try await service.saveTags(itemID: item.id, edit), ofBook: item.id)
+    }
+
+    /// Saved tags, shown wherever the book is: its row in its own
+    /// library, and the downloaded copy, which a book page shows for a
+    /// book outside the library on screen.
+    func showSaved(tags: [String], ofBook id: String) async {
+        await cache.setTags(tags, ofBook: id)
+        guard var copy = downloads.cachedItem(for: id) else { return }
+        copy.media.tags = tags
+        downloads.cacheMetadata(for: [copy])
     }
 
     // MARK: Playback actions

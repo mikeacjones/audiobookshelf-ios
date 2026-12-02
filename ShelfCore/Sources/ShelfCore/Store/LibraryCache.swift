@@ -280,9 +280,11 @@ public final class LibraryCache {
     /// stored and shown at once: the edit's answer is enough, and a
     /// refresh after it could fail and leave the old tags showing. Waits
     /// for a running sync, which may have read the book before the edit.
+    /// A book in another library has its stored row changed, which that
+    /// library shows when it is chosen.
     public func setTags(_ tags: [String], ofBook id: String) async {
         if let syncTask { await syncTask.value }
-        guard var book = booksByID[id] else { return }
+        guard var book = booksByID[id] ?? (try? database.book(id: id)) else { return }
         let before = (libraryID: selectedLibraryID, tags: self.tags)
         book.media.tags = tags
         try? database.upsertBooks([book])

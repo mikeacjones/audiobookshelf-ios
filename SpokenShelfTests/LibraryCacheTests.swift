@@ -15,8 +15,9 @@ final class FakeLibraryServer: @unchecked Sendable {
         var tags: [String] = []
     }
 
-    /// A second, empty book library, "lib2".
+    /// A second book library, "lib2", with these books.
     var secondLibrary = false
+    var secondLibraryBooks: [Book] = []
     /// Called as the first library's books are asked for.
     var beforeItems: (() -> Void)?
 
@@ -68,9 +69,9 @@ final class FakeLibraryServer: @unchecked Sendable {
             return json(["libraries": [["id": "lib", "name": "Books", "mediaType": "book", "displayOrder": 1],
                                        ["id": "pod", "name": "Pods", "mediaType": "podcast", "displayOrder": 2]] + second])
         case let path where path.hasPrefix("/api/libraries/lib2/"):
-            // Nothing in it: one empty answer serves its items, filter
-            // data and lists.
-            return json(["results": [], "total": 0, "limit": 50, "page": 0, "authors": [], "series": [], "narrators": [], "bookCount": 0])
+            // One answer serves its items, filter data and lists.
+            let books = path.hasSuffix("/items") ? secondLibraryBooks.map { Self.itemJSON($0, library: "lib2") } : []
+            return json(["results": books, "total": books.count, "limit": 50, "page": 0, "authors": [], "series": [], "narrators": [], "bookCount": books.count])
         case "/api/libraries/lib/items":
             beforeItems?()
             let shouldFail: Bool = lock.withLock {
@@ -86,7 +87,7 @@ final class FakeLibraryServer: @unchecked Sendable {
             // answers in an order of its own, which is not by change.
             let sorted = query["sort"] == "addedAt" ? books.sorted { ($0.addedAt, $0.id) > ($1.addedAt, $1.id) } : books.sorted { $0.title < $1.title }
             let slice = Array(sorted.dropFirst(page * limit).prefix(limit))
-            return json(["results": slice.map(Self.itemJSON), "total": sorted.count, "limit": limit, "page": page])
+            return json(["results": slice.map { Self.itemJSON($0) }, "total": sorted.count, "limit": limit, "page": page])
         case "/api/libraries/lib/filterdata":
             let series = Set(books.compactMap { $0.series?.components(separatedBy: " #").first }).union(extraSeries)
             return json(["authors": [["id": "a1", "name": "Author"]],
@@ -106,9 +107,9 @@ final class FakeLibraryServer: @unchecked Sendable {
         }
     }
 
-    static func itemJSON(_ b: Book) -> [String: Any] {
+    static func itemJSON(_ b: Book, library: String = "lib") -> [String: Any] {
         [
-            "id": b.id, "libraryId": "lib", "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
+            "id": b.id, "libraryId": library, "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
             "media": ["id": "m-\(b.id)", "duration": 3600, "tags": b.tags,
                       "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "",
                                    "titleIgnorePrefix": SortKey.ignoringArticle(b.title)]],
@@ -913,6 +914,20 @@ final class TagsGoneTests: XCTestCase {
         await cache.refresh(service: service, full: true)
         await saving?.value
         XCTAssertEqual(cache.book(id: "b1")?.shownTags, ["Kids", "Book Club"])
+    }
+
+    /// A book in a library not on screen: its row is saved too, and is
+    /// right when that library is chosen.
+    func test_tagsSavedOnABookInAnotherLibraryShowThere() async {
+        server.secondLibrary = true
+        server.secondLibraryBooks = [.init(id: "c1", title: "Elsewhere", updatedAt: 1, tags: ["Old"])]
+        await cache.refresh(service: service)
+        OfflineURLProtocol.handler = nil
+        await cache.setTags(["Old", "Saved"], ofBook: "c1")
+        XCTAssertTrue(told.isEmpty)
+        cache.selectLibrary("lib2")
+        XCTAssertEqual(cache.book(id: "c1")?.shownTags, ["Old", "Saved"])
+        XCTAssertEqual(cache.tags.names, ["Old", "Saved"])
     }
 
     func test_aSyncDuringWhichTheLibraryWasSwitchedTellsNothing() async {
