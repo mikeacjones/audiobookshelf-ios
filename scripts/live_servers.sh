@@ -39,7 +39,7 @@ docker info >/dev/null 2>&1 || { echo "Docker is not running" >&2; exit 1; }
 
 # shellcheck source=scripts/throwaway_containers.sh
 . "$REPO/scripts/throwaway_containers.sh"
-trap remove_run_containers EXIT
+trap end_run EXIT
 
 name() { echo "spokenshelf-live-$$-$1"; }
 

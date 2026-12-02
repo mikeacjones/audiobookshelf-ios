@@ -53,10 +53,9 @@ fi
 
 # shellcheck source=scripts/throwaway_containers.sh
 . "$REPO/scripts/throwaway_containers.sh"
-PROXY=
-# The proxy is stopped here so that the port is free for the next run at
-# once; it also ends by itself, within a second, if this script is killed.
-trap 'remove_run_containers; [ -z "$PROXY" ] || kill "$PROXY" 2>/dev/null' EXIT
+# end_run also stops the proxy, so the port is free for the next run at
+# once; the proxy ends by itself, within a second, if this script is killed.
+trap end_run EXIT
 
 # Only what is missing is made; --force rebuilds.
 python3 -I "$HERE/build_library.py"
