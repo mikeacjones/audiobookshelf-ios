@@ -126,6 +126,24 @@ final class PlayerKeepAliveTests: XCTestCase {
         XCTAssertNil(engine.lastError)
     }
 
+    /// Left for half a day, in which another device moved the book on:
+    /// the place saved here before went up again as the newer one.
+    func test_aStreamLeftForHalfADayGoesWhereAnotherDeviceTookItMeanwhile() async throws {
+        let server = OneBookServer(stub: OfflineURLProtocol.handler)
+        OfflineURLProtocol.handler = { server.respond($0) }
+        await play()
+        engine.pause()
+        await engine.waitForPendingServerCalls()
+        engine.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        try await Task.sleep(for: .milliseconds(20))
+        server.place = 150
+
+        engine.play()
+        await eventually("it plays in a new session") { engine.isPlaying && engine.session?.id == "s2" }
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(engine.currentTime, 150, accuracy: 3)
+    }
+
     /// A server that has let a session go (it restarted, say) refuses
     /// the next file asked of it.
     private func refuseTheSecondFileOfTheFirstSession() {
@@ -157,5 +175,36 @@ final class PlayerKeepAliveTests: XCTestCase {
         await eventually("the second file is heard, in a new session") { engine.session?.id == "s2" && engine.currentTime > 151 }
         XCTAssertLessThan(engine.currentTime, 165)
         XCTAssertNil(engine.lastError)
+    }
+}
+
+/// The stubbed stream with one place for the book, which a report sets
+/// and a session starts at, stamped when it is set.
+private final class OneBookServer: @unchecked Sendable {
+    private let lock = NSLock()
+    private let stub: (@Sendable (URLRequest) -> (Int, Data))?
+    private var _place = 10.0, stamp = PlaybackProgressStore.nowMillis()
+
+    init(stub: (@Sendable (URLRequest) -> (Int, Data))?) { self.stub = stub }
+
+    var place: Double {
+        get { lock.withLock { _place } }
+        set { lock.withLock { (_place, stamp) = (newValue, PlaybackProgressStore.nowMillis()) } }
+    }
+
+    func respond(_ request: URLRequest) -> (Int, Data) {
+        let path = request.url?.path ?? ""
+        if path == "/api/me" {
+            let (place, stamp) = lock.withLock { (_place, stamp) }
+            return (200, Data(#"{"id":"u","username":"u","mediaProgress":[{"id":"p","libraryItemId":"book-1","duration":224,"progress":0,"currentTime":\#(place),"isFinished":false,"lastUpdate":\#(stamp)}]}"#.utf8))
+        }
+        if path.hasSuffix("/sync") || path == "/api/me/progress/book-1",
+           let body = request.capturedBody.flatMap({ try? JSONSerialization.jsonObject(with: $0) }) as? [String: Any],
+           let time = body["currentTime"] as? Double {
+            place = time
+        }
+        let (status, data) = stub?(request) ?? (404, Data())
+        guard path.hasSuffix("/play") else { return (status, data) }
+        return (status, Data(String(decoding: data, as: UTF8.self).replacingOccurrences(of: #""currentTime": 10,"#, with: #""currentTime": \#(place),"#).utf8))
     }
 }

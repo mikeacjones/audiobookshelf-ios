@@ -814,7 +814,10 @@ public final class PlayerEngine {
         if isStreaming, state != .playing, let item = loadedItem,
            player?.currentItem?.status == .failed || sessionOpenedAt.map({ Date().timeIntervalSince($0) > 12 * 3600 }) == true {
             needsLoadOnPlay = true
-            progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true)
+            // As of when it was saved: stamped now, this old place was
+            // newer than another device's since.
+            progressStore.save(itemId: item.id, duration: duration, currentTime: currentTime, isFinished: false, pendingSync: true,
+                               updatedAt: progressStore.record(for: item.id)?.updatedAt ?? PlaybackProgressStore.nowMillis())
             return play(applyingSmartRewind: applyingSmartRewind)
         }
         guard let player, let item = loadedItem else { return }
