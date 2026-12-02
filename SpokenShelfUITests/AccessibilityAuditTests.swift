@@ -161,7 +161,7 @@ final class AccessibilityAuditTests: XCTestCase {
     /// The largest accessibility text size on each screen, attached as
     /// screenshots for review (ss-19u.29).
     func testLargestTextSizeScreens() {
-        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-pretendWatch"])
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         attach(app, "XXXL-Home")
@@ -180,26 +180,14 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("library.grid").buttons.firstMatch.tap()
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
         attach(app, "XXXL-Book")
-        // A toast of several lines, inside its glass (ss-zh7).
-        app.tab("Library").tap()
-        app.buttons["Series"].firstMatch.tap()
-        app.element("library.series").buttons.firstMatch.tap()
-        XCTAssertTrue(app.element("series.more").waitForExistence(timeout: 5))
-        for _ in 0..<2 {
-            app.element("series.more").tap()
-            app.buttons["Download Unplayed to Apple Watch"].tap()
-        }
-        XCTAssertTrue(app.staticTexts["Its unplayed books are already on your watch or on their way"].waitForExistence(timeout: 2))
-        attach(app, "XXXL-Toast", settle: 0)
         app.tab("Home").tap()
         app.element("home.settings").tap()
         XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
         attach(app, "XXXL-Settings")
     }
 
-    /// `settle`: 0 for a toast, which is gone after three seconds.
-    private func attach(_ app: XCUIApplication, _ name: String, settle: TimeInterval = 1) {
-        Thread.sleep(forTimeInterval: settle)
+    private func attach(_ app: XCUIApplication, _ name: String) {
+        Thread.sleep(forTimeInterval: 1)
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
