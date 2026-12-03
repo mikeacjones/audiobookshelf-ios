@@ -1273,6 +1273,10 @@ public final class PlayerEngine {
             self.follow(server)
         }
         upload.positionSaved = { [weak self] id in self?.onPositionSaved?(id) }
+        // Only with the token it began with: the watch follows the phone
+        // to another account, and what is left waits for its own.
+        let token = tokenProvider()
+        upload.mayContinue = { [tokenProvider] in tokenProvider() == token }
         return upload
     }
 
