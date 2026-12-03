@@ -639,6 +639,26 @@ final class WatchListeningTests: XCTestCase {
         await listening.player.waitForPendingServerCalls()
     }
 
+    /// The place reported on its own, no session open, and the report
+    /// waiting on the server when the phone lends another account's
+    /// session: the place is not then sent with the lent token.
+    func test_aReportOnItsWayWhenAnotherAccountIsLentSendsNothingAsIt() async throws {
+        let id = try await downloadedBook()
+        reach.isOffline = true
+        _ = await listening.play(bookID: id)
+        reach.isOffline = false
+        listening.player.journal?.append(itemID: id, position: 10, duration: 600, listened: 10, sessionID: nil, sessionOpen: false)
+        LatePlayURLProtocol.paths = ["progress", id]
+        LatePlayURLProtocol.delay = 1
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.seek(to: 40)
+        try await Task.sleep(for: .milliseconds(300))
+        await auth.adoptLentSession(url: DemoMode.baseURLString, username: "reader", token: "lent")
+        LatePlayURLProtocol.bodies[id] = nil
+        try await Task.sleep(for: .seconds(3))
+        XCTAssertNil(LatePlayURLProtocol.bodies[id])
+    }
+
     /// Played again with the server slow to say where the book stands,
     /// paused, and played after half a day: the reopen saved the place
     /// heard meanwhile as the newest and sent it over another device's.
