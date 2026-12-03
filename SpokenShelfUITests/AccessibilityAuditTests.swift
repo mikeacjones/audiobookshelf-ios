@@ -195,8 +195,10 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
         attach(app, "XXXL-Settings")
         try audit(app, "Settings at the largest size")
-        // Settings' pages, audited too: they are short forms of system rows.
-        for (row, title) in XCUIApplication.settingsPages {
+        for (row, title) in [("settings.appearance", "Appearance"), ("settings.homeLayout", "Home Screen"),
+                             ("settings.playback", "Playback"), ("settings.sleepTimer", "Sleep Timer"),
+                             ("settings.lockScreen", "Lock Screen & Remotes"), ("settings.downloads", "Downloads"),
+                             ("settings.watch", "Apple Watch"), ("settings.server", "Server"), ("settings.about", "About")] {
             app.openSettingsPage(row, title: title)
             attach(app, "XXXL-Settings-\(title)")
             try audit(app, "\(title) at the largest size")

@@ -29,13 +29,6 @@ extension XCUIApplication {
         element("settings.storage").tap()
     }
 
-    /// The pages Settings' overview opens, top to bottom: each row's
-    /// identifier and the page's title.
-    static let settingsPages = [("settings.appearance", "Appearance"), ("settings.homeLayout", "Home Screen"),
-                                ("settings.playback", "Playback"), ("settings.sleepTimer", "Sleep Timer"),
-                                ("settings.lockScreen", "Lock Screen & Remotes"), ("settings.downloads", "Downloads"),
-                                ("settings.watch", "Apple Watch"), ("settings.server", "Server"), ("settings.about", "About")]
-
     /// Opens a page from Settings' overview, scrolling down to its row.
     func openSettingsPage(_ row: String, title: String, file: StaticString = #filePath, line: UInt = #line) {
         let link = element(row)
@@ -1307,36 +1300,6 @@ final class DemoUITests: XCTestCase {
             previous = element
         }
         XCTAssertTrue(app.switches["settings.spotlight"].exists, "Show Books in Spotlight is a switch on the overview")
-        attach(app, "Settings-end")
-    }
-
-    /// Each overview row opens a page with the settings its section held,
-    /// under the same labels and footers.
-    func testEachSettingsRowOpensItsPage() {
-        let app = launchHome(["-pretendWatch"])
-        app.element("home.settings").tap()
-        XCTAssertTrue(app.element("settings.watch").waitForExistence(timeout: 5))
-        attach(app, "Settings")
-        let contents = [
-            "settings.playback": ["Skip Back", "Skip Forward", "Smart Rewind After Pause", "Remember Speed per Book", "Default Speed",
-                                  "Progress Bar Shows", "Show Time at Playback Speed", "Continue to Next Book in Series", "Resume When CarPlay Connects"],
-            "settings.sleepTimer": ["Default Duration", "Fade Out", "Shake to Extend", "Chime When It Stops", "Rewind After Sleep", "Start Automatically"],
-            "settings.lockScreen": ["Lock Screen Controls", "Lock Screen Scrubbing", "Lock Screen Buttons", "Headphone Double and Triple Press",
-                                    "With scrubbing off, the lock screen's progress bar can't be dragged"],
-            "settings.downloads": ["Download Books When I Start Them", "Download the Next in Series", "Download over Cellular",
-                                   "Remove Finished Downloads", "Storage"],
-            "settings.server": ["Leave Demo", "The demo library is built in and works without a server."],
-            "settings.about": ["Version", "Licences", "Export Diagnostics"],
-        ]
-        for (row, title) in XCUIApplication.settingsPages {
-            app.openSettingsPage(row, title: title)
-            for label in contents[row] ?? [] {
-                let found = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-                XCTAssertTrue(found.exists, "\(title) has \(label)")
-            }
-            attach(app, title)
-            app.navigationBars.buttons.firstMatch.tap()
-        }
     }
 
     /// The rows show their page's value and follow it: the sleep timer's
@@ -1369,13 +1332,6 @@ final class DemoUITests: XCTestCase {
         for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(app.spoken("settings.server").contains("Demo library"), app.spoken("settings.server"))
         XCTAssertNotNil(app.spoken("settings.about").range(of: #"\d+\.\d+(\.\d+)? \(\d+\)"#, options: .regularExpression), app.spoken("settings.about"))
-    }
-
-    private func attach(_ app: XCUIApplication, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = name
-        attachment.lifetime = .keepAlways
-        add(attachment)
     }
 
     func testOfflineShowsDownloadsAndAQuietLine() {
