@@ -96,19 +96,22 @@ public final class WatchListening {
         observeAudioRoute()
         player.onBookFinished = { [weak self] item in self?.removeFinished([item.id], includingLoaded: true) }
         followAccount()
+        observeAccount()
     }
 
     // MARK: Account
 
     /// Puts the player on the saved positions and journal of the account
-    /// the watch is signed in to, as soon as it starts signing in to
-    /// another: each account has its own, as on the phone, so listening
-    /// heard as one is never sent as another's.
+    /// the watch is signed in to: each account has its own, as on the
+    /// phone, so listening heard as one is never sent as another's.
+    /// Moved by a sign-in, not by the address and name one is tried
+    /// with: one that fails leaves the watch on the account it was on,
+    /// still with that account's token.
     private func followAccount() {
-        let config = withObservationTracking { auth.serverStore.config } onChange: { [weak self] in
-            Task { @MainActor in self?.followAccount() }
-        }
-        let key = SHA256.hash(data: Data("\(config.url)\n\(config.username)".utf8)).map { String(format: "%02x", $0) }.joined()
+        let config = auth.serverStore.config
+        var name = config.username
+        if case .signedIn(let user) = auth.state { name = user.username }
+        let key = SHA256.hash(data: Data("\(config.url)\n\(name)".utf8)).map { String(format: "%02x", $0) }.joined()
         guard key != account else { return }
         // What is loaded was heard as the account before, and is saved
         // in its store as it closes.
@@ -129,6 +132,15 @@ public final class WatchListening {
         let database = try? LibraryDatabase(url: folder.appendingPathComponent("library.sqlite"))
         player.journal = database.map(ProgressJournal.init(database:))
         player.history = database.map { PositionHistory(database: $0) }
+    }
+
+    private func observeAccount() {
+        withObservationTracking { _ = auth.state } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.followAccount()
+                self?.observeAccount()
+            }
+        }
     }
 
     // MARK: Storage
@@ -436,6 +448,9 @@ public final class WatchListening {
     /// be reached. Safe to call often.
     public func syncListening() async {
         guard auth.hasStoredSession else { return }
+        // First: a change of account is seen a moment after it, and a
+        // sign-in just made already sends with its own token.
+        followAccount()
         await player.uploadOfflineListening()
         await player.syncPendingProgress()
     }

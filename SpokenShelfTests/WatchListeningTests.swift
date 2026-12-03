@@ -319,9 +319,19 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(unsent() == (1, 1), "the signed-in account has it")
 
         try auth.serverStore.save(url: "https://other.example.com", username: "other")
+        auth.signOut()
         await eventually("another account has none of it") { unsent() == (0, 0) }
-        try auth.serverStore.save(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
         await eventually("and the first still has it") { unsent() == (1, 1) }
+    }
+
+    /// A sign-in to another account that fails leaves the watch on the
+    /// one it was on, with that account's token: its stores stay too.
+    func test_aFailedSignInToAnotherAccountKeepsTheStoresOfTheOneSignedIn() async {
+        listening.player.progressStore.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        await auth.signIn(url: DemoMode.baseURLString, username: "reader", password: "wrong")
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
     override func tearDown() async throws {
