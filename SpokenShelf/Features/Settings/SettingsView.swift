@@ -10,9 +10,6 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     /// Redraws the switches whose values live outside SettingsStore.
     @State private var syncToggled = false
-    /// Measured when a download finishes or goes, not at each redraw:
-    /// it walks the downloads folder.
-    @State private var downloadsBytes: Int64 = 0
 
     var body: some View {
         @Bindable var settings = settings
@@ -146,10 +143,9 @@ struct SettingsView: View {
                         }
                         .navigationTitle("Downloads")
                     } label: {
-                        LabeledContent("Downloads", value: StorageView.bytes(downloadsBytes))
+                        LabeledContent("Downloads", value: StorageView.bytes(model.downloads.totalBytesOnDisk))
                     }
                     .accessibilityIdentifier("settings.downloads")
-                    .onChange(of: model.downloads.completed.map(\.id), initial: true) { downloadsBytes = model.downloads.totalBytesOnDisk }
                     // With a paired watch that has the app, or one heard from.
                     let watch = model.watchStorage
                     if watch.hasWatchApp || watch.report != nil || watch.hasPairedWatch {
