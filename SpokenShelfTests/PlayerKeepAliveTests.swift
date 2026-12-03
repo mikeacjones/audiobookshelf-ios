@@ -176,6 +176,22 @@ final class PlayerKeepAliveTests: XCTestCase {
         XCTAssertLessThan(engine.currentTime, 165)
         XCTAssertNil(engine.lastError)
     }
+
+    /// Played on, a failed file stood silent as "playing".
+    func test_aDownloadedFileThatCannotPlayFailsOnEveryPress() async throws {
+        let store = DownloadStore(directory: tempDir.appendingPathComponent("downloads"))
+        let record = store.upsert(DownloadRecord(id: "book-1", title: "Book", author: "", duration: 224, fileName: "b.m4a", remoteURL: "",
+                                                 totalBytes: 1, downloadedBytes: 1, status: .completed, lastError: nil,
+                                                 startedAt: .now, completedAt: .now))
+        try Data([0]).write(to: store.localURL(for: record))
+        engine.downloadStore = store
+        await engine.load(item: StubbedStream.book())
+
+        for press in 1...2 {
+            engine.play()
+            await eventually("press \(press) is told failed") { engine.state == .failed("Playback stopped unexpectedly") }
+        }
+    }
 }
 
 /// The stubbed stream with one place for the book, which a report sets
