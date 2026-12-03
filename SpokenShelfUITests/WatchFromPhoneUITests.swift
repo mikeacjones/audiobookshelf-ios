@@ -177,7 +177,7 @@ final class WatchFromPhoneUITests: XCTestCase {
 
         app.element("watch.settings.addBooks").tap()
         let room = app.element("watch.add.room").label
-        XCTAssertTrue(room.hasPrefix("1"), "four books of a few hundred KB leave nearly all of 1 GB (\(room))")
+        XCTAssertTrue(room.hasPrefix("99"), "four books of a few hundred KB leave nearly all of 1 GB (\(room))")
         XCTAssertTrue(rows.element(boundBy: 4).label.contains("space"), "the picker says why it is not coming (\(rows.element(boundBy: 4).label))")
         rows.element(boundBy: 4).tap()
         XCTAssertTrue(rows.element(boundBy: 4).waitForSelected(false), "a second tap takes back an asking not met")

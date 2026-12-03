@@ -14,7 +14,12 @@ public struct WatchStoragePolicy: Codable, Equatable, Sendable {
         self.removesFinished = removesFinished
     }
 
-    public static let gigabyte: Int64 = 1_073_741_824
+    /// Decimal, as Apple counts storage.
+    public static let gigabyte: Int64 = 1_000_000_000
+    /// 1.1.2 kept and sent its limits in binary gigabytes. A whole number
+    /// of them still reads as that many gigabytes, and is written that way,
+    /// so a phone or watch still on 1.1.2 names the same limit.
+    private static let gigabyteIn112: Int64 = 1_073_741_824
     public static let defaultLimit: Int64 = 2 * gigabyte
     /// What the watch offers; nil is No Limit.
     public static let limitChoices: [Int64?] = [gigabyte, 2 * gigabyte, 4 * gigabyte, 8 * gigabyte, nil]
@@ -31,6 +36,21 @@ public struct WatchStoragePolicy: Codable, Equatable, Sendable {
     public func booksToRemove(finished: Set<String>, downloaded: [String], loaded: String?) -> [String] {
         guard removesFinished else { return [] }
         return downloaded.filter { finished.contains($0) && $0 != loaded }
+    }
+
+    private enum CodingKeys: CodingKey { case limitBytes, removesFinished }
+
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        limitBytes = try values.decodeIfPresent(Int64.self, forKey: .limitBytes)
+            .map { $0 % Self.gigabyteIn112 == 0 ? $0 / Self.gigabyteIn112 * Self.gigabyte : $0 }
+        removesFinished = try values.decode(Bool.self, forKey: .removesFinished)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encodeIfPresent(limitBytes.map { $0 % Self.gigabyte == 0 ? $0 / Self.gigabyte * Self.gigabyteIn112 : $0 }, forKey: .limitBytes)
+        try values.encode(removesFinished, forKey: .removesFinished)
     }
 
     // MARK: Keeping
@@ -131,15 +151,12 @@ public struct WatchStorageReport: Codable, Equatable, Sendable {
         return "\(used) of \(Self.size(limit))"
     }
 
-    /// In the binary units the limits are named in (`limitName`), so a
-    /// 2 GB limit reads "2 GB" and not "2.15 GB" beside it.
     public static func size(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .binary)
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     /// "No Limit", "2 GB".
     public static func limitName(_ bytes: Int64?) -> String {
-        guard let bytes else { return "No Limit" }
-        return bytes >= WatchStoragePolicy.gigabyte ? "\(bytes / WatchStoragePolicy.gigabyte) GB" : size(bytes)
+        bytes.map(size) ?? "No Limit"
     }
 }
