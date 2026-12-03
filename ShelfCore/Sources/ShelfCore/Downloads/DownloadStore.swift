@@ -12,8 +12,6 @@ public final class DownloadStore {
     /// Free space on the device in bytes, nil when unknown. Injected by
     /// tests; the default asks the volume holding the downloads folder.
     @ObservationIgnored public let freeSpaceProvider: @MainActor () -> Int64?
-    /// `totalBytesOnDisk` as last measured, and the downloads it was
-    /// measured for, with where each stood.
     @ObservationIgnored var measured: (downloads: [String: DownloadRecord.Status], bytes: Int64)?
 
     public static let metadataFileName = "downloads.json"

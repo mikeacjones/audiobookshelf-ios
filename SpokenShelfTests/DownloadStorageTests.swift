@@ -64,8 +64,6 @@ final class DownloadStorageTests: XCTestCase {
 
     // MARK: Remove finished
 
-    /// Screens ask at every redraw; the folder is walked again only when
-    /// a download comes, goes or changes state.
     func test_theSpaceUsedIsMeasuredAgainWhenADownloadComesOrGoes() throws {
         let partial = try seedBook("partial", sizes: [2_000_000], status: .paused)
         try seedBook("done", sizes: [200_000])
