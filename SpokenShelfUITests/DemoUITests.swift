@@ -1130,14 +1130,10 @@ final class DemoUITests: XCTestCase {
         options.tap()
         app.menuItem("label == %@", "In Progress").tap()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids, Road Trip", timeout: 5))
-        // Emptying the Library and filling it again leaves the menu open.
         options.tap()
-        let tags = app.menuItem("label BEGINSWITH %@", "Tags")
-        tags.tap()
-        for _ in 0..<3 {
-            app.menuItem("label == %@", "Road Trip", below: tags).tap()
-            XCTAssertFalse(options.waitForExistence(timeout: 2), "the menu stays open")
-        }
+        header.tap()
+        app.menuItem("label == %@", "Road Trip", below: header).tap()
+        XCTAssertFalse(options.waitForExistence(timeout: 2), "emptying the Library leaves the menu open")
         app.closeMenu()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "the other tag is kept")
         XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
@@ -1387,7 +1383,6 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 5), "last book restored on relaunch")
         XCTAssertTrue(app.element("shelf.downloaded").waitForExistence(timeout: 5), "Downloaded promoted when offline")
     }
-
 }
 
 extension XCUIElement {

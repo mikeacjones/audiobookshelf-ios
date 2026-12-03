@@ -276,10 +276,10 @@ struct LibraryView: View {
                     }
                 }
                 if !cache.genres.names.isEmpty {
-                    labelMenu("Genres", all: "All Genres", systemImage: "theatermasks", names: cache.genres.names, inForce: genres, saved: \.genres)
+                    labelMenu("Genres", systemImage: "theatermasks", names: cache.genres.names, inForce: genres, saved: \.genres)
                 }
                 if !cache.tags.names.isEmpty {
-                    labelMenu("Tags", all: "All Tags", systemImage: "tag", names: cache.tags.names, inForce: tags, saved: \.tags)
+                    labelMenu("Tags", systemImage: "tag", names: cache.tags.names, inForce: tags, saved: \.tags)
                 }
             } else {
                 Text("Sorted by name")
@@ -295,12 +295,12 @@ struct LibraryView: View {
     /// Genres or tags as a submenu of toggles that stays open while
     /// ticking: choosing three is three taps. Its title names what is in
     /// force, the group's name first so it is read however it is shortened.
-    private func labelMenu(_ title: String, all: String, systemImage: String, names: [String], inForce: [String],
+    private func labelMenu(_ title: String, systemImage: String, names: [String], inForce: [String],
                            saved: WritableKeyPath<LibraryOptions, [String]>) -> some View {
         Menu(inForce.isEmpty ? title : "\(title): \(inForce.joined(separator: ", "))", systemImage: systemImage) {
             Group {
                 // Clears saved names this library does not list too.
-                Toggle(all, isOn: Binding(get: { inForce.isEmpty }, set: { _ in options[keyPath: saved] = [] }))
+                Toggle("All \(title)", isOn: Binding(get: { inForce.isEmpty }, set: { _ in options[keyPath: saved] = [] }))
                 ForEach(names, id: \.self) { name in
                     Toggle(name, isOn: Binding(get: { inForce.contains(name) }, set: { on in
                         // The saved list, not the in-force one, so a name
@@ -409,35 +409,36 @@ struct BooksCollection: View {
     // the container for it would close a menu open over the Library
     // when a filter ticked there leaves no books.
     var body: some View {
-        Group {
-            if grid {
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
-                                                 spacing: Spacing.l, alignment: .top)],
-                              spacing: Spacing.xl) {
-                        ForEach(books) { item in
-                            BookLink(item: item) { BookGridCell(item: item) }
-                                .bookMenu(item)
-                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridCellWidth = $0 }
-                                .onAppear { preloadCovers(after: item, width: gridCellWidth) }
-                        }
+        collection.overlay { if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") } }
+    }
+
+    @ViewBuilder private var collection: some View {
+        if grid {
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
+                                             spacing: Spacing.l, alignment: .top)],
+                          spacing: Spacing.xl) {
+                    ForEach(books) { item in
+                        BookLink(item: item) { BookGridCell(item: item) }
+                            .bookMenu(item)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridCellWidth = $0 }
+                            .onAppear { preloadCovers(after: item, width: gridCellWidth) }
                     }
-                    .padding(.horizontal)
-                    .padding(.bottom)
                 }
-                .accessibilityIdentifier("library.grid")
-            } else {
-                List(books) { item in
-                    BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
-                        .bookMenu(item)
-                        .themedPlainRows()
-                        .onAppear { preloadCovers(after: item, width: CoverSize.row) }
-                }
-                .listStyle(.plain)
-                .accessibilityIdentifier("library.list")
+                .padding(.horizontal)
+                .padding(.bottom)
             }
+            .accessibilityIdentifier("library.grid")
+        } else {
+            List(books) { item in
+                BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
+                    .bookMenu(item)
+                    .themedPlainRows()
+                    .onAppear { preloadCovers(after: item, width: CoverSize.row) }
+            }
+            .listStyle(.plain)
+            .accessibilityIdentifier("library.list")
         }
-        .overlay { if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") } }
     }
 }
 
