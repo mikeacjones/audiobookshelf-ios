@@ -401,7 +401,7 @@ final class AppModel {
         // asked for and reports it.
         if Self.pretendsWatch {
             let (phoneWire, watchWire) = InMemoryWatchLinkTransport.pair()
-            pretendWatch = PretendWatch(transport: watchWire)
+            pretendWatch = PretendWatch(transport: watchWire) { [cache] in cache.book(id: $0)?.size ?? 0 }
             let bridge = WatchBridge(model: self, link: PhoneSideLink(transport: phoneWire))
             watchBridge = bridge
             bridge.start()

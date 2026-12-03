@@ -165,13 +165,11 @@ final class WatchStorageOnPhone {
     }
 
     /// "1.2 GB left of 2 GB", or with no limit "1.2 GB used"; nil until
-    /// the watch has reported. What is left is counted in the binary
-    /// gigabytes the limits are named in, so an empty watch has "2 GB
-    /// left of 2 GB".
+    /// the watch has reported.
     var room: String? {
         guard let used = report?.usedBytes else { return nil }
         guard let limit = policy.limitBytes else { return "\(WatchStorageReport.size(used)) used" }
-        return "\(ByteCountFormatter.string(fromByteCount: max(limit - used, 0), countStyle: .binary)) left of \(WatchStorageReport.limitName(limit))"
+        return "\(WatchStorageReport.size(max(limit - used, 0))) left of \(WatchStorageReport.limitName(limit))"
     }
 
     /// A tap in Add Books: asks for a book not asked for, and takes back
@@ -619,17 +617,20 @@ enum WatchAccount {
 /// A stand-in for the watch, for UI tests of the phone's side: the real
 /// watch end of the link, with the least behind it that answers as a
 /// watch would. A book asked for is "downloading" (40 percent of the
-/// way) for a moment and then held, at 250 MB; one that would pass the
-/// limit is refused, with a reason; one asked off is let go.
+/// way) for a moment and then held, at the size the phone lists for it;
+/// with four held it turns the next down, as a full watch does (the
+/// demo's books are too small to reach any limit); one asked off is let
+/// go.
 @MainActor
 final class PretendWatch {
     private let link: WatchSideLink
     private var held: [String: (title: String, done: Bool)] = [:]
     private var refused: [String: WatchStorageReport.Refusal] = [:]
     private var carriedOut = 0
-    private static let bookBytes: Int64 = 250_000_000
+    private let size: (String) -> Int64
 
-    init(transport: WatchLinkTransport) {
+    init(transport: WatchLinkTransport, size: @escaping (String) -> Int64) {
+        self.size = size
         link = WatchSideLink(transport: transport, coverDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("PretendWatchCovers"))
         link.onStorageRequest = { [weak self] in self?.report() }
         link.onRemoveDownload = { [weak self] id in
@@ -647,12 +648,11 @@ final class PretendWatch {
         let requests = withObservationTracking { link.requests } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
-        let policy = requests.policy ?? WatchStoragePolicy()
         for id in requests.unwanted { held[id] = nil }
         refused = refused.filter { id, refusal in requests.wanted.contains { $0.id == id && $0.asked == refusal.asked } }
         for book in requests.wanted where held[book.id] == nil && refused[book.id] == nil {
-            if policy.refuses(adding: Self.bookBytes, used: Int64(held.count) * Self.bookBytes) {
-                refused[book.id] = .init(asked: book.asked, reason: "Over the watch's limit of \(WatchStorageReport.limitName(policy.limitBytes)). Remove a book from the watch or raise its limit.")
+            if held.count >= 4 {
+                refused[book.id] = .init(asked: book.asked, reason: "Not enough space on this watch")
                 continue
             }
             held[book.id] = (book.title, false)
@@ -667,7 +667,7 @@ final class PretendWatch {
     }
 
     private func report() {
-        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: Self.bookBytes, isComplete: $0.value.done,
+        let books = held.map { WatchStorageReport.Book(id: $0.key, title: $0.value.title, bytes: size($0.key), isComplete: $0.value.done,
                                                         progress: $0.value.done ? nil : 0.4) }
         link.send(storage: WatchStorageReport(books: books, policy: link.requests.policy ?? WatchStoragePolicy(), refused: refused, carriedOut: carriedOut))
     }

@@ -401,6 +401,25 @@ final class WatchLinkTests: XCTestCase {
         XCTAssertEqual(WatchStorageReport.limitName(2 * WatchStoragePolicy.gigabyte), "2 GB")
     }
 
+    /// In decimal units, as Apple states storage, and so are the limits.
+    func test_whatIsUsedIsStatedInTheUnitsTheLimitIsNamedIn() {
+        let report = WatchStorageReport(books: [.init(id: "a", title: "a", bytes: 1_500_000_000, isComplete: true)],
+                                        policy: WatchStoragePolicy(limitBytes: 2_000_000_000))
+        XCTAssertEqual(report.summary, "1.5 GB of 2 GB")
+        XCTAssertTrue(WatchStoragePolicy.limitChoices.contains(2_000_000_000))
+    }
+
+    /// 1.1.2 kept and sent its limits in binary gigabytes: one it wrote
+    /// is the same tier here, and goes back to it in its own units.
+    func test_aLimitWrittenBy112IsTheSameTier() throws {
+        let from112 = Data(#"{"limitBytes":2147483648,"removesFinished":true}"#.utf8)
+        let policy = try JSONDecoder().decode(WatchStoragePolicy.self, from: from112)
+        XCTAssertEqual(policy.limitBytes, 2_000_000_000)
+        XCTAssertEqual(WatchStorageReport.limitName(policy.limitBytes), "2 GB")
+        let back = try JSONSerialization.jsonObject(with: JSONEncoder().encode(policy)) as? [String: Any]
+        XCTAssertEqual(back?["limitBytes"] as? Int64, 2_147_483_648)
+    }
+
     func test_thePhoneHearsWhatIsOnTheWatchAndCanAskForABookToGo() async {
         startBoth()
         var heard: [WatchStorageReport] = []
