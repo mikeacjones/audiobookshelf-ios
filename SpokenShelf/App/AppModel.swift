@@ -773,6 +773,8 @@ final class AppModel {
     /// position saved does not (`LibraryCache.standing`).
     func homeSections() -> HomeSections {
         let loadedID = player.loadedItem?.id
+        // The downloads' books, not their records: `markPlayed` stamps a
+        // record at each position saved.
         let inputs: [AnyHashable] = [cache.books, cache.series, cache.hiddenSeriesIDs, cache.standing, queue.itemIDs,
                                      downloads.completed.map { cache.book(id: $0.id) ?? $0.cachedItem },
                                      loadedID.flatMap(knownBook), settings.homeShowsFinished]
