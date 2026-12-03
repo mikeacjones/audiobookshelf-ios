@@ -334,6 +334,20 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
+    /// A sign-in to another server fails, and the watch app is opened
+    /// again: it is still on the account it was signed in to.
+    func test_afterAFailedSignInARelaunchIsStillOnTheAccountSignedIn() async {
+        listening.player.progressStore.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        await auth.signIn(url: "https://other.invalid", username: "reader", password: "wrong")
+        listening.player.teardown()
+        listening = WatchListening(
+            auth: AuthStore(keychain: keychain, serverStore: ServerConfigStore(keychain: keychain), clientFactory: reach.clientFactory),
+            directory: tempDir, deviceID: "test-watch", sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)",
+            localSourceProvider: { DemoServer.localFileURL(for: $0) }, defaults: defaults
+        )
+        XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
+    }
+
     /// The same account, its address or name written another way, is
     /// the same account.
     func test_anAccountWrittenAnotherWayKeepsItsStores() async {
