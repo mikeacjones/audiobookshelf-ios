@@ -93,8 +93,9 @@ final class AppModelTests: XCTestCase {
     }
 
     /// What the player does about every seven seconds while a book plays.
-    private func savePlace(of book: ShelfCore.LibraryItem, at seconds: Double) {
-        model.player.progressStore.save(itemId: book.id, duration: book.duration, currentTime: seconds, isFinished: false, pendingSync: true)
+    private func savePlace(of book: ShelfCore.LibraryItem, at seconds: Double, updatedAt: Int64 = PlaybackProgressStore.nowMillis()) {
+        model.player.progressStore.save(itemId: book.id, duration: book.duration, currentTime: seconds, isFinished: false, pendingSync: true,
+                                        updatedAt: updatedAt)
         model.cache.refreshLocalProgress()
     }
 
@@ -128,6 +129,21 @@ final class AppModelTests: XCTestCase {
 
         model.markFinished(book, true)
         XCTAssertFalse(model.libraryBooks(options).contains { $0.id == book.id }, "a book finished leaves In Progress")
+    }
+
+    /// Two books saved at the same moment are in title order; the one
+    /// played after comes first, whichever of them it is.
+    func test_aBookPlayedAfterOneSavedAtTheSameMomentComesFirst() throws {
+        var options = LibraryOptions()
+        options.sort = .recentlyListened
+        let byTitle = LibraryQuery.sorted(model.cache.books, by: .title, progress: [:])
+        let (first, second) = try XCTUnwrap(zip(byTitle, byTitle.dropFirst()).first { $0.id > $1.id })
+        let moment = PlaybackProgressStore.nowMillis() + 60_000
+        savePlace(of: first, at: 10, updatedAt: moment)
+        savePlace(of: second, at: 10, updatedAt: moment)
+        XCTAssertEqual(model.libraryBooks(options).prefix(2).map(\.id), [first.id, second.id])
+        savePlace(of: second, at: 17, updatedAt: moment + 1000)
+        XCTAssertEqual(model.libraryBooks(options).prefix(2).map(\.id), [second.id, first.id])
     }
 
     /// The same with the book really in the player and playing, which

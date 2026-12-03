@@ -360,7 +360,9 @@ extension LibraryCache {
             let started: Bool, finished: Bool, hidden: Bool, finishedAt: Int64?
         }
         let marks: [String: Mark]
-        let lastPlayedFirst: [String]
+        /// Books last played at the same moment together: each screen
+        /// orders those its own way, and one played since leaves them.
+        let lastPlayedFirst: [Set<String>]
     }
 
     public var standing: Standing {
@@ -369,8 +371,8 @@ extension LibraryCache {
                 .init(started: $0.effectiveProgress > 0 || $0.currentTime > 0, finished: $0.isFinished,
                       hidden: $0.hideFromContinueListening == true, finishedAt: $0.finishedAt)
             },
-            lastPlayedFirst: progress.values.sorted { ($0.lastUpdate ?? 0, $1.libraryItemId) > ($1.lastUpdate ?? 0, $0.libraryItemId) }
-                .map(\.libraryItemId)
+            lastPlayedFirst: Dictionary(grouping: progress.values) { $0.lastUpdate ?? 0 }.sorted { $0.key > $1.key }
+                .map { Set($0.value.map(\.libraryItemId)) }
         )
     }
 
