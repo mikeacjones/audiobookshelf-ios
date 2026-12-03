@@ -262,8 +262,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Updates
 
-    /// Starts over when the account signs in or out; otherwise refreshes
-    /// the lists when the cache, downloads or playing book change.
+    /// Starts over when the account changes or signs in or out;
+    /// otherwise refreshes the lists when the cache, downloads or playing
+    /// book change.
     private func observeChanges() {
         observation?.cancel()
         observation = Task { [weak self] in
@@ -272,6 +273,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
                         _ = model.auth.state
+                        _ = model.isReplaced
                         _ = model.cache.books
                         _ = model.cache.progress
                         _ = model.downloads.records.count
@@ -283,7 +285,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(500))
-                if model.isSignedIn != wasSignedIn { self?.rebuild() } else { self?.refreshRoot() }
+                if AppModel.current !== model || model.isSignedIn != wasSignedIn {
+                    self?.rebuild()
+                } else {
+                    self?.refreshRoot()
+                }
             }
         }
     }

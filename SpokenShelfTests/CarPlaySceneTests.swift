@@ -110,6 +110,32 @@ final class CarPlaySceneTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         XCTAssertNil(model.player.loadedItem)
     }
+
+    /// As `SpokenShelfApp.rebuild` changes account: the old model is told,
+    /// then a new one is made.
+    func test_anAccountSwitchStartsOverFromTheNewAccount() async throws {
+        let id = "carplay-\(UUID().uuidString.prefix(8))"
+        let other = AccountEnvironment.live(id: id), demo = AccountEnvironment.demo
+        let environment = AccountEnvironment(
+            id: id, kind: .live, keychain: other.keychain, defaults: other.defaults, settingsDefaults: other.defaults,
+            databaseURL: other.databaseURL, progressDirectory: other.progressDirectory, downloadsDirectory: other.downloadsDirectory,
+            downloadSessionIdentifier: other.downloadSessionIdentifier, clientFactory: demo.clientFactory, localMedia: demo.localMedia,
+            coverSession: demo.coverSession)
+        defer { environment.eraseEverything() }
+        XCTAssertFalse(openFirst("Series").isEmpty)
+
+        model.prepareToBeReplaced()
+        let next = AppModel(environment: environment)
+        defer { next.player.teardown() }
+        next.launch()
+        await next.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await next.syncNow()
+        await eventually("pushed lists are gone") { CarPlayStandIn.stack.count == 1 }
+        await eventually("nothing is downloaded in the new account") { rows(tabs.dropFirst().first).isEmpty }
+        await eventually("Continue is the new account's") {
+            rows(tabs.first).compactMap(\.text) == next.homeSections().continueListening.map(\.title)
+        }
+    }
 }
 
 /// A CPInterfaceController for tests. CarPlay makes the real one only for
