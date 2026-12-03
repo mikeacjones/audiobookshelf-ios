@@ -39,7 +39,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Templates
 
-    private func makeRoot() -> CPTabBarTemplate {
+    func makeRoot() -> CPTabBarTemplate {
         let continueTab = CPListTemplate(title: "Continue", sections: [CPListSection(items: continueItems())])
         continueTab.tabImage = UIImage(systemName: "play.circle")
         continueTab.emptyViewTitleVariants = ["Nothing in progress"]
@@ -197,7 +197,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Now Playing
 
-    private func configureNowPlaying() {
+    func configureNowPlaying() {
         let template = CPNowPlayingTemplate.shared
         template.add(self)
         template.isUpNextButtonEnabled = true
