@@ -323,6 +323,30 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(pad.object(forKey: SettingsStore.Key.removeFinished))
     }
 
+    /// Options saved again unchanged, as at every launch, are not sent
+    /// again: they are written as the same bytes.
+    func test_libraryOptionsSavedAgainUnchangedAreNotSentAgain() async {
+        let (phone, phoneSync) = device()
+        let (_, padSync) = device()
+        var pulled = 0
+        padSync.onPulled = { pulled += $0.count }
+        phoneSync.start()
+        padSync.start()
+        var options = LibraryOptions()
+        options.sort = .duration
+        options.filter = .finished
+        options.genres = ["Mystery", "Romance"]
+        options.tags = ["Kids", "Road Trip"]
+        options.save(libraryID: "lib-1", defaults: phone)
+        await settle()
+        XCTAssertEqual(pulled, 1)
+        for _ in 0..<10 {
+            LibraryOptions.load(libraryID: "lib-1", defaults: phone).save(libraryID: "lib-1", defaults: phone)
+            await settle()
+        }
+        XCTAssertEqual(pulled, 1, "nothing new was sent")
+    }
+
     func test_aValueTooLargeForTheStoreIsNotSent() async {
         let (phone, phoneSync) = device()
         let (pad, padSync) = device()

@@ -86,7 +86,11 @@ struct LibraryOptions: Codable, Equatable {
     }
 
     func save(libraryID: String?, defaults: UserDefaults = .standard) {
-        guard let libraryID, let data = try? JSONEncoder().encode(self) else { return }
+        // Sorted, so an unchanged choice is the same bytes and is not
+        // synced again; 1.1.2 reads the keys in any order.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let libraryID, let data = try? encoder.encode(self) else { return }
         defaults.set(data, forKey: "library.options.\(libraryID)")
     }
 
