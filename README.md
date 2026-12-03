@@ -32,7 +32,7 @@ Launch with `-demo` (or tap "Try the Demo Library" on the sign-in screen) to run
 
 ### CarPlay
 
-CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple grants on request (developer.apple.com/contact/carplay). Simulator builds already carry it (`SpokenShelf/SpokenShelf-CarPlay.entitlements`), so the CarPlay simulator works; device builds use `SpokenShelf/SpokenShelf.entitlements` until the entitlement is granted, then switch `CODE_SIGN_ENTITLEMENTS` in `project.yml` to the CarPlay file.
+CarPlay needs the `com.apple.developer.carplay-audio` entitlement, which Apple granted this team on request (developer.apple.com/contact/carplay). Every build carries it, from `SpokenShelf/SpokenShelf.entitlements`; a team without the grant can't sign a device build until it removes that key.
 
 ### Running tests from the command line
 

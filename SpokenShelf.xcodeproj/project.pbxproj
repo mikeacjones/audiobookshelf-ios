@@ -277,7 +277,6 @@
 		06A209A20F3CD4B19BCBD064 /* WatchListSyncTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchListSyncTests.swift; sourceTree = "<group>"; };
 		08BCE7A888D8C9251BC5B37A /* Manrope-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Manrope-Bold.ttf"; sourceTree = "<group>"; };
 		09646F737697E54F7FA67D22 /* AppModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModelTests.swift; sourceTree = "<group>"; };
-		0982838880C0D3936DABEF59 /* SpokenShelf-CarPlay.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "SpokenShelf-CarPlay.entitlements"; sourceTree = "<group>"; };
 		0BCC9C9E4BB4FD3CA399C381 /* WatchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchModel.swift; sourceTree = "<group>"; };
 		0D5CF059905D9D6AB060D593 /* IosevkaTerm-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "IosevkaTerm-Medium.ttf"; sourceTree = "<group>"; };
 		0F4BFA5F94F41C0DE88CB98A /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
@@ -589,7 +588,6 @@
 				B9A244B7A057CB42EF968399 /* Assets.xcassets */,
 				86BC74897CC3D1BEEC9B0703 /* Info.plist */,
 				85EB823596500751E0444157 /* PrivacyInfo.xcprivacy */,
-				0982838880C0D3936DABEF59 /* SpokenShelf-CarPlay.entitlements */,
 				C9FC7001FCF858E48B5EF1F6 /* SpokenShelf.entitlements */,
 			);
 			path = SpokenShelf;
@@ -1547,7 +1545,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = SpokenShelf/SpokenShelf.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "SpokenShelf/SpokenShelf-CarPlay.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = SpokenShelf/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -1671,7 +1668,6 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = SpokenShelf/SpokenShelf.entitlements;
-				"CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]" = "SpokenShelf/SpokenShelf-CarPlay.entitlements";
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				INFOPLIST_FILE = SpokenShelf/Info.plist;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;

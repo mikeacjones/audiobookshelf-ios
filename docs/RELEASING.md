@@ -35,7 +35,7 @@ Store Connect.
 
    | Target | Bundle ID | Capabilities |
    | --- | --- | --- |
-   | `SpokenShelf` (iPhone app) | `tv.cruzjones.spokenshelf` | App Groups; iCloud, key-value storage only |
+   | `SpokenShelf` (iPhone app) | `tv.cruzjones.spokenshelf` | App Groups; iCloud, key-value storage only; CarPlay Audio |
    | `SpokenShelfWidgets` (iPhone widgets) | `tv.cruzjones.spokenshelf.widgets` | App Groups |
    | `SpokenShelfWatch` (watch app) | `tv.cruzjones.spokenshelf.watchkitapp` | App Groups |
    | `SpokenShelfWatchWidgets` (watch widgets) | `tv.cruzjones.spokenshelf.watchkitapp.widgets` | App Groups |
@@ -48,8 +48,8 @@ Store Connect.
      app names the iPhone app in `WKCompanionAppBundleIdentifier`. Renaming
      one means changing the others, the app group, and
      `WidgetSnapshot.appGroup` / `WatchWidgetSnapshot.appGroup`.
-   - Device builds use `SpokenShelf/SpokenShelf.entitlements`, without
-     CarPlay, until Apple grants `com.apple.developer.carplay-audio`.
+   - CarPlay Audio appears only once Apple has granted the team
+     `com.apple.developer.carplay-audio` (developer.apple.com/contact/carplay).
 
    `project.yml` and the `.entitlements` files are the source of truth;
    signing is automatic, so Xcode and Xcode Cloud make the profiles. A
