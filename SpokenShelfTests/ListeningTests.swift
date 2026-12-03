@@ -750,6 +750,27 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertEqual(progress.pendingRecords.map(\.itemId), ["b"], "and marks nothing as sent")
     }
 
+    /// A book gone from the server, or out of the listener's reach: its
+    /// place is refused, and the other books' places still go up. The
+    /// refused one is kept here and not offered again.
+    func test_aPlaceTheServerRefusesIsSetAsideAndTheOthersGoUp() async {
+        for (n, id) in ["a", "gone", "c"].enumerated() {
+            progress.save(itemId: id, duration: 600, currentTime: 77, isFinished: false, pendingSync: true, updatedAt: 1_000 + Int64(n))
+        }
+        nonisolated(unsafe) var patched: [String] = []
+        OfflineURLProtocol.handler = { request in
+            guard request.httpMethod == "PATCH", let id = request.url?.lastPathComponent else {
+                return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+            }
+            patched.append(id)
+            return id == "gone" ? (404, Data()) : (200, Data())
+        }
+        await upload().send()
+        await upload().send()
+        XCTAssertEqual(patched, ["a", "gone", "c"])
+        XCTAssertEqual(progress.record(for: "gone")?.currentTime, 77)
+    }
+
     /// The server looks a session up by its id alone, and every
     /// account's journal counts from one.
     func test_twoAccountsFirstSessionsOfTheSameBookHaveDifferentIDs() throws {

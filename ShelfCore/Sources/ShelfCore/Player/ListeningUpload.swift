@@ -229,7 +229,8 @@ public struct ListeningUpload {
     }
 
     /// Sends the listening and then each position the server has not
-    /// acknowledged, stopping at the first that cannot be delivered.
+    /// acknowledged, stopping at the first that cannot be delivered. One
+    /// the server refuses is set aside instead.
     public func send() async {
         let pending = progress.pendingRecords
         guard !pending.isEmpty else {
@@ -263,6 +264,11 @@ public struct ListeningUpload {
                 guard mayContinue() else { return }
                 progress.markSynced(itemId: record.itemId)
                 positionSaved(record.itemId)
+            } catch let error as APIError where error.isRejection {
+                // The book is gone from the server, or out of the
+                // listener's reach: its place is kept here and not
+                // offered again, so the other books' still go up.
+                progress.markSynced(itemId: record.itemId)
             } catch {
                 return
             }
