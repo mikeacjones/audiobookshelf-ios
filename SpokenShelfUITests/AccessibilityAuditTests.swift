@@ -21,12 +21,6 @@ final class AccessibilityAuditTests: XCTestCase {
     /// Duo's outer display) rather than bars.
     private var sideRail = false
 
-    /// Whether the text is at the largest size, where the system breaks
-    /// long words over lines ("De-", "fault", "Du-", "ra-", "tion" for
-    /// Default Duration where iPhone Duo's rail narrows the page), and
-    /// the audit reads each piece as text with no element behind it.
-    private var largestText = false
-
     private func audit(_ app: XCUIApplication, _ screen: String) throws {
         var unplaced: [String] = []
         try app.performAccessibilityAudit(for: Self.auditTypes) { issue in
@@ -62,17 +56,20 @@ final class AccessibilityAuditTests: XCTestCase {
             XCTFail("\(screen): \(issue.compactDescription) — \(issue.element?.debugDescription.prefix(200) ?? "")")
             return true
         }
-        guard !unplaced.isEmpty, !largestText else { return }
+        guard !unplaced.isEmpty else { return }
         // Text that really is not exposed is still there after a nudge;
         // text that was only half under the bar is not.
         let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
         // With none of the app's controls in the side rail, the system
         // clock is alone there and reads to the audit as text with nothing
-        // behind it; with the status bar hidden the player passes.
-        let clockInRail = sideRail && ["Player", "Bookmarks sheet"].contains(screen)
+        // behind it; with the status bar hidden the player passes. At the
+        // largest size the rail narrows the Sleep Timer page so far that
+        // the system hyphenates "Default Duration", and the audit reads
+        // each piece as text with nothing behind it.
+        let railExempt = sideRail && ["Player", "Bookmarks sheet", "Sleep Timer at the largest size"].contains(screen)
         try app.performAccessibilityAudit(for: .elementDetection) { issue in
-            if issue.element == nil, !clockInRail {
+            if issue.element == nil, !railExempt {
                 XCTFail("\(screen): \(issue.compactDescription), also with the page moved")
             }
             return true
@@ -178,9 +175,9 @@ final class AccessibilityAuditTests: XCTestCase {
     /// screenshots for review (ss-19u.29).
     func testLargestTextSizeScreens() throws {
         let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-pretendWatch"])
-        largestText = true
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        sideRail = app.tab("Home").frame.minX > app.frame.midX
         attach(app, "XXXL-Home")
         app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
