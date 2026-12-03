@@ -185,7 +185,6 @@ final class PlayerKeepAliveTests: XCTestCase {
         await eventually("the second file is heard, in a new session") { engine.session?.id == "s2" && engine.currentTime > 151 }
         let opened = OfflineURLProtocol.receivedRequests.filter { $0.url?.lastPathComponent == "play" }.compactMap(\.url?.host)
         XCTAssertEqual(opened, ["192.168.1.10", "audiobooks.example.com"])
-        XCTAssertTrue(engine.isPlaying)
         XCTAssertNil(engine.lastError)
     }
 

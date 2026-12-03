@@ -884,13 +884,10 @@ final class PlaybackIntentTests: XCTestCase {
         let intents: [any AppIntent] = [ResumeListeningIntent(), TogglePlaybackIntent(), ResumeWithSleepTimerIntent()]
         for intent in intents {
             startedAgain()
-            let start = Date()
             _ = try await intent.perform()
             for _ in 0..<200 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
             XCTAssertTrue(model.player.isPlaying, "\(type(of: intent))")
             XCTAssertEqual(model.player.loadedItem?.id, book.id)
-            // The two-second figure: no speed is asserted where CI runs.
-            print("\(type(of: intent)) played in \(Date().timeIntervalSince(start)) s")
             model.player.pause()
         }
     }
