@@ -300,6 +300,30 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(WatchStoragePolicy.saved(in: defaults), WatchStoragePolicy(limitBytes: nil, removesFinished: false))
     }
 
+    /// A watch updating from 1.1.2 has one store for every account, in
+    /// the folder itself: the account it is signed in to takes it, and
+    /// another account it moves to has none of it.
+    func test_theOneStoreFrom112IsTheSignedInAccountsAlone() async throws {
+        let dir = tempDir.appendingPathComponent("from-1.1.2", isDirectory: true)
+        PlaybackProgressStore(directory: dir.appendingPathComponent("PlaybackProgress", isDirectory: true))
+            .save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        ProgressJournal(database: try LibraryDatabase(url: dir.appendingPathComponent("library.sqlite")))
+            .append(itemID: "b", position: 77, duration: 600, listened: 60, sessionID: nil, sessionOpen: false)
+        listening.player.teardown()
+        listening = WatchListening(
+            auth: auth, directory: dir, deviceID: "test-watch",
+            sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)",
+            localSourceProvider: { DemoServer.localFileURL(for: $0) }, defaults: defaults
+        )
+        let unsent = { (self.listening.player.progressStore.pendingRecords.count, self.listening.player.journal?.unsynced().count ?? 0) }
+        XCTAssertTrue(unsent() == (1, 1), "the signed-in account has it")
+
+        try auth.serverStore.save(url: "https://other.example.com", username: "other")
+        await eventually("another account has none of it") { unsent() == (0, 0) }
+        try auth.serverStore.save(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await eventually("and the first still has it") { unsent() == (1, 1) }
+    }
+
     override func tearDown() async throws {
         listening.player.teardown()
         for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
@@ -916,6 +940,74 @@ final class DeviceLogTests: XCTestCase {
 /// like the other live suites.
 @MainActor
 final class LiveWatchListeningTests: XCTestCase {
+    /// Listening heard on the watch as one user and not yet sent, then
+    /// the phone moves to another user and the watch follows: none of it
+    /// goes into the other user's account, and all of it reaches the
+    /// first user's when the watch is back on it.
+    func test_listeningHeardAsOneAccountIsNeverSentAsAnother() async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"],
+              let reader = env["SPOKENSHELF_LIVE_USER2"], let readerPass = env["SPOKENSHELF_LIVE_PASS2"] else {
+            throw XCTSkip("Set SPOKENSHELF_LIVE_URL/USER/PASS/USER2/PASS2 to run live server tests")
+        }
+        let keychains = (0..<2).map { _ in Keychain(service: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)") }
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("watch-live-\(UUID().uuidString)")
+        defer {
+            for keychain in keychains {
+                for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
+                            Keychain.Key.username, Keychain.Key.password] { keychain.delete(key) }
+            }
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        let auth = AuthStore(keychain: keychains[0], serverStore: ServerConfigStore(keychain: keychains[0]))
+        let readerAuth = AuthStore(keychain: keychains[1], serverStore: ServerConfigStore(keychain: keychains[1]))
+        await auth.signIn(url: url, username: user, password: pass)
+        await readerAuth.signIn(url: url, username: reader, password: readerPass)
+        guard case .signedIn = auth.state, case .signedIn = readerAuth.state else { throw XCTSkip("Could not sign in") }
+        let root = LibraryService(client: auth.client)
+        let readers = LibraryService(client: readerAuth.client)
+        let touched = Set(try await root.allProgress().map(\.libraryItemId)).union(try await readers.allProgress().map(\.libraryItemId))
+        var candidate: ShelfCore.LibraryItem?
+        for library in try await root.libraries() where !library.isPodcast {
+            let page = try await root.itemsPage(libraryId: library.id, limit: 200, page: 0)
+            if let book = page.results.first(where: { !touched.contains($0.id) && $0.duration > 100 }) { candidate = book; break }
+        }
+        let book = try XCTUnwrap(candidate, "a book neither user has started")
+
+        let listening = WatchListening(auth: auth, directory: tempDir, deviceID: "live-test-watch",
+                                       sessionIdentifier: "tv.cruzjones.spokenshelf.tests.watch.\(UUID().uuidString)")
+        defer { listening.player.teardown() }
+        // Heard as root with the server out of reach.
+        listening.player.progressStore.save(itemId: book.id, duration: book.duration, currentTime: 77, isFinished: false, pendingSync: true)
+        listening.player.journal?.append(itemID: book.id, position: 77, duration: book.duration, listened: 60, sessionID: nil, sessionOpen: false)
+
+        await auth.signIn(url: url, username: reader, password: readerPass)
+        await listening.syncListening()
+        let readersCopy = try await readers.me().progressByItem[book.id]
+
+        await auth.signIn(url: url, username: user, password: pass)
+        await listening.syncListening()
+        let rootsCopy = try await root.me().progressByItem[book.id]
+
+        // Put both accounts back as they were.
+        if let copy = readersCopy { try? await readerAuth.client.delete("/api/me/progress/\(copy.id)") }
+        if let copy = rootsCopy { try? await auth.client.delete("/api/me/progress/\(copy.id)") }
+        struct Sessions: Decodable {
+            struct Session: Decodable { let id: String; let libraryItemId: String? }
+            let sessions: [Session]
+        }
+        for client in [auth.client, readerAuth.client] {
+            if let made: Sessions = try? await client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")]) {
+                for session in made.sessions where session.libraryItemId == book.id { try? await client.delete("/api/sessions/\(session.id)") }
+            }
+        }
+        auth.signOut()
+        readerAuth.signOut()
+
+        XCTAssertNil(readersCopy, "root's listening went into reader's account")
+        XCTAssertEqual(rootsCopy?.currentTime ?? 0, 77, accuracy: 1, "root's listening reaches root")
+    }
+
     func test_aBookDownloadsPlaysAndItsListeningReachesTheServer() async throws {
         let env = ProcessInfo.processInfo.environment
         guard let url = env["SPOKENSHELF_LIVE_URL"], let user = env["SPOKENSHELF_LIVE_USER"], let pass = env["SPOKENSHELF_LIVE_PASS"] else {
