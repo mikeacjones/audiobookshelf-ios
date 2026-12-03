@@ -43,12 +43,13 @@ struct LibraryOptions: Codable, Equatable {
     var sort: Sort = .title
     var filter: Filter = .all
     var grid = true
-    /// One genre and one tag the Books scope is narrowed to, by their
-    /// exact names. Each is kept while the library does not list it
-    /// (`genre(in:)`, `tag(in:)`), and removed only when this device sees
-    /// it go (`forget(tags:genres:libraryID:defaults:)`).
-    var genre: String?
-    var tag: String?
+    /// The genres and tags the Books scope is narrowed to, by their exact
+    /// names, in the order ticked: a book is listed with any of the
+    /// genres and any of the tags. A name is kept while the library does
+    /// not list it (`genres(in:)`, `tags(in:)`), and removed only when
+    /// this device sees it go (`forget(tags:genres:libraryID:defaults:)`).
+    var genres: [String] = []
+    var tags: [String] = []
 
     init() {}
 
@@ -57,14 +58,14 @@ struct LibraryOptions: Codable, Equatable {
     /// app can be read as missing for a moment at launch.
     func filter(showingWatch: Bool) -> Filter { filter == .onWatch && !showingWatch ? .all : filter }
 
-    /// The tag in force: the saved one while the library's tags include
-    /// it, else none. A cache not yet loaded, offline, or of an account
-    /// that cannot see the tag's books lists every book and leaves the
+    /// The tags in force, in the library's order: the saved ones the
+    /// library's tags include. A cache not yet loaded, offline, or of an
+    /// account that cannot see a tag's books leaves that tag out and the
     /// choice alone.
-    func tag(in tags: LabelIndex) -> String? { tag.flatMap { tags.contains($0) ? $0 : nil } }
+    func tags(in index: LabelIndex) -> [String] { index.names.filter(tags.contains) }
 
-    /// The genre in force, by the same rule as the tag.
-    func genre(in genres: LabelIndex) -> String? { genre.flatMap { genres.contains($0) ? $0 : nil } }
+    /// The genres in force, by the same rule as the tags.
+    func genres(in index: LabelIndex) -> [String] { index.names.filter(genres.contains) }
 
     /// Options saved before a field existed still load: a missing field
     /// takes its default instead of discarding the rest.
@@ -74,8 +75,8 @@ struct LibraryOptions: Codable, Equatable {
         sort = (try? c.decodeIfPresent(Sort.self, forKey: .sort)) ?? .title
         filter = (try? c.decodeIfPresent(Filter.self, forKey: .filter)) ?? .all
         grid = (try? c.decodeIfPresent(Bool.self, forKey: .grid)) ?? true
-        genre = (try? c.decodeIfPresent(String.self, forKey: .genre)) ?? nil
-        tag = (try? c.decodeIfPresent(String.self, forKey: .tag)) ?? nil
+        genres = (try? c.decodeIfPresent([String].self, forKey: .genres)) ?? []
+        tags = (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? []
     }
 
     static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
@@ -85,17 +86,22 @@ struct LibraryOptions: Codable, Equatable {
     }
 
     func save(libraryID: String?, defaults: UserDefaults = .standard) {
-        guard let libraryID, let data = try? JSONEncoder().encode(self) else { return }
+        // Sorted, so an unchanged choice is the same bytes and is not
+        // synced again; 1.1.2 reads the keys in any order.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        guard let libraryID, let data = try? encoder.encode(self) else { return }
         defaults.set(data, forKey: "library.options.\(libraryID)")
     }
 
-    /// A library's tags and genres seen to go: a saved tag or genre
-    /// among them is removed, in one write. Nothing is written otherwise.
+    /// A library's tags and genres seen to go: the saved ones among them
+    /// are removed and the rest kept, in one write. Nothing is written
+    /// otherwise.
     static func forget(tags: Set<String>, genres: Set<String>, libraryID: String, defaults: UserDefaults) {
         let saved = load(libraryID: libraryID, defaults: defaults)
         var options = saved
-        if let tag = options.tag, tags.contains(tag) { options.tag = nil }
-        if let genre = options.genre, genres.contains(genre) { options.genre = nil }
+        options.tags.removeAll(where: tags.contains)
+        options.genres.removeAll(where: genres.contains)
         if options != saved { options.save(libraryID: libraryID, defaults: defaults) }
     }
 }
@@ -104,12 +110,12 @@ struct LibraryOptions: Codable, Equatable {
 /// instant, work offline and are unit tested.
 enum LibraryQuery {
     @MainActor
-    static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter, genre: String?, tag: String?,
+    static func books(_ books: [LibraryItem], sort: LibraryOptions.Sort, filter: LibraryOptions.Filter, genres: [String], tags: [String],
                       progress: [String: MediaProgress], isDownloaded: (String) -> Bool,
                       watch: (String) -> WatchStorageOnPhone.BookState) -> [LibraryItem] {
         var books = books
-        if let genre { books = books.filter { $0.shownGenres.contains(genre) } }
-        if let tag { books = books.filter { $0.shownTags.contains(tag) } }
+        if !genres.isEmpty { books = books.filter { $0.shownGenres.contains(where: genres.contains) } }
+        if !tags.isEmpty { books = books.filter { $0.shownTags.contains(where: tags.contains) } }
         let filtered: [LibraryItem]
         switch filter {
         case .all: filtered = books
@@ -233,11 +239,12 @@ struct LibraryView: View {
     }
 
     private var filter: LibraryOptions.Filter { options.filter(showingWatch: model.showsWatchBooks) }
-    private var genre: String? { options.genre(in: cache.genres) }
-    private var tag: String? { options.tag(in: cache.tags) }
+    private var genres: [String] { options.genres(in: cache.genres) }
+    private var tags: [String] { options.tags(in: cache.tags) }
 
     private var emptyMessage: String {
-        let tagged = (genre.map { " in \($0)" } ?? "") + (tag.map { " tagged \($0)" } ?? "")
+        let tagged = (genres.isEmpty ? "" : " in \(genres.formatted(.list(type: .or)))")
+            + (tags.isEmpty ? "" : " tagged \(tags.formatted(.list(type: .or)))")
         switch filter {
         case .all: return tagged.isEmpty ? "No books in this library yet." : "No books\(tagged)."
         // "No on Apple Watch books." reads badly.
@@ -250,7 +257,7 @@ struct LibraryView: View {
         switch options.scope {
         case .books:
             BooksCollection(
-                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, genre: genre, tag: tag, progress: cache.progress,
+                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, genres: genres, tags: tags, progress: cache.progress,
                                           isDownloaded: { downloads.isComplete($0) }, watch: model.watchState),
                 grid: options.grid,
                 emptyMessage: emptyMessage
@@ -273,28 +280,41 @@ struct LibraryView: View {
                     }
                 }
                 if !cache.genres.names.isEmpty {
-                    Picker("Genre", systemImage: "theatermasks", selection: Binding(get: { genre }, set: { options.genre = $0 })) {
-                        Text("All Genres").tag(String?.none)
-                        ForEach(cache.genres.names, id: \.self) { Text($0).tag(Optional($0)) }
-                    }
-                    .pickerStyle(.menu)
+                    labelMenu("Genres", systemImage: "theatermasks", names: cache.genres.names, inForce: genres, saved: \.genres)
                 }
                 if !cache.tags.names.isEmpty {
-                    Picker("Tag", systemImage: "tag", selection: Binding(get: { tag }, set: { options.tag = $0 })) {
-                        Text("All Tags").tag(String?.none)
-                        ForEach(cache.tags.names, id: \.self) { Text($0).tag(Optional($0)) }
-                    }
-                    .pickerStyle(.menu)
+                    labelMenu("Tags", systemImage: "tag", names: cache.tags.names, inForce: tags, saved: \.tags)
                 }
             } else {
                 Text("Sorted by name")
             }
         } label: {
-            Image(systemName: filter == .all && genre == nil && tag == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+            Image(systemName: filter == .all && genres.isEmpty && tags.isEmpty ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
         }
         .accessibilityLabel("Sort and filter")
-        .accessibilityValue(([options.sort.label, filter.label] + [genre, tag].compactMap { $0 }).joined(separator: ", "))
+        .accessibilityValue(([options.sort.label, filter.label] + genres + tags).joined(separator: ", "))
         .accessibilityIdentifier("library.options")
+    }
+
+    /// Genres or tags as a submenu of toggles that stays open while
+    /// ticking: choosing three is three taps. Its title names what is in
+    /// force, the group's name first so it is read however it is shortened.
+    private func labelMenu(_ title: String, systemImage: String, names: [String], inForce: [String],
+                           saved: WritableKeyPath<LibraryOptions, [String]>) -> some View {
+        Menu(inForce.isEmpty ? title : "\(title): \(inForce.joined(separator: ", "))", systemImage: systemImage) {
+            Group {
+                // Clears saved names this library does not list too.
+                Toggle("All \(title)", isOn: Binding(get: { inForce.isEmpty }, set: { _ in options[keyPath: saved] = [] }))
+                ForEach(names, id: \.self) { name in
+                    Toggle(name, isOn: Binding(get: { inForce.contains(name) }, set: { on in
+                        // The saved list, not the in-force one, so a name
+                        // this library does not list survives.
+                        if on { options[keyPath: saved].append(name) } else { options[keyPath: saved].removeAll { $0 == name } }
+                    }))
+                }
+            }
+            .menuActionDismissBehavior(.disabled)
+        }
     }
 }
 
@@ -389,10 +409,15 @@ struct BooksCollection: View {
         CoverImageCache.shared.preload(ahead.compactMap { CoverRequest(item: $0, width: width, scale: displayScale) })
     }
 
+    // The empty message lies over the same, empty grid or list: swapping
+    // the container for it would close a menu open over the Library
+    // when a filter ticked there leaves no books.
     var body: some View {
-        if books.isEmpty {
-            ContentUnavailableView(emptyMessage, systemImage: "books.vertical")
-        } else if grid {
+        collection.overlay { if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") } }
+    }
+
+    @ViewBuilder private var collection: some View {
+        if grid {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
                                              spacing: Spacing.l, alignment: .top)],

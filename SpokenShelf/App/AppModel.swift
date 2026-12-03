@@ -1050,7 +1050,7 @@ final class AppModel {
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
         let library = options.scope == .books
             ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
-                                 genre: options.genre(in: cache.genres), tag: options.tag(in: cache.tags),
+                                 genres: options.genres(in: cache.genres), tags: options.tags(in: cache.tags),
                                  progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
             : []
         let home = homeSections()
