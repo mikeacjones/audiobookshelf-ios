@@ -1306,14 +1306,16 @@ public final class PlayerEngine {
             // a sign-out drops every close still on its way.
             await withTaskCancellationHandler { await earlier?.value } onCancel: { earlier?.cancel() }
             await inFlight?.value
+            // Signed out (`teardown(signingOut:)`): nothing of the account
+            // is kept, or sent to whoever signs in next. Asked again after
+            // each wait.
+            guard !Task.isCancelled else { return }
             // A close sets the book's place. Held, it is the one the hold
             // would settle on, and where it has settled since, that.
             var place = position
             if let held {
                 if let copy = try? await svc.me().progressByItem[item.id], let settled = self?.settledPlace(copy, under: held) { place = settled }
                 if let settled = self?.placeSettled(after: held.id, of: item.id) { place = settled }
-                // Signed out meanwhile (`teardown(signingOut:)`): nothing of
-                // the account is kept, or sent to whoever signs in next.
                 guard !Task.isCancelled else { return }
                 // Saved, and heard, here before anything is sent, as a
                 // close without a hold saves: failed, said back or never
@@ -1394,15 +1396,18 @@ public final class PlayerEngine {
     // MARK: - Teardown
 
     /// - Parameter signingOut: the account is signing out or being
-    ///   removed, its data erased: the session's close still on its way
-    ///   keeps and sends nothing. Switched away from, an account stays
-    ///   signed in and its close goes.
+    ///   removed, its data erased: the session's closes and the check of
+    ///   a book played again, still on their way, keep and send nothing.
+    ///   Switched away from, an account stays signed in and its close goes.
     public func teardown(signingOut: Bool = false) {
         syncRequested = false
         stopSaveLoop()
         sleepTimer?.cancel()
         closeSession()
-        if signingOut { closeTask?.cancel() }
+        if signingOut {
+            closeTask?.cancel()
+            sessionTask?.cancel()
+        }
         cleanUpPlayer()
         nowPlaying?.clear()
         AudioSession.deactivate()

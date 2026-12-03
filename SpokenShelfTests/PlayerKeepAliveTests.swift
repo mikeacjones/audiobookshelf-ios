@@ -224,6 +224,8 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) static var syncUnanswered = false
     /// The token the device's Keychain holds for the account's slot.
     nonisolated(unsafe) static var keychain: String?
+    /// Tokens the server no longer takes, judged as it answers: 401.
+    nonisolated(unsafe) static var refused: Set<String> = []
     /// Each request's server and bearer token.
     nonisolated(unsafe) static var requests: [(host: String, path: String, auth: String?)] = []
     static let lock = NSLock()
@@ -233,7 +235,7 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
             place = ["book-1": 10, "book-2": 10]
             stamp = ["book-1": PlaybackProgressStore.nowMillis(), "book-2": PlaybackProgressStore.nowMillis()]
             delays = [:]; opened = 0; sessionBook = [:]; closeFails = false; syncUnanswered = false
-            keychain = "t"; requests = []
+            keychain = "t"; requests = []; refused = []
         }
     }
 
@@ -307,7 +309,9 @@ private final class HeldPlaceServer: URLProtocol, @unchecked Sendable {
                 answer = { (404, Data()) }
             }
         }
-        let respond = answer
+        let token = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "") ?? ""
+        let answered = answer
+        let respond: @Sendable () -> (Int, Data) = { Self.lock.withLock { Self.refused.contains(token) } ? (401, Data()) : answered() }
         nonisolated(unsafe) let runLoop = CFRunLoopGetCurrent()
         DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
             let (status, data) = respond()
@@ -337,7 +341,9 @@ final class HeldPlaceTests: XCTestCase {
     /// Keychain, as an account's does.
     private func clientFor(_ host: String) -> APIClient {
         APIClient(baseURL: URL(string: "https://\(host)")!, token: nil, session: HeldPlaceServer.session, decoder: JSONDecoder(),
-                  encoder: JSONEncoder(), currentToken: { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain } })
+                  encoder: JSONEncoder(), currentToken: { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain } },
+                  // As an account's: a refused token is retried with the one now held.
+                  authRecovery: { refused in HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain.flatMap { $0 == refused ? nil : $0 } } })
     }
 
     private func signIn(_ token: String?) { HeldPlaceServer.lock.withLock { HeldPlaceServer.keychain = token } }
@@ -490,6 +496,28 @@ final class HeldPlaceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: progress.path), "nothing kept of the erased account")
         let requests = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests }
         XCTAssertFalse(requests.contains { $0.host == "held-b.example.com" || $0.auth == "Bearer t2" }, "\(requests)")
+    }
+
+    /// Signed out while a book played again was being checked, and another
+    /// account signed in on the slot before the server answered: the
+    /// check, refused the old token, tried again with the new account's,
+    /// at the old server.
+    func test_aCheckStillOnItsWayIsDroppedOnSignOut() async throws {
+        await engine.load(item: HeldPlaceServer.item("book-1"))
+        engine.seek(to: 40)
+        engine.play()
+        await until { engine.isPlaying && engine.currentTime > 41.5 }
+        engine.pause()
+        await engine.waitForPendingServerCalls()
+        HeldPlaceServer.delay("me", by: 3)
+        engine.play()
+        try await Task.sleep(for: .seconds(1))
+        engine.teardown(signingOut: true)
+        HeldPlaceServer.lock.withLock { HeldPlaceServer.refused = ["t"] }
+        signIn("t2")
+        try await Task.sleep(for: .seconds(4))
+        let requests = HeldPlaceServer.lock.withLock { HeldPlaceServer.requests }
+        XCTAssertFalse(requests.contains { $0.auth == "Bearer t2" }, "\(requests)")
     }
 
     /// The account's token renewed while the close waited on the server:
