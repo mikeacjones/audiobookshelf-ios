@@ -154,6 +154,7 @@ public final class AuthStore {
             let user = try await login(username: username, password: password, at: config)
             guard epoch == sessionEpoch else { return }
             try serverStore.save(url: url, username: username, password: password)
+            onAccountChange?()
             try store(user)
             sessionBegan()
             state = .signedIn(user: AuthUser(from: user))
@@ -170,6 +171,7 @@ public final class AuthStore {
     public func completeExternalSignIn(url: String, user: LoginUser) throws {
         sessionEpoch += 1
         try serverStore.save(url: url, username: user.username)
+        onAccountChange?()
         try store(user)
         sessionBegan()
         state = .signedIn(user: AuthUser(from: user))
@@ -309,6 +311,7 @@ public final class AuthStore {
         let epoch = sessionEpoch
         do {
             try serverStore.save(url: url, username: username)
+            onAccountChange?()
             try keychain.set(token, for: Keychain.Key.accessToken)
             keychain.delete(Keychain.Key.token)
             keychain.delete(Keychain.Key.refreshToken)
@@ -343,10 +346,14 @@ public final class AuthStore {
         return nil
     }
 
-    @ObservationIgnored public var onSignOut: (() -> Void)?
+    /// Called as the account here changes: after a sign-out, and on a
+    /// sign-in or a lent session once its address and user are saved
+    /// and before its token is, so that nothing still running for the
+    /// account before sends with the new one.
+    @ObservationIgnored public var onAccountChange: (() -> Void)?
 
     public func signOut() {
-        defer { onSignOut?() }
+        defer { onAccountChange?() }
         let refresh = refreshToken
         let client = bareClient()
         clearTokens()

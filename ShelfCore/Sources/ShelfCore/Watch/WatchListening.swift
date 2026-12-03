@@ -86,8 +86,12 @@ public final class WatchListening {
         player.downloadStore = downloads
         player.localURLResolver = localSourceProvider
         // As on the phone: nothing of an account signed out (or replaced
-        // by another the phone lends) is kept or sent after it.
-        auth.onSignOut = { [weak player] in player?.teardown(signingOut: true) }
+        // by another the phone lends) is kept or sent after it, and the
+        // new one's stores are in place before its token is.
+        auth.onAccountChange = { [weak self] in
+            self?.player.teardown(signingOut: true)
+            self?.followAccount()
+        }
         player.speeds = SpeedStore(defaults: defaults)
         player.sleepTimer = sleepTimer
         player.extraHeaders = { auth.serverStore.customHeaders }
@@ -96,7 +100,6 @@ public final class WatchListening {
         observeAudioRoute()
         player.onBookFinished = { [weak self] item in self?.removeFinished([item.id], includingLoaded: true) }
         followAccount()
-        observeAccount()
     }
 
     // MARK: Account
@@ -104,21 +107,13 @@ public final class WatchListening {
     /// Puts the player on the saved positions and journal of the account
     /// the watch is signed in to: each account has its own, as on the
     /// phone, so listening heard as one is never sent as another's.
-    /// Moved by a sign-in, not by the address and name one is tried
-    /// with: one that fails leaves the watch on the account it was on,
-    /// still with that account's token.
     private func followAccount() {
         let config = auth.serverStore.config
-        var name = config.username
-        if case .signedIn(let user) = auth.state { name = user.username }
         // Written as the phone names an account (`AppModel.accountIdentity`),
         // so one account typed another way is still the one account.
         let address = config.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).lowercased()
-        let key = SHA256.hash(data: Data("\(address)\n\(name.lowercased())".utf8)).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data("\(address)\n\(config.username.lowercased())".utf8)).map { String(format: "%02x", $0) }.joined()
         guard key != account else { return }
-        // What is loaded was heard as the account before, and is saved
-        // in its store as it closes.
-        if account != nil { player.teardown(signingOut: true) }
         account = key
         let folder = directory.appendingPathComponent("Accounts/\(key)", isDirectory: true)
         let fm = FileManager.default
@@ -135,15 +130,6 @@ public final class WatchListening {
         let database = try? LibraryDatabase(url: folder.appendingPathComponent("library.sqlite"))
         player.journal = database.map(ProgressJournal.init(database:))
         player.history = database.map { PositionHistory(database: $0) }
-    }
-
-    private func observeAccount() {
-        withObservationTracking { _ = auth.state } onChange: { [weak self] in
-            Task { @MainActor in
-                self?.followAccount()
-                self?.observeAccount()
-            }
-        }
     }
 
     // MARK: Storage
@@ -451,9 +437,6 @@ public final class WatchListening {
     /// be reached. Safe to call often.
     public func syncListening() async {
         guard auth.hasStoredSession else { return }
-        // First: a change of account is seen a moment after it, and a
-        // sign-in just made already sends with its own token.
-        followAccount()
         await player.uploadOfflineListening()
         await player.syncPendingProgress()
     }

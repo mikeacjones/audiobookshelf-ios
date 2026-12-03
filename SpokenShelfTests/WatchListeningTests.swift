@@ -334,6 +334,18 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
+    /// The phone lends another account's session, and the player's own
+    /// timed sync runs straight after: nothing of the account before
+    /// goes out with the lent token.
+    func test_aSyncRightAfterALendSendsNothingOfTheAccountBefore() async throws {
+        let id = try await firstBookID()
+        let before = listening.player.progressStore
+        before.save(itemId: id, duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        await auth.adoptLentSession(url: DemoMode.baseURLString, username: "reader", token: "lent")
+        await listening.player.syncPendingProgress()
+        XCTAssertEqual(before.pendingRecords.map(\.itemId), [id])
+    }
+
     /// A sign-in to another server fails, and the watch app is opened
     /// again: it is still on the account it was signed in to.
     func test_afterAFailedSignInARelaunchIsStillOnTheAccountSignedIn() async {
