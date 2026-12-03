@@ -136,6 +136,20 @@ final class CarPlaySceneTests: XCTestCase {
             rows(tabs.first).compactMap(\.text) == next.homeSections().continueListening.map(\.title)
         }
     }
+
+    func test_aListOpenedOnlineTurnsDisabledOfflineAndOpensNoNowPlaying() async throws {
+        let row = try XCTUnwrap(openFirst("Series").first { $0.text != downloaded.title })
+        XCTAssertTrue(row.isEnabled)
+        await goOffline()
+        await eventually("the open list follows") { !row.isEnabled }
+        XCTAssertEqual(row.detailText, "Not downloaded")
+
+        let depth = CarPlayStandIn.stack.count
+        tap(row)
+        tap(rows(tabs.first).first)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertEqual(CarPlayStandIn.stack.count, depth, "no Now Playing")
+    }
 }
 
 /// A CPInterfaceController for tests. CarPlay makes the real one only for

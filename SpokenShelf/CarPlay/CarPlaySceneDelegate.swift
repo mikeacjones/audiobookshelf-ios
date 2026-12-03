@@ -58,11 +58,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return CPTabBarTemplate(templates: [continueTab, downloadedTab, libraryTab])
     }
 
+    /// Remakes Continue and Downloaded; the books in pushed lists keep
+    /// their rows and take the new state.
     private func refreshRoot() {
-        guard let tabBar = interfaceController?.rootTemplate as? CPTabBarTemplate,
+        guard let interfaceController, let tabBar = interfaceController.rootTemplate as? CPTabBarTemplate,
               let lists = tabBar.templates as? [CPListTemplate], lists.count == 3 else { return }
         lists[0].updateSections([CPListSection(items: continueItems())])
         lists[1].updateSections([CPListSection(items: downloadedItems())])
+        for case let list as CPListTemplate in interfaceController.templates {
+            for case let row as CPListItem in list.sections.flatMap(\.items) {
+                if let book = row.userInfo as? LibraryItem { show(book, in: row) }
+            }
+        }
     }
 
     private func continueItems() -> [CPListItem] {
@@ -178,21 +185,15 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         interfaceController?.pushTemplate(list, animated: true, completion: nil)
     }
 
-    /// Cover, title, author or time left, and progress; disabled with a
-    /// reason when offline and not downloaded.
     private func item(for book: LibraryItem) -> CPListItem {
-        guard let model else { return CPListItem(text: book.title, detailText: nil) }
-        let progress = model.cache.progress(for: book.id)
-        let playable = model.isPlayable(book)
-        let detail = playable ? [book.authorName, BookAccessibility.status(book, progress: progress, time: model.listeningTime)].filter { !$0.isEmpty }.joined(separator: " · ")
-            : "Not downloaded"
         let cover = LibraryService.coverURL(for: book).flatMap { CoverImageCache.shared.cached($0, maxPixel: 200) }
-        let row = CPListItem(text: book.title, detailText: detail, image: cover ?? UIImage(systemName: "book.closed"))
-        row.playbackProgress = progress?.isFinished == true ? 1 : CGFloat(progress?.effectiveProgress ?? 0)
-        row.isPlaying = model.player.loadedItem?.id == book.id && model.player.isPlaying
-        row.isEnabled = playable
+        let row = CPListItem(text: book.title, detailText: nil, image: cover ?? UIImage(systemName: "book.closed"))
+        row.userInfo = book
+        show(book, in: row)
         row.handler = { [weak self] _, done in
-            if let model = self?.model {
+            // Now Playing only for a book that will play: model.play
+            // refuses one that isn't downloaded while offline.
+            if let model = self?.model, model.isPlayable(book) {
                 model.play(book)
                 self?.showNowPlaying()
             }
@@ -202,6 +203,19 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             Task { if let image = await CoverImageCache.shared.load(url, maxPixel: 200) { row.setImage(image) } }
         }
         return row
+    }
+
+    /// Author or time left, and progress; disabled with a reason when
+    /// offline and not downloaded.
+    private func show(_ book: LibraryItem, in row: CPListItem) {
+        guard let model else { return }
+        let progress = model.cache.progress(for: book.id)
+        let playable = model.isPlayable(book)
+        row.setDetailText(playable ? [book.authorName, BookAccessibility.status(book, progress: progress, time: model.listeningTime)].filter { !$0.isEmpty }.joined(separator: " · ")
+            : "Not downloaded")
+        row.playbackProgress = progress?.isFinished == true ? 1 : CGFloat(progress?.effectiveProgress ?? 0)
+        row.isPlaying = model.player.loadedItem?.id == book.id && model.player.isPlaying
+        row.isEnabled = playable
     }
 
     // MARK: Now Playing
