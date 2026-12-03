@@ -192,20 +192,28 @@ extension LibraryDatabase {
     /// libraries. Runs on the reader connection; cheap enough for launch.
     func snapshot(libraryID: String?) throws -> LibrarySnapshot {
         var snap = LibrarySnapshot()
-        snap.libraries = try reader.query("SELECT id, name, mediaType, displayOrder FROM libraries ORDER BY displayOrder, name") {
-            Library(id: $0.text(0), name: $0.text(1), mediaType: $0.text(2), displayOrder: $0.optionalInt(3).map(Int.init))
-        }
+        snap.libraries = try libraries()
         snap.syncStates = Dictionary(uniqueKeysWithValues: try syncStates().map { ($0.libraryId, $0) })
         guard let libraryID = libraryID ?? snap.libraries.first(where: { !$0.isPodcast })?.id else { return snap }
         snap.books = try books(libraryID: libraryID)
         snap.series = try series(libraryID: libraryID)
-        snap.authors = try reader.query(
-            "SELECT id, libraryId, name, lastFirst, numBooks FROM authors WHERE libraryId = ? ORDER BY COALESCE(lastFirst, name) COLLATE NOCASE",
-            [.text(libraryID)]
-        ) { AuthorEntry(id: $0.text(0), libraryId: $0.text(1), name: $0.text(2), lastFirst: $0.optionalText(3), numBooks: Int($0.int(4))) }
+        snap.authors = try authors(libraryID: libraryID)
         snap.collections = try collections(libraryID: libraryID)
         snap.progress = try progress()
         return snap
+    }
+
+    func libraries() throws -> [Library] {
+        try reader.query("SELECT id, name, mediaType, displayOrder FROM libraries ORDER BY displayOrder, name") {
+            Library(id: $0.text(0), name: $0.text(1), mediaType: $0.text(2), displayOrder: $0.optionalInt(3).map(Int.init))
+        }
+    }
+
+    func authors(libraryID: String) throws -> [AuthorEntry] {
+        try reader.query(
+            "SELECT id, libraryId, name, lastFirst, numBooks FROM authors WHERE libraryId = ? ORDER BY COALESCE(lastFirst, name) COLLATE NOCASE",
+            [.text(libraryID)]
+        ) { AuthorEntry(id: $0.text(0), libraryId: $0.text(1), name: $0.text(2), lastFirst: $0.optionalText(3), numBooks: Int($0.int(4))) }
     }
 
     private static let bookColumns = """

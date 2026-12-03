@@ -200,7 +200,9 @@ public final class LibraryCache {
                 self.lastSyncError = nil
                 self.lastSyncAt = Date()
                 self.lastSyncedUser = report.user
-                self.reload(tellingOfLabelsGoneSince: before)
+                // Not when nothing changed: the reload is tens of
+                // milliseconds on the main thread at every foreground.
+                if report.changed || !self.hasLoadedOnce { self.reload(tellingOfLabelsGoneSince: before) }
             } catch is CancellationError {
             } catch {
                 self.isOffline = await Self.isConnectivityError(error, client: service.client)

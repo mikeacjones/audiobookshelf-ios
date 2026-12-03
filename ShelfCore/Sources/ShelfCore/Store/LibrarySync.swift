@@ -35,6 +35,10 @@ public actor LibrarySync {
         /// once and handed on, where the progress and the user used to
         /// be two requests for the same list.
         public var user: MeResponse?
+        /// Whether the sync stored anything differently: books written
+        /// or removed, or other libraries, series, authors, lists or
+        /// progress. Nearly every sync stores nothing new.
+        public var changed = false
     }
 
     private let database: LibraryDatabase
@@ -89,6 +93,7 @@ public actor LibrarySync {
 
         var report = Report()
         let libraries = try await service.libraries()
+        let before = try stored(libraries)
         try database.replaceLibraries(libraries)
 
         var changedBooks: [LibraryItem] = []
@@ -136,7 +141,18 @@ public actor LibrarySync {
         try database.upsertProgress(progress, replacingAll: true)
         report.progressEntries = progress.count
         report.user = user
+        report.changed = try report.booksUpserted + report.booksDeleted > 0 || stored(libraries) != before
         return report
+    }
+
+    /// What a sync stores besides books, to tell whether it changed.
+    private func stored(_ libraries: [Library]) throws -> [AnyHashable] {
+        var all: [AnyHashable] = [try database.libraries(), try database.progress()]
+        for library in libraries where !library.isPodcast {
+            all += [try database.series(libraryID: library.id), try database.authors(libraryID: library.id),
+                    try database.lists(libraryID: library.id)]
+        }
+        return all
     }
 
     // MARK: - Books
