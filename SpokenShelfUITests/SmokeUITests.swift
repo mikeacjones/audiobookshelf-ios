@@ -50,7 +50,7 @@ final class SmokeUITests: XCTestCase {
 
         app.element("library.grid").buttons.firstMatch.tap()
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: patience), "Book detail didn't open")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: patience))
 
         app.buttons["Series"].firstMatch.tap()

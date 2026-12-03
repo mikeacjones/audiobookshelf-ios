@@ -215,14 +215,52 @@ final class AccessibilityAuditTests: XCTestCase {
         XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
         attach(app, "XXXL-Settings")
         try audit(app, "Settings at the largest size")
-        for (row, title) in [("settings.appearance", "Appearance"), ("settings.homeLayout", "Home Screen"),
-                             ("settings.playback", "Playback"), ("settings.sleepTimer", "Sleep Timer"),
-                             ("settings.lockScreen", "Lock Screen & Remotes"), ("settings.downloads", "Downloads"),
-                             ("settings.watch", "Apple Watch"), ("settings.server", "Server"), ("settings.about", "About")] {
+        for (row, title) in Self.settingsPages {
             app.openSettingsPage(row, title: title)
             attach(app, "XXXL-Settings-\(title)")
             try audit(app, "\(title) at the largest size")
-            app.navigationBars.buttons.firstMatch.tap()
+            app.goBack()
+        }
+    }
+
+    static let settingsPages = [("settings.appearance", "Appearance"), ("settings.homeLayout", "Home Screen"),
+                                ("settings.playback", "Playback"), ("settings.sleepTimer", "Sleep Timer"),
+                                ("settings.lockScreen", "Lock Screen & Remotes"), ("settings.downloads", "Downloads"),
+                                ("settings.watch", "Apple Watch"), ("settings.server", "Server"), ("settings.about", "About")]
+
+    /// Every main screen, attached for review, with its main control in
+    /// reach: run on each display of iPhone Duo (ss-19u.28).
+    func testEveryMainScreenHasItsMainControlInReach() {
+        let app = XCUIApplication.demo(["-pretendWatch", "-pretendDownloads"])
+        app.launch()
+        func check(_ screen: String, _ control: XCUIElement) {
+            XCTAssertTrue(control.waitForExistence(timeout: 10), screen)
+            attach(app, "Walk-\(screen)")
+            XCTAssertTrue(control.isHittable, "\(screen): its main control is out of reach")
+        }
+        check("Home", app.element("shelf.continue"))
+        app.playFromHome()
+        XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
+        app.element("mini.playPause").tap()
+        app.element("mini.player").tap()
+        check("Player", app.element("player.playPause"))
+        app.element("player.dismiss").tap()
+        app.element("home.downloads").tap()
+        check("Downloads", app.element("downloads.cancel"))
+        app.buttons["Done"].firstMatch.tap()
+        app.tab("Library").tap()
+        check("Library", app.element("library.grid"))
+        app.element("library.grid").buttons.firstMatch.tap()
+        check("Book", app.element("detail.play"))
+        app.tab("Search").tap()
+        check("Search", app.searchFields.firstMatch)
+        app.tab("Home").tap()
+        app.element("home.settings").tap()
+        check("Settings", app.element("settings.done"))
+        for (row, title) in Self.settingsPages {
+            app.openSettingsPage(row, title: title)
+            check(title, row == "settings.watch" ? app.element("watch.settings.addBooks") : app.buttons["BackButton"].firstMatch)
+            app.goBack()
         }
     }
 

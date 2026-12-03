@@ -253,6 +253,7 @@ private struct MatchReview: View {
         }
         .navigationTitle("Choose What to Apply")
         .navigationBarTitleDisplayMode(.inline)
+        .keepsNavigationBar()
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 if isApplying {
@@ -336,5 +337,18 @@ private struct FieldLabel: View {
 
     private func shown(_ value: String) -> String {
         field.kind == .description ? value.htmlStripped : value
+    }
+}
+
+private extension View {
+    /// Keeps Apply in sight while the choices scroll: on iPhone Duo the
+    /// system otherwise hides the navigation bar until they are scrolled
+    /// back.
+    @ViewBuilder func keepsNavigationBar() -> some View {
+        if #available(iOS 27, *) {
+            toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
     }
 }
