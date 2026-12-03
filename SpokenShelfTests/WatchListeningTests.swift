@@ -330,7 +330,6 @@ final class WatchListeningTests: XCTestCase {
     func test_aFailedSignInToAnotherAccountKeepsTheStoresOfTheOneSignedIn() async {
         listening.player.progressStore.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
         await auth.signIn(url: DemoMode.baseURLString, username: "reader", password: "wrong")
-        try? await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
@@ -366,7 +365,6 @@ final class WatchListeningTests: XCTestCase {
         listening.player.progressStore.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
         await auth.signIn(url: " \(DemoMode.baseURLString.uppercased())/", username: DemoMode.username.uppercased(), password: DemoMode.password)
         XCTAssertNil(auth.lastError, "signed in again")
-        try? await Task.sleep(for: .milliseconds(200))
         XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
