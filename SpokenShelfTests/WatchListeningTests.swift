@@ -420,8 +420,6 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(logContains("Paused"))
     }
 
-    /// The log once gave sizes in binary megabytes, so a book Storage
-    /// called 467 KB was logged as 0.4 MB.
     func test_theLogGivesADownloadsSizeAsStorageDoes() async throws {
         let id = try await firstBookID()
         await listening.download(bookID: id)
