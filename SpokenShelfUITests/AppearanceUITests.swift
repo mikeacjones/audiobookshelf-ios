@@ -234,6 +234,7 @@ final class AppearanceUITests: XCTestCase {
         attach(app, "F4-Home-IosevkaTerm")
 
         app.element("home.settings").tap()
+        app.openSettingsPage("settings.about", title: "About")
         let licences = app.buttons["Licences"]
         var tries = 0
         while !(licences.exists && licences.isHittable) && tries < 8 {

@@ -20,7 +20,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         app.element("home.settings").tap()
         let row = app.element("settings.watch")
         for _ in 0..<6 where !row.waitForExistence(timeout: 1) || !row.isHittable { app.swipeUp() }
-        XCTAssertEqual(row.frame.minY, app.element("settings.storage").frame.maxY, accuracy: 2, "in Downloads, directly after Storage")
+        XCTAssertEqual(row.frame.minY, app.element("settings.downloads").frame.maxY, accuracy: 2, "a row of its own, directly under Downloads")
         let counted = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in "\(row.label) \(row.value ?? "")".contains("1 book") }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [counted], timeout: 10), .completed, "with how many books the watch holds (\(row.label))")
         row.tap()

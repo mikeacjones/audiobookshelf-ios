@@ -5,7 +5,7 @@ SpokenShelf is a client for Audiobookshelf, a free, open-source audiobook server
 New in this version:
 
 - Apple Watch app, embedded in the iPhone app. With the iPhone app open on the demo library, the watch app lists the same books and controls the iPhone's player (play, pause, skip, chapters, sleep timer). Downloading a book to the watch and playing it there with the phone away needs an account on a real server, because the watch fetches the audio from that server itself; the demo library has no server, so the watch does not offer it there. The watch app has a "Now Listening" widget for the Smart Stack and watch faces.
-- Several accounts. Settings, Accounts, Add Account signs in to a second account, on the same server or another one. Each account keeps its own library and downloads on the device.
+- Several accounts. Settings, Server, Accounts, Add Account signs in to a second account, on the same server or another one. Each account keeps its own library and downloads on the device.
 - Playlists and collections can be made and edited in Library, Lists. In the demo library playlists can be edited and collections are read-only, as for an ordinary user of a server.
 - Bookmarks have a screen in Library. A bookmark's note can be filled in by transcribing about forty seconds of the downloaded audio file with the speech recognition built into iOS, on the device. The microphone is not used.
 - Home shows unfinished downloads, with pause, resume and cancel.
