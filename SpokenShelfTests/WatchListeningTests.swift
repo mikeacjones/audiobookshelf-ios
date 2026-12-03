@@ -420,6 +420,15 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertTrue(logContains("Paused"))
     }
 
+    func test_theLogGivesADownloadsSizeAsStorageDoes() async throws {
+        let id = try await firstBookID()
+        await listening.download(bookID: id)
+        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        listening.downloadsChanged()
+        XCTAssertTrue(logContains("\(WatchStorageReport.size(listening.storageReport.usedBytes)) in "),
+                      listening.log.entries.map(\.text).joined(separator: "\n"))
+    }
+
     func test_aBookThatIsNotOnTheWatchDoesNotPlay() async throws {
         let id = try await firstBookID()
         let started = await listening.play(bookID: id)
@@ -1109,7 +1118,7 @@ final class LiveWatchListeningTests: XCTestCase {
         while listening.state(of: book.id) != .downloaded, Date() < downloadDeadline { try await Task.sleep(for: .milliseconds(200)) }
         XCTAssertEqual(listening.state(of: book.id), .downloaded)
         listening.downloadsChanged()
-        XCTAssertTrue(listening.log.entries.contains { $0.text.contains("MB/s") }, "the finish is logged with its speed")
+        XCTAssertTrue(listening.log.entries.contains { $0.text.contains("B/s") }, "the finish is logged with its speed")
 
         let started = await listening.play(bookID: book.id)
         XCTAssertTrue(started)

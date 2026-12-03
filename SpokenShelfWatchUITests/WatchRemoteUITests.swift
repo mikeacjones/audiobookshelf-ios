@@ -336,10 +336,14 @@ final class WatchLiveServerUITests: XCTestCase {
         let labelled = { (text: String) in app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
         XCTAssertTrue(labelled("Used").waitForExistence(timeout: 10), "the Storage screen opened")
         XCTAssertTrue(labelled("Limit").exists, "the limit is offered")
+        // Each checked as it scrolls into view: on a small watch the rule
+        // has left the screen by the time the empty line is on it.
+        let removeFinished = labelled("Remove Finished Books")
+        for _ in 0..<4 where !removeFinished.exists { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(removeFinished.exists, "the finished-book rule is offered")
         let empty = app.staticTexts["No books are on this watch."]
         for _ in 0..<4 where !empty.exists { app.swipeUp(velocity: .slow) }
-        XCTAssertTrue(empty.exists, "nothing is on the watch yet")
-        XCTAssertTrue(labelled("Remove Finished Books").exists, "and the finished-book rule is offered")
+        XCTAssertTrue(empty.exists, "and nothing is on the watch yet")
         app.navigationBars.buttons.firstMatch.tap()
         for _ in 0..<6 where !rows.firstMatch.isHittable { app.swipeDown(velocity: .slow) }
         rows.firstMatch.tap()

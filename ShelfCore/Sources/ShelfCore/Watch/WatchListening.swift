@@ -330,7 +330,7 @@ public final class WatchListening {
             let size = item.size ?? item.media.size ?? 0
             if size > 0, downloads.isLowStorage(forBytes: size) {
                 lastError = "Not enough space on this watch"
-                log.record("Download refused, low storage: \(item.title) needs \(Self.megabytes(size))")
+                log.record("Download refused, low storage: \(item.title) needs \(WatchStorageReport.size(size))")
                 return
             }
             // Room is set aside here, with no wait between the check and
@@ -339,12 +339,12 @@ public final class WatchListening {
             let aside = reserved.filter { downloads.record(for: $0.key) == nil }.values.reduce(0, +)
             if storagePolicy.refuses(adding: size, used: storageReport.usedBytes + aside) {
                 lastError = "Over the watch's limit of \(WatchStorageReport.limitName(storagePolicy.limitBytes)). Remove a book from the watch or raise its limit."
-                log.record("Download refused, over the limit: \(item.title) needs \(Self.megabytes(size)), \(storageReport.summary) used")
+                log.record("Download refused, over the limit: \(item.title) needs \(WatchStorageReport.size(size)), \(storageReport.summary) used")
                 return
             }
             reserved[bookID] = size
             defer { reserved[bookID] = nil }
-            log.record("Download started: \(item.title), \(size > 0 ? Self.megabytes(size) : "size unknown")")
+            log.record("Download started: \(item.title), \(size > 0 ? WatchStorageReport.size(size) : "size unknown")")
             transfers[bookID] = (Date(), 0)
             try await downloadManager.startDownload(item: item, auth: auth, allowsCellular: false)
         } catch {
@@ -378,7 +378,7 @@ public final class WatchListening {
             switch record.status {
             case .completed:
                 let bytes = record.downloadedBytes
-                log.record("Download finished: \(record.title), \(Self.megabytes(bytes)) in \(Int(elapsed)) s, \(String(format: "%.1f", Double(bytes) / 1_048_576 / elapsed)) MB/s")
+                log.record("Download finished: \(record.title), \(WatchStorageReport.size(bytes)) in \(Int(elapsed)) s, \(WatchStorageReport.size(Int64(Double(bytes) / elapsed)))/s")
                 transfers[id] = nil
             case .failed:
                 log.record("Download failed: \(record.title): \(record.lastError ?? "no reason given")")
@@ -477,9 +477,5 @@ public final class WatchListening {
         case .routeConfigurationChange: "configuration change"
         default: "unknown"
         }
-    }
-
-    static func megabytes(_ bytes: Int64) -> String {
-        String(format: "%.1f MB", Double(bytes) / 1_048_576)
     }
 }
