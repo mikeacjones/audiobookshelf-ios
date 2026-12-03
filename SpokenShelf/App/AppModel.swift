@@ -769,10 +769,35 @@ final class AppModel {
 
     /// What Home shows now, by the listener's settings. Home, CarPlay,
     /// Siri suggestions and cover preloading all ask here, so they agree.
+    /// Built again only when what it is built from has changed, which a
+    /// position saved does not (`LibraryCache.standing`).
     func homeSections() -> HomeSections {
-        HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
-                     hidesFinished: !settings.homeShowsFinished)
+        let loadedID = player.loadedItem?.id
+        let inputs: [AnyHashable] = [cache.books, cache.series, cache.hiddenSeriesIDs, cache.standing, queue.itemIDs,
+                                     downloads.completed.map { cache.book(id: $0.id) ?? $0.cachedItem },
+                                     loadedID.flatMap(knownBook), settings.homeShowsFinished]
+        if let builtHome, builtHome.inputs == inputs { return builtHome.sections }
+        let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: loadedID,
+                                    hidesFinished: !settings.homeShowsFinished)
+        builtHome = (inputs, sections)
+        return sections
     }
+    @ObservationIgnored private var builtHome: (inputs: [AnyHashable], sections: HomeSections)?
+
+    /// The Library's books by the listener's options, sorted again only
+    /// when what they are built from has changed. Not kept for the
+    /// downloads and the watch, whose few books are quickly sorted.
+    func libraryBooks(_ options: LibraryOptions) -> [LibraryItem] {
+        let filter = options.filter(showingWatch: showsWatchBooks)
+        let genres = options.genres(in: cache.genres), tags = options.tags(in: cache.tags)
+        let inputs: [AnyHashable] = [cache.books, options.sort, filter, genres, tags, cache.standing]
+        if filter != .downloaded, filter != .onWatch, let builtLibrary, builtLibrary.inputs == inputs { return builtLibrary.books }
+        let books = LibraryQuery.books(cache.books, sort: options.sort, filter: filter, genres: genres, tags: tags, progress: cache.progress,
+                                       isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
+        builtLibrary = (inputs, books)
+        return books
+    }
+    @ObservationIgnored private var builtLibrary: (inputs: [AnyHashable], books: [LibraryItem])?
 
     /// Where transcribing a bookmark stands, by `Bookmark.id`, with the
     /// bookmark as it was then.
@@ -1048,11 +1073,7 @@ final class AppModel {
     func preloadCovers() {
         guard LibraryService.coverBase != nil, !cache.books.isEmpty else { return }
         let options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: settingsDefaults)
-        let library = options.scope == .books
-            ? LibraryQuery.books(cache.books, sort: options.sort, filter: options.filter(showingWatch: showsWatchBooks),
-                                 genres: options.genres(in: cache.genres), tags: options.tags(in: cache.tags),
-                                 progress: cache.progress, isDownloaded: { self.downloads.isComplete($0) }, watch: watchState)
-            : []
+        let library = options.scope == .books ? libraryBooks(options) : []
         let home = homeSections()
         CoverImageCache.shared.preload(CoverPreloader.requests(
             shelves: [home.upNext, home.continueListening, home.continueSeries, home.recentlyAdded],

@@ -350,6 +350,30 @@ public final class LibraryCache {
 }
 
 extension LibraryCache {
+    /// What of the progress decides where Home and the Library list a
+    /// book: whether it is begun, finished or kept out of Continue, when
+    /// a finished one was finished, and the order books were last played
+    /// in. Not how far a book has got, which changes at every position
+    /// saved, about every seven seconds while one plays.
+    public struct Standing: Hashable {
+        struct Mark: Hashable {
+            let started: Bool, finished: Bool, hidden: Bool, finishedAt: Int64?
+        }
+        let marks: [String: Mark]
+        let lastPlayedFirst: [String]
+    }
+
+    public var standing: Standing {
+        Standing(
+            marks: progress.mapValues {
+                .init(started: $0.effectiveProgress > 0 || $0.currentTime > 0, finished: $0.isFinished,
+                      hidden: $0.hideFromContinueListening == true, finishedAt: $0.finishedAt)
+            },
+            lastPlayedFirst: progress.values.sorted { ($0.lastUpdate ?? 0, $1.libraryItemId) > ($1.lastUpdate ?? 0, $0.libraryItemId) }
+                .map(\.libraryItemId)
+        )
+    }
+
     /// What the screens show of each book: the server's copy, or this
     /// device's where its place stands (`ProgressVerdict`), keeping the
     /// flags only the server's copy carries.

@@ -92,6 +92,44 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(again.continueListening.first?.id, playing.id)
     }
 
+    /// What the player does about every seven seconds while a book plays.
+    private func savePlace(of book: ShelfCore.LibraryItem, at seconds: Double) {
+        model.player.progressStore.save(itemId: book.id, duration: book.duration, currentTime: seconds, isFinished: false, pendingSync: true)
+        model.cache.refreshLocalProgress()
+    }
+
+    /// The same array, not an equal one built again.
+    private func isSame(_ a: [ShelfCore.LibraryItem], _ b: [ShelfCore.LibraryItem]) -> Bool {
+        a.withUnsafeBufferPointer { a in b.withUnsafeBufferPointer { $0.baseAddress == a.baseAddress } }
+    }
+
+    func test_aPositionSavedDoesNotBuildHomeAgain() throws {
+        let book = try XCTUnwrap(model.homeSections().continueListening.first)
+        // The first save makes it the book played last.
+        savePlace(of: book, at: 60)
+        let before = model.homeSections()
+        savePlace(of: book, at: 67)
+        XCTAssertEqual(model.cache.progress(for: book.id)?.currentTime, 67)
+        XCTAssertTrue(isSame(model.homeSections().continueListening, before.continueListening), "not built again")
+
+        model.markFinished(book, true)
+        XCTAssertFalse(model.homeSections().continueListening.contains { $0.id == book.id }, "a book finished leaves Continue")
+    }
+
+    func test_aPositionSavedDoesNotSortTheLibraryAgain() throws {
+        var options = LibraryOptions()
+        options.sort = .recentlyListened
+        options.filter = .inProgress
+        let book = try XCTUnwrap(model.homeSections().continueListening.first)
+        savePlace(of: book, at: 60)
+        let before = model.libraryBooks(options)
+        savePlace(of: book, at: 67)
+        XCTAssertTrue(isSame(model.libraryBooks(options), before), "not sorted again")
+
+        model.markFinished(book, true)
+        XCTAssertFalse(model.libraryBooks(options).contains { $0.id == book.id }, "a book finished leaves In Progress")
+    }
+
     /// The same with the book really in the player and playing, which
     /// is how it is marked from the mini player's book: the player
     /// stops, and its next saves do not write the old place back as
