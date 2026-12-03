@@ -11,6 +11,7 @@ struct SeriesDetailView: View {
     @Environment(DownloadStore.self) private var downloads
     @Environment(UpNextQueue.self) private var queue
     @Environment(PlayerEngine.self) private var player
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// How many books "Download Next Three" takes.
     static let downloadBatch = 3
@@ -74,7 +75,7 @@ struct SeriesDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.l) {
                     SeriesHeader(name: series.name, books: books, summary: summary)
-                    SeriesPrimaryAction(summary: summary)
+                    if !typeSize.isAccessibilitySize { SeriesPrimaryAction(summary: summary) }
                     LazyVStack(spacing: 0) {
                         ForEach(Array(books.enumerated()), id: \.element.id) { index, item in
                             if index > 0 { Divider().padding(.leading, SeriesBookRow.numeralWidth + Spacing.m) }
@@ -98,6 +99,15 @@ struct SeriesDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) { bulkMenu(summary) }
             }
             .accessibilityIdentifier("series.detail")
+            // At the accessibility sizes the header alone fills the
+            // screen, and the button under it was left beneath the mini
+            // player: it is kept in view above it instead.
+            // Outside the page's identifier, which would replace its own.
+            .safeAreaBar(edge: .bottom) {
+                if typeSize.isAccessibilitySize {
+                    SeriesPrimaryAction(summary: summary).padding([.horizontal, .bottom])
+                }
+            }
         } else {
             ContentUnavailableView("Series Not Found", systemImage: "square.stack")
         }

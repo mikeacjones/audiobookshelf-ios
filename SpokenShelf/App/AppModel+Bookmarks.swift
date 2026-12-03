@@ -66,7 +66,10 @@ extension AppModel {
         UIAccessibility.post(notification: .announcement, argument: "Transcribing bookmark")
         let (figures, installing) = AsyncStream.makeStream(of: Double.self, bufferingPolicy: .bufferingNewest(1))
         Task { [transcriber] in
-            async let heard = transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing)
+            // A task, not `async let`: begun here on the main actor, runs
+            // reach the transcriber, which takes them one at a time, in
+            // the order they were asked for.
+            let heard = Task { try await transcriber.transcribe(itemID: bookmark.libraryItemId, around: bookmark.time, installing: installing) }
             // The figures end when the fetch does, whatever the last one
             // was: from there the row is listening, with no bar.
             for await figure in figures where !figure.isNaN {
@@ -74,7 +77,7 @@ extension AppModel {
             }
             transcriptions[bookmark.id]?.state = .running()
             let outcome: Result<String, Error>
-            do { outcome = .success(try await heard) } catch { outcome = .failure(error) }
+            do { outcome = .success(try await heard.value) } catch { outcome = .failure(error) }
             // The bookmark as it is now: its note may have been edited
             // meanwhile. One deleted meanwhile is left alone, and unsaid.
             guard let current = bookmarks.bookmarks(for: bookmark.libraryItemId).first(where: { $0.time == bookmark.time }) else { return }
@@ -106,6 +109,9 @@ extension AppModel {
     /// in memory, and ends only as `settleTranscriptions`,
     /// `failTranscriptions(awaiting:)` or signing out ends it.
     func transcribeWhenDownloaded(_ bookmark: Bookmark) {
+        // A run under way is left to finish: made a wait again, it would
+        // run a second time when the book next arrived.
+        if case .running = transcriptions[bookmark.id]?.state { return }
         guard !canTranscribeNow(bookmark) else { return transcribe(bookmark) }
         guard let item = knownBook(id: bookmark.libraryItemId) else {
             transcriptions[bookmark.id] = (bookmark, .failed("That book is no longer in your library."))
@@ -134,7 +140,9 @@ extension AppModel {
     /// has the note it had, and one about the download until the book is
     /// here.
     func settleTranscriptions() {
-        for (id, entry) in transcriptions {
+        // By time in the book: the runs this starts listen one after
+        // another, in the order they are started here.
+        for (id, entry) in transcriptions.sorted(by: { $0.value.bookmark.time < $1.value.bookmark.time }) {
             guard let now = bookmarks.bookmarks(for: entry.bookmark.libraryItemId).first(where: { $0.time == entry.bookmark.time }) else {
                 transcriptions[id] = nil
                 continue

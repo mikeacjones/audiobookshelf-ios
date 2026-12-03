@@ -38,10 +38,17 @@ struct DownloadBadge: View {
                 }
                 .frame(width: size, height: size)
                 .accessibilityIdentifier("download.progress")
-            case .paused, .failed:
-                Image(systemName: record.status == .paused ? "pause.circle.fill" : "exclamationmark.circle.fill")
+            case .paused:
+                // On a cover, a white disc like a download's: a grey one,
+                // see-through, was lost on a grey cover with no art.
+                Image(systemName: "pause.circle.fill")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(.white, record.status == .paused ? Color.secondary : Color.orange)
+                    .foregroundStyle(onCover ? Color.gray : .white, onCover ? Color.white : .secondary)
+                    .font(.callout)
+            case .failed:
+                Image(systemName: "exclamationmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .orange)
                     .font(.callout)
             }
         }
