@@ -371,6 +371,21 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.player.currentTime, 45, accuracy: 3)
     }
 
+    /// Left paused here and listened to on another device since: it
+    /// played on from the old place and put the server back, unless the
+    /// server had told of the move while the app was open.
+    func test_aPausedBookGoesWhereAnotherDeviceTookItAtTheNextSync() async throws {
+        let book = try await playTheFirstBookInContinue()
+        model.player.pause()
+        await model.player.waitForPendingServerCalls()
+        let target = min(model.player.currentTime + 90, model.player.duration - 5)
+        try await Task.sleep(for: .milliseconds(20))
+        try await model.service.updateProgress(
+            itemId: book.id, update: MediaProgressUpdate(duration: model.player.duration, currentTime: target, progress: target / model.player.duration))
+        await model.syncNow()
+        XCTAssertEqual(model.player.currentTime, target, accuracy: 0.5)
+    }
+
     func test_aPlaceInAnUnfinishedBookIsSentWithoutSayingNotFinished() {
         func update(at time: Double, finished: Bool) -> MediaProgressUpdate {
             PlaybackProgressRecord(itemId: "b", duration: 600, currentTime: time, progress: time / 600, isFinished: finished, updatedAt: 1, pendingSync: true).update
@@ -697,6 +712,19 @@ final class FirstPlayOfADownloadedBookTests: XCTestCase {
         XCTAssertTrue(condition(), what)
     }
 
+    /// Restored at launch with an older place sent from here, then
+    /// played: it played from the old place, opened no session, and
+    /// sent that place as the newer.
+    func test_restoredAtLaunchItIsPlayedFromTheServersPlace() async {
+        model.player.progressStore.save(itemId: book.id, duration: book.duration, currentTime: 20, isFinished: false, pendingSync: false,
+                                        updatedAt: PlaybackProgressStore.nowMillis() - 3_600_000)
+        model.player.restore(item: book, chapters: [])
+        model.play(book)
+        await eventually("it plays from its files") { model.player.isPlaying && !model.player.isStreaming }
+        await model.player.waitForPendingServerCalls()
+        XCTAssertEqual(model.player.currentTime, place, accuracy: 5)
+    }
+
     func test_withTheServerOutOfReachItIsPlayedFromWhereTheLibraryLastHadIt() async {
         await model.syncNow()
         reach.isOffline = true
@@ -704,6 +732,55 @@ final class FirstPlayOfADownloadedBookTests: XCTestCase {
         await eventually("it plays from its files") { model.player.isPlaying && !model.player.isStreaming }
         await model.player.waitForPendingServerCalls()
         XCTAssertEqual(model.player.currentTime, place, accuracy: 5)
+    }
+}
+
+/// A book played to its end and left in the player, with the account
+/// switched away and back: each switch builds the app anew around it.
+@MainActor
+final class FinishedBookInThePlayerTests: XCTestCase {
+    private var environment: AccountEnvironment!
+    private var model: AppModel!
+
+    override func setUp() async throws {
+        let live = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        let demo = AccountEnvironment.demo
+        environment = AccountEnvironment(
+            id: live.id, kind: .live, keychain: live.keychain, defaults: live.defaults, settingsDefaults: live.defaults,
+            databaseURL: live.databaseURL, progressDirectory: live.progressDirectory, downloadsDirectory: live.downloadsDirectory,
+            downloadSessionIdentifier: live.downloadSessionIdentifier, clientFactory: demo.clientFactory, localMedia: demo.localMedia,
+            coverSession: demo.coverSession)
+        model = AppModel(environment: environment)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+        model.settings.continueToNextInSeries = false
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        model = nil
+        environment.eraseEverything()
+        DemoServer.reset()
+    }
+
+    func test_aBookPlayedToItsEndIsNotOnHomeHoweverOftenTheAccountComesBack() async throws {
+        let book = try XCTUnwrap(model.homeSections().continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        model.player.seek(to: model.player.duration - 1)
+        for _ in 0..<100 where model.player.progressStore.record(for: book.id)?.isFinished != true {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        await model.player.waitForPendingServerCalls()
+        for switchBack in 1...2 {
+            model.prepareToBeReplaced()
+            model = AppModel(environment: environment)
+            model.launch()
+            XCTAssertEqual(model.player.loadedItem?.id, book.id, "still in the player")
+            XCTAssertFalse(model.homeSections().continueListening.contains { $0.id == book.id }, "switch back \(switchBack)")
+            await model.syncNow()
+        }
     }
 }
 

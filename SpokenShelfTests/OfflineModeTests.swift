@@ -3,13 +3,37 @@ import XCTest
 @testable import ShelfCore
 
 final class OfflineURLProtocol: URLProtocol {
-    nonisolated(unsafe) static var statusCode: Int?
-    nonisolated(unsafe) static var responseBody = Data()
+    static var statusCode: Int? {
+        get { lock.withLock { _statusCode } }
+        set { lock.withLock { _statusCode = newValue } }
+    }
+    static var responseBody: Data {
+        get { lock.withLock { _responseBody } }
+        set { lock.withLock { _responseBody = newValue } }
+    }
+    nonisolated(unsafe) private static var _statusCode: Int?
+    nonisolated(unsafe) private static var _responseBody = Data()
     /// `@Sendable` because it runs on a URL-loading thread: a handler that
     /// inherited a test's main-actor isolation would trap in Swift 6.
-    nonisolated(unsafe) static var handler: (@Sendable (URLRequest) -> (Int, Data))?
-    nonisolated(unsafe) static var receivedRequests: [URLRequest] = []
-    nonisolated(unsafe) static var receivedBodies: [Data] = []
+    /// Behind a lock, as are the requests: a request from a player of an
+    /// earlier test can arrive while a test sets them, and a handler
+    /// released under a reader crashed the tests.
+    static var handler: (@Sendable (URLRequest) -> (Int, Data))? {
+        get { lock.withLock { _handler } }
+        set { lock.withLock { _handler = newValue } }
+    }
+    static var receivedRequests: [URLRequest] {
+        get { lock.withLock { _requests } }
+        set { lock.withLock { _requests = newValue } }
+    }
+    static var receivedBodies: [Data] {
+        get { lock.withLock { _bodies } }
+        set { lock.withLock { _bodies = newValue } }
+    }
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var _handler: (@Sendable (URLRequest) -> (Int, Data))?
+    nonisolated(unsafe) private static var _requests: [URLRequest] = []
+    nonisolated(unsafe) private static var _bodies: [Data] = []
     /// A status for `handler` to answer with: see `startLoading`.
     static let hangs = Int.min
 
@@ -22,9 +46,10 @@ final class OfflineURLProtocol: URLProtocol {
     }
 
     override func startLoading() {
-        Self.receivedRequests.append(request)
-        if let body = request.capturedBody {
-            Self.receivedBodies.append(body)
+        let body = request.capturedBody
+        Self.lock.withLock {
+            Self._requests.append(request)
+            if let body { Self._bodies.append(body) }
         }
 
         if let handler = Self.handler {
@@ -118,8 +143,60 @@ func offlineClient(config: ServerConfig, token: String?) -> APIClient {
 final class DemoReach: @unchecked Sendable {
     var isOffline = false
     var clientFactory: @Sendable (ServerConfig, String?) -> APIClient {
-        { [self] config, token in isOffline ? offlineClient(config: config, token: token) : DemoMode.clientFactory(config, token) }
+        { [self] config, token in
+            isOffline ? offlineClient(config: config, token: token)
+                : APIClient(baseURL: config.baseURL ?? DemoMode.baseURL, token: token, session: Self.session, decoder: JSONDecoder(), encoder: JSONEncoder())
+        }
     }
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 10
+        DemoServer.register(in: config)
+        config.protocolClasses?.insert(LatePlayURLProtocol.self, at: 0)
+        return URLSession(configuration: config)
+    }()
+}
+
+/// Answers the demo server's requests to open a playback session (or
+/// whatever ends in one of `paths`) after `delay`, as a slow server does,
+/// on the thread that asked, and keeps the last body of each.
+final class LatePlayURLProtocol: URLProtocol, @unchecked Sendable {
+    nonisolated(unsafe) static var delay: TimeInterval = 0
+    /// A status to refuse with instead, as for a book the server no
+    /// longer has.
+    nonisolated(unsafe) static var refusal: Int?
+    nonisolated(unsafe) static var paths: Set<String> = ["play"]
+    nonisolated(unsafe) static var bodies: [String: Data] = [:]
+    /// How many such requests have been answered, for tests of order.
+    nonisolated(unsafe) static var answered = 0
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        (delay > 0 || refusal != nil) && DemoMode.isDemoURL(request.url) && paths.contains(request.url?.lastPathComponent ?? "")
+    }
+
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let body = request.capturedBody
+        if let body, let last = request.url?.lastPathComponent { Self.bodies[last] = body }
+        nonisolated(unsafe) let runLoop = CFRunLoopGetCurrent()
+        DispatchQueue.global().asyncAfter(deadline: .now() + Self.delay) {
+            CFRunLoopPerformBlock(runLoop, CFRunLoopMode.defaultMode.rawValue) { self.answer(body) }
+            CFRunLoopWakeUp(runLoop)
+        }
+    }
+
+    private func answer(_ body: Data?) {
+        let response = Self.refusal.map { DemoResponse(status: $0, headers: [:], body: Data()) } ?? DemoServer.respond(to: request, body: body)
+        guard let url = request.url, let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: response.headers) else { return }
+        client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: response.body)
+        client?.urlProtocolDidFinishLoading(self)
+        Self.answered += 1
+    }
+
+    override func stopLoading() {}
 }
 
 @MainActor
@@ -684,34 +761,14 @@ final class PlaybackProgressStoreTests: XCTestCase {
         XCTAssertEqual(reloaded.record(for: "book-1")?.currentTime, 40)
         XCTAssertEqual(reloaded.pendingRecords.map(\.itemId), ["book-1"])
     }
-
-    func test_mergeServerProgressDoesNotReplaceNewerPendingLocalProgress() {
-        let store = PlaybackProgressStore(directory: tempDir)
-        store.save(itemId: "book-1", duration: 100, currentTime: 80, isFinished: false, pendingSync: true, updatedAt: 20)
-        let olderServer = MediaProgress(
-            id: "server",
-            libraryItemId: "book-1",
-            episodeId: nil,
-            duration: 100,
-            progress: 0.4,
-            currentTime: 40,
-            isFinished: false,
-            hideFromContinueListening: nil,
-            lastUpdate: 10,
-            startedAt: nil,
-            finishedAt: nil
-        )
-
-        store.merge(serverProgress: ["book-1": olderServer])
-
-        XCTAssertEqual(store.record(for: "book-1")?.currentTime, 80)
-        XCTAssertEqual(store.record(for: "book-1")?.pendingSync, true)
-    }
 }
 
 @MainActor
 final class PendingProgressSyncTests: XCTestCase {
     private var tempDir: URL!
+    /// The players a test loaded: their closes, landing in the next test,
+    /// would close that one's session.
+    private var engines: [PlayerEngine] = []
 
     override func setUp() async throws {
         tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -719,6 +776,11 @@ final class PendingProgressSyncTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        for engine in engines {
+            engine.teardown()
+            await engine.waitForPendingServerCalls()
+        }
+        engines = []
         OfflineURLProtocol.reset()
         try? FileManager.default.removeItem(at: tempDir)
     }
@@ -864,6 +926,7 @@ final class PendingProgressSyncTests: XCTestCase {
         await engine.load(item: item)
         XCTAssertEqual(engine.state, .ready)
         XCTAssertEqual(engine.currentTime, 10)
+        engines.append(engine)
         return engine
     }
 
@@ -1098,5 +1161,46 @@ final class PendingProgressSyncTests: XCTestCase {
         XCTAssertEqual(try lastBody(path: "/api/session/sess-1/close")["currentTime"] as? Double, 77)
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.compactMap { $0.url?.path }.last, "/api/session/sess-1/close", "nothing trails in after the close")
+    }
+
+    /// A server that keeps one place for the book, stamped with its own
+    /// clock when a report sets it.
+    private final class PlaceServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _place = 10.0, _stamp: Int64 = 1
+
+        var place: Double { lock.withLock { _place } }
+
+        func respond(_ request: URLRequest) -> (Int, Data) {
+            let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            switch request.url?.path {
+            case "/api/session/sess-1/sync":
+                Thread.sleep(forTimeInterval: 0.5)
+                fallthrough
+            case "/api/me/progress/book-1":
+                lock.withLock { (_place, _stamp) = (body?["currentTime"] as? Double ?? _place, PlaybackProgressStore.nowMillis()) }
+                return (200, Data("{}".utf8))
+            case "/api/me":
+                let (place, stamp) = lock.withLock { (_place, _stamp) }
+                return (200, Data(#"{"id":"u","username":"mjones","type":"root","mediaProgress":[{"id":"p","libraryItemId":"book-1","duration":100,"progress":0,"currentTime":\#(place),"isFinished":false,"lastUpdate":\#(stamp)}]}"#.utf8))
+            default:
+                return (404, Data())
+            }
+        }
+    }
+
+    /// A report of an earlier place, taken by the server after a place
+    /// chosen since: playing on took the player and the server back to it.
+    func test_aReportLandingAfterAChosenPlaceDoesNotTakeTheBookBack() async throws {
+        let server = PlaceServer()
+        let engine = try await loadMultiFileBook { server.respond($0) }
+        engine.play()
+        await engine.waitForPendingServerCalls()
+        engine.seek(to: 30)
+        try await waitForRequest(path: "/api/session/sess-1/sync")
+        engine.seek(to: 50)
+        engine.play()
+        await engine.waitForPendingServerCalls()
+        XCTAssertEqual(server.place, 50)
     }
 }

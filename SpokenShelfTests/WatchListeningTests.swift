@@ -392,11 +392,11 @@ final class WatchListeningTests: XCTestCase {
 
     /// Puts the first book on the watch, which has never played it, with
     /// the server holding the place another device reached in it.
-    private func bookHeardElsewhere() async throws -> (id: String, place: Double) {
+    private func bookHeardElsewhere(at place: (Double) -> Double = { ($0 / 2).rounded(.down) }) async throws -> (id: String, place: Double) {
         addTeardownBlock { DemoServer.reset() }
         let id = try await downloadedBook()
         let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
-        let place = (length / 2).rounded(.down)
+        let place = place(length)
         try await LibraryService(client: auth.client).updateProgress(
             itemId: id, update: MediaProgressUpdate(duration: length, currentTime: place, progress: place / length))
         // A rewind after a long pause is not what is being looked at.
@@ -423,6 +423,419 @@ final class WatchListeningTests: XCTestCase {
         _ = await listening.play(bookID: id)
         await listening.player.waitForPendingServerCalls()
         XCTAssertEqual(listening.player.currentTime, place - 40, accuracy: 5)
+    }
+
+    private func serverPlace(_ id: String) async throws -> Double {
+        let progress = try await LibraryService(client: auth.client).me().progressByItem[id]
+        return try XCTUnwrap(progress).currentTime
+    }
+
+    /// Played here before, to a place that was sent; another device has
+    /// moved the book on since. It started at the old place, and that
+    /// went back to the server as the newer one.
+    func test_aBookWithAnOlderPlaceSentFromHereStartsAtTheServersAndDoesNotPutItBack() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        try sentFromHere(20, of: id, stampedAgo: 3_600_000)
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let onServer = try await serverPlace(id)
+        XCTAssertGreaterThanOrEqual(onServer, place)
+    }
+
+    /// A place this device sent, saved by a clock running ten minutes
+    /// fast: its stamp is later than the other device's newer place.
+    func test_aBookWithAnOlderPlaceSentFromHereStartsAtTheServersWhateverThisDevicesClockSays() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        try sentFromHere(20, of: id, stampedAgo: -480_000)
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 5)
+    }
+
+    /// The same, streamed: it opens its session before it plays.
+    func test_aStreamedBookStartsAtTheServersPlaceWhateverThisDevicesClockSays() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let id = try await firstBookID()
+        let svc = LibraryService(client: auth.client)
+        let item = try await svc.item(id: id, expanded: true)
+        let place = (item.duration / 2).rounded(.down)
+        try await svc.updateProgress(itemId: id, update: MediaProgressUpdate(duration: item.duration, currentTime: place, progress: place / item.duration))
+        listening.player.progressStore.save(itemId: id, duration: item.duration, currentTime: 20, isFinished: false, pendingSync: false,
+                                            updatedAt: PlaybackProgressStore.nowMillis() + 480_000)
+        await listening.player.load(item: item)
+        XCTAssertEqual(listening.player.currentTime, place, accuracy: 1)
+    }
+
+    /// Paused here, moved on by another device, played here again: it
+    /// played on from where it was paused and sent that.
+    func test_aPausedBookPlayedAgainGoesWhereAnotherDeviceTookIt() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        try await Task.sleep(for: .milliseconds(20))
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        try await LibraryService(client: auth.client).updateProgress(
+            itemId: id, update: MediaProgressUpdate(duration: length, currentTime: place + 50, progress: (place + 50) / length))
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place + 50, accuracy: 2)
+    }
+
+    /// Taken up again after a long pause, with no other device in
+    /// between: the server's copy of the place it was paused at undid
+    /// the rewind.
+    func test_aPausedBookTakenUpAgainKeepsTheRewindForThePause() async throws {
+        let (id, _) = try await bookHeardElsewhere()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let paused = listening.player.currentTime
+        listening.player.smartRewindEnabled = true
+        listening.player.pauseMarker = PauseMarker(defaults: defaults)
+        listening.player.pauseMarker.set(itemID: id, at: Date().addingTimeInterval(-7200))
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        let rewound = SmartRewind.resumePosition(from: paused, pausedFor: 7200, chapters: listening.player.chapters)
+        XCTAssertEqual(listening.player.currentTime, rewound, accuracy: 2)
+    }
+
+    private func sentFromHere(_ place: Double, of id: String, stampedAgo age: Int64) throws {
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        listening.player.progressStore.save(itemId: id, duration: length, currentTime: place, isFinished: false, pendingSync: false,
+                                            updatedAt: PlaybackProgressStore.nowMillis() - age)
+    }
+
+    /// The server slow to open the session: a skip and a pause before it
+    /// had said where the book stands sent the place played from 0:00.
+    /// The skip is the listener's, and counts from where the book stands,
+    /// back past the 0:00 it was made at.
+    func test_aSkipBeforeTheServerSaysWhereTheBookStandsIsMeasuredFromThere() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.skipBackward(seconds: 30)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place - 30, accuracy: 2)
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place - 30, accuracy: 2)
+    }
+
+    /// Made again from where the book stands, a skip back past 0:00 went
+    /// below it, and the chapter after that was the first.
+    func test_movesMadeBeforeTheServerSaysWhereTheBookStandsStayWithinTheBook() async throws {
+        let (id, _) = try await bookHeardElsewhere(at: { _ in 20 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        let second = try XCTUnwrap(listening.player.chapters.dropFirst().first)
+        listening.player.skipBackward(seconds: 30)
+        listening.player.nextChapter()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, second.start, accuracy: 1)
+    }
+
+    /// Made again near the end, skips past it took the book to its end,
+    /// and finished it.
+    func test_movesMadeBeforeTheServerSaysWhereTheBookStandsDoNotFinishIt() async throws {
+        let (id, place) = try await bookHeardElsewhere(at: { $0 - 60 })
+        let length = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        for _ in 0..<3 { listening.player.skipForward(seconds: 30) }
+        listening.player.skipBackward(seconds: 10)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, min(place + 90, length) - 10, accuracy: 2)
+    }
+
+    /// A report held up on its way: syncing waited for it.
+    func test_aReportOnItsWayHoldsUpNothingElse() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["sync"]
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        let answered = LatePlayURLProtocol.answered
+        listening.pause()
+        await listening.syncListening()
+        XCTAssertEqual(LatePlayURLProtocol.answered, answered, "done before the report was answered")
+        await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Played again with the server slow to say where the book stands,
+    /// paused, and played after half a day: the reopen saved the place
+    /// heard meanwhile as the newest and sent it over another device's.
+    func test_aStreamReopenedWhileThePlaceIsHeldGoesWhereAnotherDeviceTookIt() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let svc = LibraryService(client: auth.client)
+        let item = try await svc.item(id: try await firstBookID(), expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: item)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        try await Task.sleep(for: .milliseconds(20))
+        let moved = listening.player.currentTime + 60
+        try await svc.updateProgress(itemId: item.id, update: MediaProgressUpdate(duration: item.duration, currentTime: moved, progress: moved / item.duration))
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 2
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .milliseconds(300))
+        listening.player.pause()
+        listening.player.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        listening.player.play()
+        await eventually("it plays again") { listening.player.state == .playing }
+        XCTAssertEqual(listening.player.currentTime, moved, accuracy: 2)
+        await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Another book chosen while one plays with its place held: what was
+    /// heard of the first went into the journal as the second's.
+    func test_listeningHeardWhileThePlaceIsHeldIsNotCountedForTheNextBook() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let svc = LibraryService(client: auth.client)
+        let libraries = try await svc.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let books = try await svc.itemsPage(libraryId: library.id, limit: 5, page: 0).results
+        XCTAssertGreaterThan(books.count, 1)
+        let first = try await svc.item(id: books[0].id, expanded: true)
+        let second = try await svc.item(id: books[1].id, expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: first)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 4
+        listening.player.play()
+        try await Task.sleep(for: .milliseconds(1500))
+        LatePlayURLProtocol.paths = ["play"]
+        LatePlayURLProtocol.delay = 0
+        await listening.player.load(item: second)
+        listening.player.saveNow()
+        let counted = listening.player.journal?.unsynced(itemID: second.id).reduce(0) { $0 + $1.listened } ?? 0
+        XCTAssertLessThan(counted, 0.5)
+        await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Made again from where the server says the book stands, Previous
+    /// Chapter and a long skip reach the end, reached first under the
+    /// hold from 0:00: the end was swallowed, and nothing was finished.
+    func test_movesMadeAgainToTheEndFinishTheBook() async throws {
+        let (id, _) = try await bookHeardElsewhere(at: { $0 - 2 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.previousChapter()
+        listening.player.skipForward(seconds: 300)
+        await listening.player.waitForPendingServerCalls()
+        let copy = try await LibraryService(client: auth.client).me().progressByItem[id]
+        XCTAssertEqual(copy?.isFinished, true)
+    }
+
+    /// Settled within the last second of the book, the place was pulled
+    /// back to a second short of the end.
+    func test_aPlaceSettledNearTheEndIsTheServersOwn() async throws {
+        let (id, place) = try await bookHeardElsewhere(at: { $0 - 0.5 })
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        await listening.player.load(item: try XCTUnwrap(listening.downloads.cachedItem(for: id)))
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.progressStore.record(for: id)?.currentTime ?? 0, place, accuracy: 0.05)
+    }
+
+    /// Opened again at the end it was finished at, a book was finished
+    /// again once the server answered, spending an end-of-book timer.
+    func test_aFinishedBookOpenedAgainIsNotFinishedAgain() async throws {
+        let (id, end) = try await bookHeardElsewhere(at: { $0 })
+        listening.player.progressStore.save(itemId: id, duration: end, currentTime: end, isFinished: true, pendingSync: false)
+        listening.sleepTimer.startEndOfBook()
+        await listening.player.load(item: try XCTUnwrap(listening.downloads.cachedItem(for: id)))
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.sleepTimer.mode, .endOfBook)
+    }
+
+    /// Reopened after half a day while the server was asked where a book
+    /// played again stands: it went back to where it had been paused.
+    func test_aStreamReopenedDuringACheckCarriesOnFromWhereTheListenerWas() async throws {
+        addTeardownBlock { DemoServer.reset() }
+        let item = try await LibraryService(client: auth.client).item(id: try await firstBookID(), expanded: true)
+        listening.player.smartRewindEnabled = false
+        await listening.player.load(item: item)
+        listening.player.play()
+        await listening.player.waitForPendingServerCalls()
+        listening.player.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .seconds(1.5))
+        listening.player.pause()
+        let heard = listening.player.currentTime
+        listening.player.sessionOpenedAt = Date().addingTimeInterval(-13 * 3600)
+        listening.player.play()
+        await eventually("it plays again") { listening.player.state == .playing }
+        XCTAssertGreaterThanOrEqual(listening.player.currentTime, heard - 0.3)
+        await listening.player.waitForPendingServerCalls()
+    }
+
+    /// Left (an account switch) while the server was asked where a book
+    /// played again stands: what was heard meanwhile was never reported.
+    func test_whatIsHeardDuringACheckGoesWithTheClose() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me", "close"]
+        LatePlayURLProtocol.delay = 2
+        LatePlayURLProtocol.bodies = [:]
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(1.5))
+        listening.player.saveNow()
+        listening.player.teardown()
+        await listening.player.waitForPendingServerCalls()
+        let close = try XCTUnwrap(LatePlayURLProtocol.bodies["close"].flatMap { try JSONSerialization.jsonObject(with: $0) as? [String: Any] })
+        XCTAssertGreaterThan(close["timeListened"] as? Double ?? 0, 1)
+    }
+
+    /// Finished here and on the server, opened again at its end: once its
+    /// session opened, its place was sent again.
+    func test_aFinishedBookOpenedAgainAtItsEndSendsNothing() async throws {
+        let id = try await downloadedBook()
+        let item = try XCTUnwrap(listening.downloads.cachedItem(for: id))
+        try await LibraryService(client: auth.client).updateProgress(
+            itemId: id, update: MediaProgressUpdate(duration: item.duration, currentTime: item.duration, progress: 1, isFinished: true))
+        listening.player.progressStore.save(itemId: id, duration: item.duration, currentTime: item.duration, isFinished: true, pendingSync: false)
+        LatePlayURLProtocol.paths = ["play", "sync"]
+        LatePlayURLProtocol.delay = 0.5
+        LatePlayURLProtocol.bodies = [:]
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        await listening.player.load(item: item)
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertNil(LatePlayURLProtocol.bodies["sync"])
+    }
+
+    /// The end reached playing while the server was asked where a book
+    /// played again stands: finished, but what follows the end of a book
+    /// (a finished download removed, the next book) never ran.
+    func test_theEndReachedDuringACheckIsTheEndOfTheBook() async throws {
+        let id = try await downloadedBook()
+        let end = try XCTUnwrap(listening.downloads.cachedItem(for: id)).duration
+        var finished = 0
+        listening.player.onBookFinished = { _ in finished += 1 }
+        listening.player.smartRewindEnabled = false
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.player.seek(to: end - 12)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 2
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        listening.player.skipForward(seconds: 300)
+        await eventually("the end of the book is reached") { finished > 0 }
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(finished, 1)
+    }
+
+    /// The watch signed out (the phone signed out, or lent another
+    /// account) while a close made during a check waited on the server:
+    /// the close went on, kept its place for no account and sent it with
+    /// whatever token came next.
+    func test_aCloseDuringACheckIsDroppedWhenTheWatchSignsOut() async throws {
+        let id = try await downloadedBook()
+        _ = await listening.play(bookID: id)
+        await listening.player.waitForPendingServerCalls()
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        let service = LibraryService(client: auth.client)
+        let libraries = try await service.libraries()
+        let library = try XCTUnwrap(libraries.first { !$0.isPodcast })
+        let page = try await service.itemsPage(libraryId: library.id, limit: 5, page: 0)
+        let other = try await service.item(id: page.results[1].id)
+        LatePlayURLProtocol.paths = ["me"]
+        LatePlayURLProtocol.delay = 3
+        defer { LatePlayURLProtocol.paths = ["play"]; LatePlayURLProtocol.delay = 0 }
+        listening.player.play()
+        try await Task.sleep(for: .seconds(1))
+        await listening.player.load(item: other)
+        auth.signOut()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.progressStore.record(for: id)?.pendingSync, false)
+    }
+
+    /// Previous and next chapter step from where the book stands, not
+    /// from the 0:00 it was loaded at.
+    func test_aChapterStepBeforeTheServerSaysWhereTheBookStandsCountsFromThere() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        let chapters = listening.player.chapters
+        let current = try XCTUnwrap(chapters.last { $0.start <= place })
+        listening.player.previousChapter()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, current.start, accuracy: 1)
+    }
+
+    /// The server says it has no such book (removed, or no longer this
+    /// listener's): nothing of it was saved, however long it played.
+    func test_aBookTheServerRefusesIsSavedAsAnyBookPlayedOffline() async throws {
+        let id = try await downloadedBook()
+        LatePlayURLProtocol.refusal = 404
+        defer { LatePlayURLProtocol.refusal = nil }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(1))
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertGreaterThan(listening.player.progressStore.record(for: id)?.currentTime ?? 0, 0.5)
+    }
+
+    /// The session never opens (the answer comes after the time-out), on
+    /// a book with no place here: what played was counted from 0:00 and
+    /// went to the server over the place it had.
+    func test_aPlaceCountedFromNothingIsNotSentWhenTheServerCannotSayWhereTheBookStands() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 15
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        try await Task.sleep(for: .seconds(2))
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        await listening.syncListening()
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place, accuracy: 1)
+    }
+
+    /// A place chosen then (a chapter, a bookmark) is where the listener
+    /// wants to be.
+    func test_aPlaceChosenBeforeTheServerSaysWhereTheBookStandsStands() async throws {
+        let (id, place) = try await bookHeardElsewhere()
+        LatePlayURLProtocol.delay = 0.5
+        defer { LatePlayURLProtocol.delay = 0 }
+        _ = await listening.play(bookID: id)
+        listening.player.seek(to: place + 60, cause: .chapter)
+        listening.pause()
+        await listening.player.waitForPendingServerCalls()
+        XCTAssertEqual(listening.player.currentTime, place + 60, accuracy: 1)
+        let onServer = try await serverPlace(id)
+        XCTAssertEqual(onServer, place + 60, accuracy: 1)
     }
 
     func test_removingADownloadStopsItAndTakesTheFilesAway() async throws {

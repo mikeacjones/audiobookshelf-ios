@@ -108,7 +108,7 @@ struct SpokenShelfApp: App {
 
     private func removeAccount(_ id: String) {
         let wasActive = id == accounts.activeID
-        if wasActive { model?.prepareToBeReplaced() }
+        if wasActive { model?.prepareToBeReplaced(erasing: true) }
         accounts.remove(id)
         if wasActive { model = AppModel(environment: accounts.activeEnvironment) }
     }

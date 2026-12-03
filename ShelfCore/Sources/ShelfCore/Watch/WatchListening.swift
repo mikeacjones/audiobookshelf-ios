@@ -85,6 +85,9 @@ public final class WatchListening {
         let database = try? LibraryDatabase(url: directory.appendingPathComponent("library.sqlite"))
         journal = database.map(ProgressJournal.init(database:))
         player.journal = journal
+        // As on the phone: nothing of an account signed out (or replaced
+        // by another the phone lends) is kept or sent after it.
+        auth.onSignOut = { [weak player] in player?.teardown(signingOut: true) }
         player.history = database.map { PositionHistory(database: $0) }
         player.speeds = SpeedStore(defaults: defaults)
         player.sleepTimer = sleepTimer

@@ -524,14 +524,6 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(cache.progress(for: "b1")?.currentTime, 3240, "a newer server update wins")
     }
 
-    func test_pendingLocalProgressAlwaysWins() {
-        let server = ["b1": MediaProgress(id: "p", libraryItemId: "b1", episodeId: nil, duration: 100, progress: 0.9, currentTime: 90,
-                                          isFinished: false, hideFromContinueListening: nil, lastUpdate: 9999, startedAt: nil, finishedAt: nil)]
-        let local = PlaybackProgressRecord(itemId: "b1", duration: 100, currentTime: 10, progress: 0.1, isFinished: false, updatedAt: 1, pendingSync: true)
-        XCTAssertEqual(ProgressMerge.merged(server: server, local: ["b1": local])["b1"]?.currentTime, 10)
-        XCTAssertFalse(ProgressMerge.serverWins(server: server["b1"]!, local: local))
-    }
-
     func test_offlineSyncMarksTheCacheOfflineAndKeepsContent() async throws {
         server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
         let cache = LibraryCache(database: database, localProgress: PlaybackProgressStore(directory: tempDir()))

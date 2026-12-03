@@ -204,7 +204,8 @@ final class AppModel {
         engine.downloadStore = downloads
         engine.journal = journal
         engine.history = history
-        engine.knownPlace = { [cache] id in cache.progress(for: id).flatMap { $0.isFinished ? nil : $0.currentTime } }
+        // A finished book, or one the library has with no progress, starts at 0:00.
+        engine.knownPlace = { [cache] id in cache.progress(for: id).map { $0.isFinished ? 0 : $0.currentTime } ?? cache.book(id: id).map { _ in 0 } }
         // With the settings, not the account: each book's speed and voice
         // boost are the listener's, and settings sync carries them.
         engine.speeds = SpeedStore(defaults: environment.settingsDefaults)
@@ -508,6 +509,9 @@ final class AppModel {
         guard !cache.isOffline else { return }
         if let me = cache.lastSyncedUser { apply(user: me) }
         await player.syncPendingProgress()
+        // The book in the player goes where another device has taken it
+        // since, as when the server tells of it at once.
+        if let id = player.loadedItem?.id, let copy = cache.lastSyncedUser?.progressByItem[id] { player.adopt(serverProgress: copy) }
         cache.refreshLocalProgress()
         bookLists.refresh()
         systemSearch.update(books: cache.books)
@@ -547,13 +551,14 @@ final class AppModel {
 
     /// Another account is about to take this one's place on screen: save
     /// where playback is and let go of what only one model may hold.
-    func prepareToBeReplaced() {
+    /// - Parameter erasing: the account is being removed.
+    func prepareToBeReplaced(erasing: Bool = false) {
         // Spotlight shows the books of the account on screen; the next
         // account indexes its own at its first sync.
         if systemSearch.isEnabled { systemSearch.forget() }
         liveUpdates.stop()
         player.saveNow()
-        player.teardown()
+        player.teardown(signingOut: erasing)
         pathMonitor?.cancel()
         pathMonitor = nil
     }
@@ -698,7 +703,7 @@ final class AppModel {
     func signOut() {
         pauseDownloadsForSignOut()
         liveUpdates.stop()
-        player.teardown()
+        player.teardown(signingOut: true)
         defaults.removeObject(forKey: Self.lastItemKey)
         cache.eraseAll()
         queue.removeAll()

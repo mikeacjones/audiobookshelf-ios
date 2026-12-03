@@ -726,7 +726,10 @@ final class DemoUITests: XCTestCase {
 
     /// While downloads are unfinished Home shows a sign of it; a tap
     /// lists them, each with its progress and a way to cancel.
-    func testHomeShowsUnfinishedDownloadsAndTheListCancelsThem() {
+    func testHomeShowsUnfinishedDownloadsAndTheListCancelsThem() throws {
+        #if !DEBUG
+        throw XCTSkip("-pretendDownloads is a Debug build's switch")
+        #endif
         let plain = XCUIApplication.demo()
         plain.launch()
         XCTAssertTrue(plain.element("shelf.continue").waitForExistence(timeout: 15))
