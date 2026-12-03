@@ -70,8 +70,8 @@ public final class AuthStore {
     }
 
     /// A client with no token and no recovery, for the auth endpoints.
-    private var bareClient: APIClient {
-        var client = clientFactory(serverStore.config, nil)
+    private func bareClient(_ config: ServerConfig? = nil) -> APIClient {
+        var client = clientFactory(config ?? serverStore.config, nil)
         client.extraHeaders = serverStore.customHeaders
         return client
     }
@@ -146,9 +146,15 @@ public final class AuthStore {
         sessionEpoch += 1
         let epoch = sessionEpoch
         do {
-            try serverStore.save(url: url, username: username, password: password)
-            let user = try await login(username: username, password: password)
+            // Saved only once the server has taken it: until then the
+            // account here, and its token, are still the one before.
+            var config = serverStore.config
+            config.url = url
+            config.useLocal = false
+            let user = try await login(username: username, password: password, at: config)
             guard epoch == sessionEpoch else { return }
+            try serverStore.save(url: url, username: username, password: password)
+            onAccountChange?()
             try store(user)
             sessionBegan()
             state = .signedIn(user: AuthUser(from: user))
@@ -165,6 +171,7 @@ public final class AuthStore {
     public func completeExternalSignIn(url: String, user: LoginUser) throws {
         sessionEpoch += 1
         try serverStore.save(url: url, username: user.username)
+        onAccountChange?()
         try store(user)
         sessionBegan()
         state = .signedIn(user: AuthUser(from: user))
@@ -304,6 +311,7 @@ public final class AuthStore {
         let epoch = sessionEpoch
         do {
             try serverStore.save(url: url, username: username)
+            onAccountChange?()
             try keychain.set(token, for: Keychain.Key.accessToken)
             keychain.delete(Keychain.Key.token)
             keychain.delete(Keychain.Key.refreshToken)
@@ -338,12 +346,16 @@ public final class AuthStore {
         return nil
     }
 
-    @ObservationIgnored public var onSignOut: (() -> Void)?
+    /// Called as the account here changes: after a sign-out, and on a
+    /// sign-in or a lent session once its address and user are saved
+    /// and before its token is, so that nothing still running for the
+    /// account before sends with the new one.
+    @ObservationIgnored public var onAccountChange: (() -> Void)?
 
     public func signOut() {
-        defer { onSignOut?() }
+        defer { onAccountChange?() }
         let refresh = refreshToken
-        let client = bareClient
+        let client = bareClient()
         clearTokens()
         sessionBegan()
         serverStore.clear()
@@ -362,8 +374,8 @@ public final class AuthStore {
     /// POST /login asking for the refresh token in the body
     /// (`x-return-tokens`). The caller stores the tokens, after checking
     /// the session wasn't discarded while the request was in flight.
-    private func login(username: String, password: String) async throws -> LoginUser {
-        let resp: LoginResponse = try await bareClient.post(
+    private func login(username: String, password: String, at config: ServerConfig? = nil) async throws -> LoginUser {
+        let resp: LoginResponse = try await bareClient(config).post(
             "/login",
             body: LoginRequest(username: username, password: password),
             headers: ["x-return-tokens": "true"]
@@ -466,7 +478,7 @@ public final class AuthStore {
     private func exchange(refreshToken: String) async -> RefreshOutcome {
         let epoch = sessionEpoch
         do {
-            let resp: LoginResponse = try await bareClient.post(
+            let resp: LoginResponse = try await bareClient().post(
                 "/auth/refresh",
                 body: EmptyBody(),
                 headers: ["x-refresh-token": refreshToken]

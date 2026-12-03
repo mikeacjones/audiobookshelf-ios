@@ -1172,6 +1172,8 @@ public final class PlayerEngine {
         // A place already sent, with nothing heard since: nothing to say.
         guard record.pendingSync || journal?.unsynced(itemID: item.id).isEmpty == false else { return }
         let svc = service()
+        // Its upload's token check holds for the whole report.
+        let upload = self.upload
         do {
             var sessionSynced = false
             if let session, sessionIsOpen, unansweredSessionID == session.id {
@@ -1211,14 +1213,16 @@ public final class PlayerEngine {
                 }
             }
             if !sessionSynced {
-                await uploadOfflineListening()
+                await upload.sendListening()
             }
             // On a session sync the server decides "finished" from the
             // library's thresholds, so reaching the end is also sent
             // explicitly.
+            guard upload.mayContinue() else { return }
             if !sessionSynced || finished {
                 try await svc.updateProgress(itemId: item.id, update: record.update)
             }
+            guard upload.mayContinue() else { return }
             if let now = progressStore.record(for: item.id), now.updatedAt != record.updatedAt {
                 // A newer place was saved, and maybe sent, while this one
                 // was on its way: this one may have landed after it and
@@ -1273,6 +1277,10 @@ public final class PlayerEngine {
             self.follow(server)
         }
         upload.positionSaved = { [weak self] id in self?.onPositionSaved?(id) }
+        // Only with the token it began with: the watch follows the phone
+        // to another account, and what is left waits for its own.
+        let token = tokenProvider()
+        upload.mayContinue = { [tokenProvider] in tokenProvider() == token }
         return upload
     }
 

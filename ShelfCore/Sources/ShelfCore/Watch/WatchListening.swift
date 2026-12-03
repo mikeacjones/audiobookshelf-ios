@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import Foundation
 import Observation
 
@@ -38,15 +39,17 @@ public final class WatchListening {
     @ObservationIgnored private var reserved: [String: Int64] = [:]
 
     @ObservationIgnored public let auth: AuthStore
-    @ObservationIgnored private let journal: ProgressJournal?
+    @ObservationIgnored private let directory: URL
+    /// The account whose saved positions and journal the player has.
+    @ObservationIgnored private var account: String?
     /// When each download started and how far it had got when last
     /// logged, for the speed lines in the log.
     @ObservationIgnored private var transfers: [String: (started: Date, loggedQuarter: Int)] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     /// - Parameters:
-    ///   - directory: Holds the downloads, saved positions and the journal
-    ///     database, each in its own folder.
+    ///   - directory: Holds the downloads, and each account's saved
+    ///     positions and journal database, each in its own folder.
     ///   - lifecycle: The app's lifecycle notifications, so positions are
     ///     saved when it goes to the background.
     ///   - transport: The network side of downloads; a background
@@ -65,6 +68,7 @@ public final class WatchListening {
         defaults: UserDefaults = .standard
     ) {
         self.auth = auth
+        self.directory = directory
         self.defaults = defaults
         storagePolicy = WatchStoragePolicy.saved(in: defaults)
         dropped = defaults.dictionary(forKey: Self.droppedKey) as? [String: Int] ?? [:]
@@ -79,16 +83,15 @@ public final class WatchListening {
             deviceID: deviceID,
             lifecycle: lifecycle
         )
-        player.progressStore = PlaybackProgressStore(directory: directory.appendingPathComponent("PlaybackProgress", isDirectory: true))
         player.downloadStore = downloads
         player.localURLResolver = localSourceProvider
-        let database = try? LibraryDatabase(url: directory.appendingPathComponent("library.sqlite"))
-        journal = database.map(ProgressJournal.init(database:))
-        player.journal = journal
         // As on the phone: nothing of an account signed out (or replaced
-        // by another the phone lends) is kept or sent after it.
-        auth.onSignOut = { [weak player] in player?.teardown(signingOut: true) }
-        player.history = database.map { PositionHistory(database: $0) }
+        // by another the phone lends) is kept or sent after it, and the
+        // new one's stores are in place before its token is.
+        auth.onAccountChange = { [weak self] in
+            self?.player.teardown(signingOut: true)
+            self?.followAccount()
+        }
         player.speeds = SpeedStore(defaults: defaults)
         player.sleepTimer = sleepTimer
         player.extraHeaders = { auth.serverStore.customHeaders }
@@ -96,6 +99,37 @@ public final class WatchListening {
         downloadManager.refreshToken = { rejected in await auth.recoverToken(rejected: rejected) }
         observeAudioRoute()
         player.onBookFinished = { [weak self] item in self?.removeFinished([item.id], includingLoaded: true) }
+        followAccount()
+    }
+
+    // MARK: Account
+
+    /// Puts the player on the saved positions and journal of the account
+    /// the watch is signed in to: each account has its own, as on the
+    /// phone, so listening heard as one is never sent as another's.
+    private func followAccount() {
+        let config = auth.serverStore.config
+        // Written as the phone names an account (`AppModel.accountIdentity`),
+        // so one account typed another way is still the one account.
+        let address = config.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).lowercased()
+        let key = SHA256.hash(data: Data("\(address)\n\(config.username.lowercased())".utf8)).map { String(format: "%02x", $0) }.joined()
+        guard key != account else { return }
+        account = key
+        let folder = directory.appendingPathComponent("Accounts/\(key)", isDirectory: true)
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: folder.path) {
+            try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            // 1.1.2 kept one store for every account, in `directory`
+            // itself. The first account opened here takes it: the one
+            // the watch is signed in to when this build first launches.
+            for name in ["PlaybackProgress", "library.sqlite", "library.sqlite-wal", "library.sqlite-shm"] {
+                try? fm.moveItem(at: directory.appendingPathComponent(name), to: folder.appendingPathComponent(name))
+            }
+        }
+        player.progressStore = PlaybackProgressStore(directory: folder.appendingPathComponent("PlaybackProgress", isDirectory: true))
+        let database = try? LibraryDatabase(url: folder.appendingPathComponent("library.sqlite"))
+        player.journal = database.map(ProgressJournal.init(database:))
+        player.history = database.map { PositionHistory(database: $0) }
     }
 
     // MARK: Storage

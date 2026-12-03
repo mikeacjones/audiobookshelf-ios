@@ -179,6 +179,29 @@ final class OfflineListeningUploadTests: XCTestCase {
         XCTAssertEqual(OfflineURLProtocol.receivedRequests.last?.url?.path, "/api/me/progress/batch/update", "then the final position")
     }
 
+    /// The watch follows the phone to another account while its upload
+    /// is on its way: nothing more goes out with the other account's
+    /// token, and what is left waits for its own account.
+    func test_anUploadStopsWhenTheAccountChangesUnderIt() async {
+        nonisolated(unsafe) var token = "root"
+        let client = offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t")
+        let engine = PlayerEngine(service: { LibraryService(client: client) }, tokenProvider: { token }, deviceID: "d")
+        engine.progressStore = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        engine.progressStore.save(itemId: "pride", duration: 600, currentTime: 77, isFinished: false, pendingSync: true, updatedAt: 1_000)
+        engine.progressStore.save(itemId: "scarlet", duration: 600, currentTime: 88, isFinished: false, pendingSync: true, updatedAt: 2_000)
+        nonisolated(unsafe) var patched: [String] = []
+        OfflineURLProtocol.handler = { request in
+            guard request.httpMethod == "PATCH", let id = request.url?.lastPathComponent else {
+                return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+            }
+            patched.append(id)
+            token = "reader"
+            return (200, Data())
+        }
+        await engine.syncPendingProgress()
+        XCTAssertEqual(patched, ["pride"])
+    }
+
     func test_partialSuccessMarksOnlyAcknowledgedStretches() async {
         OfflineURLProtocol.handler = { request in
             let body = request.capturedBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
@@ -748,6 +771,27 @@ final class ListeningUploadTests: XCTestCase {
         XCTAssertFalse(paths.contains { $0.hasPrefix("PATCH") }, "\(paths)")
         XCTAssertFalse(paths.contains("PATCH /api/me/progress/batch/update") || paths.contains("POST /api/me/progress/batch/update"), "\(paths)")
         XCTAssertEqual(progress.pendingRecords.map(\.itemId), ["b"], "and marks nothing as sent")
+    }
+
+    /// A book gone from the server, or out of the listener's reach: its
+    /// place is refused, and the other books' places still go up. The
+    /// refused one is kept here and not offered again.
+    func test_aPlaceTheServerRefusesIsSetAsideAndTheOthersGoUp() async {
+        for (n, id) in ["a", "gone", "c"].enumerated() {
+            progress.save(itemId: id, duration: 600, currentTime: 77, isFinished: false, pendingSync: true, updatedAt: 1_000 + Int64(n))
+        }
+        nonisolated(unsafe) var patched: [String] = []
+        OfflineURLProtocol.handler = { request in
+            guard request.httpMethod == "PATCH", let id = request.url?.lastPathComponent else {
+                return (200, Data(#"{"id":"u","username":"u","mediaProgress":[]}"#.utf8))
+            }
+            patched.append(id)
+            return id == "gone" ? (404, Data()) : (200, Data())
+        }
+        await upload().send()
+        await upload().send()
+        XCTAssertEqual(patched, ["a", "gone", "c"])
+        XCTAssertEqual(progress.record(for: "gone")?.currentTime, 77)
     }
 
     /// The server looks a session up by its id alone, and every
