@@ -161,6 +161,16 @@ final class CarPlaySceneTests: XCTestCase {
         model.isPlayerLocked = true
         await eventually("Player Lock") { template.nowPlayingButtons.isEmpty && !template.isUpNextButtonEnabled }
     }
+
+    func test_anEmptyLibrarySaysSoInSeriesAndAuthors() {
+        model.cache.eraseAll()
+        var shown: [[String]] = []
+        for drillDown in ["Series", "Authors"] {
+            tap(rows(tabs.last).first { $0.text == drillDown })
+            shown.append((CarPlayStandIn.stack.last as? CPListTemplate)?.emptyViewTitleVariants ?? [])
+        }
+        XCTAssertEqual(shown, [["No series"], ["No authors"]])
+    }
 }
 
 /// A CPInterfaceController for tests. CarPlay makes the real one only for

@@ -162,7 +162,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        interfaceController?.pushTemplate(CPListTemplate(title: "Series", sections: [CPListSection(items: Array(items))]), animated: true, completion: nil)
+        let template = CPListTemplate(title: "Series", sections: [CPListSection(items: Array(items))])
+        template.emptyViewTitleVariants = ["No series"]
+        interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
     private func pushAuthorList() {
@@ -178,7 +180,9 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             return row
         }
-        interfaceController?.pushTemplate(CPListTemplate(title: "Authors", sections: [CPListSection(items: Array(items))]), animated: true, completion: nil)
+        let template = CPListTemplate(title: "Authors", sections: [CPListSection(items: Array(items))])
+        template.emptyViewTitleVariants = ["No authors"]
+        interfaceController?.pushTemplate(template, animated: true, completion: nil)
     }
 
     private func pushBooks(title: String, books: [LibraryItem]) {
