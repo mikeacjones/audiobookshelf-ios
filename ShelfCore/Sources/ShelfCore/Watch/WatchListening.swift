@@ -108,8 +108,7 @@ public final class WatchListening {
         let config = withObservationTracking { auth.serverStore.config } onChange: { [weak self] in
             Task { @MainActor in self?.followAccount() }
         }
-        let key = SHA256.hash(data: Data("\(config.baseURL?.absoluteString ?? "")\n\(config.username)".utf8))
-            .prefix(16).map { String(format: "%02x", $0) }.joined()
+        let key = SHA256.hash(data: Data("\(config.url)\n\(config.username)".utf8)).map { String(format: "%02x", $0) }.joined()
         guard key != account else { return }
         // What is loaded was heard as the account before, and is saved
         // in its store as it closes.
