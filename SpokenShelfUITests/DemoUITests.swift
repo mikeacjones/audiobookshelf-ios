@@ -67,13 +67,10 @@ extension XCUIApplication {
     /// hittable but a tap there closes the submenu.
     func menuItem(_ format: String, _ label: String, below header: XCUIElement? = nil) -> XCUIElement {
         let item = buttons.matching(NSPredicate(format: format, label)).firstMatch
-        // A menu on this iPhone ends about two thirds down the screen; a
-        // row cut off there reads as hittable too.
-        let bottom = frame.height * 0.65
         for attempt in 0..<16 {
             let top = header.map { $0.exists ? $0.frame.maxY : 0 } ?? 0
-            if item.exists && item.isHittable && item.frame.minY >= top && item.frame.maxY <= bottom { break }
-            if item.exists ? item.frame.minY < top : attempt >= 8 { swipeDown() } else { swipeUp() }
+            if item.exists && item.isHittable && item.frame.minY >= top { break }
+            if item.exists ? item.frame.minY < top : attempt >= 8 { swipeDown(velocity: .slow) } else { swipeUp(velocity: .slow) }
         }
         return item
     }
