@@ -268,7 +268,7 @@ final class AppModel {
     /// each library is sorted and filtered.
     var settingsDefaults: UserDefaults { environment.settingsDefaults }
 
-    private var isSignedIn: Bool {
+    var isSignedIn: Bool {
         if case .signedIn = auth.state { return true }
         return false
     }

@@ -9,19 +9,19 @@ import UIKit
 /// Every list reads the local cache, so it works with the phone offline;
 /// books that aren't downloaded are marked and disabled then. Lock-screen
 /// control settings apply here too, because CarPlay's transport uses the
-/// same remote commands.
+/// same remote commands. Signed out, it shows and plays nothing.
 @MainActor
 final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate, CPNowPlayingTemplateObserver {
     private var interfaceController: CPInterfaceController?
     private var observation: Task<Void, Never>?
 
-    private var model: AppModel? { AppModel.current }
+    /// The account on screen, while it is signed in.
+    private var model: AppModel? { AppModel.current.flatMap { $0.isSignedIn ? $0 : nil } }
 
     nonisolated func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
         MainActor.assumeIsolated {
             self.interfaceController = interfaceController
-            interfaceController.setRootTemplate(makeRoot(), animated: false, completion: nil)
-            configureNowPlaying()
+            rebuild()
             observeChanges()
             Task { [weak self] in
                 if await self?.model?.resumeForCarPlay() == true { self?.showNowPlaying() }
@@ -39,7 +39,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Templates
 
-    func makeRoot() -> CPTabBarTemplate {
+    /// Starts over from the account as it now is: setting the root drops
+    /// every list pushed before.
+    private func rebuild() {
+        interfaceController?.setRootTemplate(makeRoot(), animated: false, completion: nil)
+        configureNowPlaying()
+    }
+
+    private func makeRoot() -> CPTabBarTemplate {
         let continueTab = CPListTemplate(title: "Continue", sections: [CPListSection(items: continueItems())])
         continueTab.tabImage = UIImage(systemName: "play.circle")
         continueTab.emptyViewTitleVariants = ["Nothing in progress"]
@@ -185,8 +192,10 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         row.isPlaying = model.player.loadedItem?.id == book.id && model.player.isPlaying
         row.isEnabled = playable
         row.handler = { [weak self] _, done in
-            model.play(book)
-            self?.showNowPlaying()
+            if let model = self?.model {
+                model.play(book)
+                self?.showNowPlaying()
+            }
             done()
         }
         if cover == nil, let url = LibraryService.coverURL(for: book) {
@@ -197,7 +206,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Now Playing
 
-    func configureNowPlaying() {
+    private func configureNowPlaying() {
         let template = CPNowPlayingTemplate.shared
         template.add(self)
         template.isUpNextButtonEnabled = true
@@ -253,15 +262,16 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Updates
 
-    /// Refreshes the lists when the cache, downloads or playing book
-    /// change.
+    /// Starts over when the account signs in or out; otherwise refreshes
+    /// the lists when the cache, downloads or playing book change.
     private func observeChanges() {
         observation?.cancel()
         observation = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let model = self?.model else { return }
+            while !Task.isCancelled, let model = AppModel.current {
+                let wasSignedIn = model.isSignedIn
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
+                        _ = model.auth.state
                         _ = model.cache.books
                         _ = model.cache.progress
                         _ = model.downloads.records.count
@@ -273,7 +283,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(500))
-                self?.refreshRoot()
+                if model.isSignedIn != wasSignedIn { self?.rebuild() } else { self?.refreshRoot() }
             }
         }
     }
