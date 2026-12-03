@@ -409,10 +409,8 @@ struct BooksCollection: View {
 
     // The empty message lies in the same, empty grid or list: swapping
     // the container for it would close a menu open over the Library
-    // when a filter ticked there leaves no books. Scrolled to its end, a
-    // long message stays clear of the mini player: the scroll view is
-    // inset only for the tab bar, and while that is full size the mini
-    // player, a bar of fixed height, sits above it, about 40 points up.
+    // when a filter ticked there leaves no books. The padding: the scroll
+    // view is not inset for the mini player above a full-size tab bar.
     @ViewBuilder private var empty: some View {
         if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical").padding(.bottom, 48) }
     }
