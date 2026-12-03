@@ -407,14 +407,15 @@ struct BooksCollection: View {
         CoverImageCache.shared.preload(ahead.compactMap { CoverRequest(item: $0, width: width, scale: displayScale) })
     }
 
-    // The empty message lies over the same, empty grid or list: swapping
+    // The empty message lies in the same, empty grid or list: swapping
     // the container for it would close a menu open over the Library
-    // when a filter ticked there leaves no books.
-    var body: some View {
-        collection.overlay { if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") } }
+    // when a filter ticked there leaves no books. Laid over it instead,
+    // a long message scrolled to its end stayed behind the mini player.
+    @ViewBuilder private var empty: some View {
+        if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") }
     }
 
-    @ViewBuilder private var collection: some View {
+    var body: some View {
         if grid {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
@@ -429,16 +430,22 @@ struct BooksCollection: View {
                 }
                 .padding(.horizontal)
                 .padding(.bottom)
+                empty
             }
+            .defaultScrollAnchor(books.isEmpty ? .center : nil, for: .alignment)
             .accessibilityIdentifier("library.grid")
         } else {
-            List(books) { item in
-                BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
-                    .bookMenu(item)
-                    .themedPlainRows()
-                    .onAppear { preloadCovers(after: item, width: CoverSize.row) }
+            List {
+                ForEach(books) { item in
+                    BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
+                        .bookMenu(item)
+                        .themedPlainRows()
+                        .onAppear { preloadCovers(after: item, width: CoverSize.row) }
+                }
+                empty.themedPlainRows()
             }
             .listStyle(.plain)
+            .defaultScrollAnchor(books.isEmpty ? .center : nil, for: .alignment)
             .accessibilityIdentifier("library.list")
         }
     }
