@@ -67,6 +67,9 @@ final class AppModel {
     var isPlayerLocked = false {
         didSet { applyRemotePolicy() }
     }
+    /// Set when another account's model is about to take over, so CarPlay
+    /// can start over from that one.
+    private(set) var isReplaced = false
     /// A one-line message shown briefly (e.g. "Not downloaded").
     var toast: String?
     /// The book being added to a playlist, while that sheet is up.
@@ -268,7 +271,7 @@ final class AppModel {
     /// each library is sorted and filtered.
     var settingsDefaults: UserDefaults { environment.settingsDefaults }
 
-    private var isSignedIn: Bool {
+    var isSignedIn: Bool {
         if case .signedIn = auth.state { return true }
         return false
     }
@@ -556,6 +559,7 @@ final class AppModel {
         // Spotlight shows the books of the account on screen; the next
         // account indexes its own at its first sync.
         if systemSearch.isEnabled { systemSearch.forget() }
+        isReplaced = true
         liveUpdates.stop()
         player.saveNow()
         player.teardown(signingOut: erasing)
