@@ -63,10 +63,13 @@ final class AccessibilityAuditTests: XCTestCase {
         middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)))
         // With none of the app's controls in the side rail, the system
         // clock is alone there and reads to the audit as text with nothing
-        // behind it; with the status bar hidden the player passes.
-        let clockInRail = sideRail && ["Player", "Bookmarks sheet"].contains(screen)
+        // behind it; with the status bar hidden the player passes. At the
+        // largest size the rail narrows the Sleep Timer page so far that
+        // the system hyphenates "Default Duration", and the audit reads
+        // each piece as text with nothing behind it.
+        let railExempt = sideRail && ["Player", "Bookmarks sheet", "Sleep Timer at the largest size"].contains(screen)
         try app.performAccessibilityAudit(for: .elementDetection) { issue in
-            if issue.element == nil, !clockInRail {
+            if issue.element == nil, !railExempt {
                 XCTFail("\(screen): \(issue.compactDescription), also with the page moved")
             }
             return true
@@ -174,6 +177,7 @@ final class AccessibilityAuditTests: XCTestCase {
         let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-pretendWatch"])
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
+        sideRail = app.tab("Home").frame.minX > app.frame.midX
         attach(app, "XXXL-Home")
         app.playFromHome()
         XCTAssertTrue(app.element("mini.player").waitForExistence(timeout: 10))
@@ -187,15 +191,22 @@ final class AccessibilityAuditTests: XCTestCase {
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         attach(app, "XXXL-Library")
-        // Two genres and two tags in force and no book: the sentence and
-        // the menu rows at their longest.
+        // Six genres and six tags in force and no book: the sentence and
+        // the menu rows at their longest. The sentence runs past the
+        // screen and scrolls to its end clear of the mini player.
         let options = app.element("library.options")
         options.tap()
         app.menuItem("label == %@", "In Progress").tap()
-        app.tick("Genres", "Holiday", "Adventure")
-        app.tick("Tags", "Book Club", "Kids")
-        XCTAssertTrue(app.staticTexts["No in progress books in Adventure or Holiday tagged Book Club or Kids."].waitForExistence(timeout: 5))
+        app.tick("Genres", "Holiday", "Adventure", "Historical Fiction", "Humor", "Short Stories", "Thriller")
+        app.tick("Tags", "Book Club", "Kids", "Bedtime", "Christmas", "Regency", "Short")
+        let sentence = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No in progress books in Adventure, Historical Fiction")).firstMatch
+        XCTAssertTrue(sentence.waitForExistence(timeout: 5))
         attach(app, "XXXL-Library-Filtered")
+        for _ in 0..<3 { app.swipeUp(velocity: .slow) }
+        attach(app, "XXXL-Library-Filtered-End")
+        XCTAssertLessThanOrEqual(sentence.frame.maxY, app.element("mini.player").frame.minY, "the sentence ends behind the mini player")
+        // Back to the top, where the tab bar shows all its tabs again.
+        for _ in 0..<3 { app.swipeDown(velocity: .slow) }
         options.tap()
         let tags = app.menuItem("label BEGINSWITH %@", "Tags")
         attach(app, "XXXL-Library-Menu")
