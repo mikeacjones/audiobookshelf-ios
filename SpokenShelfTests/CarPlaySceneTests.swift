@@ -150,6 +150,17 @@ final class CarPlaySceneTests: XCTestCase {
         try await Task.sleep(for: .seconds(1))
         XCTAssertEqual(CarPlayStandIn.stack.count, depth, "no Now Playing")
     }
+
+    func test_limitedControlsLeaveNowPlayingWithPlayAndPauseOnly() async {
+        let template = CPNowPlayingTemplate.shared
+        defer { model.settings.limitLockScreenControls = false }
+        model.settings.limitLockScreenControls = true
+        await eventually("Lock Screen Controls off") { template.nowPlayingButtons.isEmpty && !template.isUpNextButtonEnabled }
+        model.settings.limitLockScreenControls = false
+        await eventually("back on") { template.nowPlayingButtons.count == 2 && template.isUpNextButtonEnabled }
+        model.isPlayerLocked = true
+        await eventually("Player Lock") { template.nowPlayingButtons.isEmpty && !template.isUpNextButtonEnabled }
+    }
 }
 
 /// A CPInterfaceController for tests. CarPlay makes the real one only for

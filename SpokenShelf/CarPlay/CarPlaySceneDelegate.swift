@@ -21,6 +21,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     nonisolated func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
         MainActor.assumeIsolated {
             self.interfaceController = interfaceController
+            CPNowPlayingTemplate.shared.add(self)
             rebuild()
             observeChanges()
             Task { [weak self] in
@@ -220,12 +221,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Now Playing
 
+    /// With Lock Screen Controls off or Player Lock on, CarPlay offers
+    /// play and pause only, as the lock screen does.
+    private var isLimited: Bool {
+        model.map { $0.isPlayerLocked || $0.settings.limitLockScreenControls } ?? true
+    }
+
     private func configureNowPlaying() {
         let template = CPNowPlayingTemplate.shared
-        template.add(self)
-        template.isUpNextButtonEnabled = true
+        template.isUpNextButtonEnabled = !isLimited
         template.upNextTitle = "Chapters"
         template.isAlbumArtistButtonEnabled = false
+        guard !isLimited else { return template.updateNowPlayingButtons([]) }
         let rate = CPNowPlayingPlaybackRateButton { [weak self] _ in
             MainActor.assumeIsolated { self?.cycleRate() }
         }
@@ -241,12 +248,12 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     private func cycleRate() {
-        guard let model, !model.isPlayerLocked, !model.settings.limitLockScreenControls else { return }
+        guard let model, !isLimited else { return }
         model.player.cycleRate()
     }
 
     private func addBookmark() {
-        guard let model, !model.isPlayerLocked, !model.settings.limitLockScreenControls else { return }
+        guard let model, !isLimited else { return }
         model.addBookmarkHere()
     }
 
@@ -263,7 +270,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             let row = CPListItem(text: chapter.title, detailText: TimeFormat.clock(chapter.duration))
             row.isPlaying = index == current
             row.handler = { [weak self] _, done in
-                if !(model.isPlayerLocked || model.settings.limitLockScreenControls) {
+                if self?.isLimited == false {
                     model.player.seekToChapter(chapter)
                 }
                 self?.interfaceController?.popTemplate(animated: true, completion: nil)
@@ -278,12 +285,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// Starts over when the account changes or signs in or out;
     /// otherwise refreshes the lists when the cache, downloads or playing
-    /// book change.
+    /// book change, and Now Playing's controls when they are limited or
+    /// no longer.
     private func observeChanges() {
         observation?.cancel()
         observation = Task { [weak self] in
             while !Task.isCancelled, let model = AppModel.current {
-                let wasSignedIn = model.isSignedIn
+                let wasSignedIn = model.isSignedIn, wasLimited = self?.isLimited
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
                         _ = model.auth.state
@@ -294,6 +302,8 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                         _ = model.player.loadedItem?.id
                         _ = model.player.isPlaying
                         _ = model.cache.isOffline
+                        _ = model.isPlayerLocked
+                        _ = model.settings.limitLockScreenControls
                     } onChange: {
                         continuation.resume()
                     }
@@ -303,6 +313,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     self?.rebuild()
                 } else {
                     self?.refreshRoot()
+                    if self?.isLimited != wasLimited { self?.configureNowPlaying() }
                 }
             }
         }
