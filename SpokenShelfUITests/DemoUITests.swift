@@ -72,19 +72,13 @@ extension XCUIApplication {
         return item
     }
 
-    /// Ticks names in the Library menu's Genres or Tags submenu, then
-    /// closes the menu. The menu closes by itself when the Library turns
-    /// from books to none or back, so it is reopened for the next name.
+    /// Ticks names in the Library menu's Genres or Tags submenu, which
+    /// stays open meanwhile, then closes the menu.
     func tick(_ group: String, _ names: String...) {
-        let options = element("library.options")
-        let header = buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch
-        for name in names {
-            if options.exists {
-                options.tap()
-                menuItem("label BEGINSWITH %@", group).tap()
-            }
-            menuItem("label == %@", name, below: header).tap()
-        }
+        element("library.options").tap()
+        let header = menuItem("label BEGINSWITH %@", group)
+        header.tap()
+        for name in names { menuItem("label == %@", name, below: header).tap() }
         closeMenu()
     }
 
@@ -1136,7 +1130,15 @@ final class DemoUITests: XCTestCase {
         options.tap()
         app.menuItem("label == %@", "In Progress").tap()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids, Road Trip", timeout: 5))
-        app.tick("Tags", "Road Trip")
+        // Emptying the Library and filling it again leaves the menu open.
+        options.tap()
+        let tags = app.menuItem("label BEGINSWITH %@", "Tags")
+        tags.tap()
+        for _ in 0..<3 {
+            app.menuItem("label == %@", "Road Trip", below: tags).tap()
+            XCTAssertFalse(options.waitForExistence(timeout: 2), "the menu stays open")
+        }
+        app.closeMenu()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "the other tag is kept")
         XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
 

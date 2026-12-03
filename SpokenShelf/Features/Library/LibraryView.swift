@@ -405,35 +405,39 @@ struct BooksCollection: View {
         CoverImageCache.shared.preload(ahead.compactMap { CoverRequest(item: $0, width: width, scale: displayScale) })
     }
 
+    // The empty message lies over the same, empty grid or list: swapping
+    // the container for it would close a menu open over the Library
+    // when a filter ticked there leaves no books.
     var body: some View {
-        if books.isEmpty {
-            ContentUnavailableView(emptyMessage, systemImage: "books.vertical")
-        } else if grid {
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
-                                             spacing: Spacing.l, alignment: .top)],
-                          spacing: Spacing.xl) {
-                    ForEach(books) { item in
-                        BookLink(item: item) { BookGridCell(item: item) }
-                            .bookMenu(item)
-                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridCellWidth = $0 }
-                            .onAppear { preloadCovers(after: item, width: gridCellWidth) }
+        Group {
+            if grid {
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: typeSize.isAccessibilitySize ? 260 : CoverSize.gridMinimum),
+                                                 spacing: Spacing.l, alignment: .top)],
+                              spacing: Spacing.xl) {
+                        ForEach(books) { item in
+                            BookLink(item: item) { BookGridCell(item: item) }
+                                .bookMenu(item)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridCellWidth = $0 }
+                                .onAppear { preloadCovers(after: item, width: gridCellWidth) }
+                        }
                     }
+                    .padding(.horizontal)
+                    .padding(.bottom)
                 }
-                .padding(.horizontal)
-                .padding(.bottom)
+                .accessibilityIdentifier("library.grid")
+            } else {
+                List(books) { item in
+                    BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
+                        .bookMenu(item)
+                        .themedPlainRows()
+                        .onAppear { preloadCovers(after: item, width: CoverSize.row) }
+                }
+                .listStyle(.plain)
+                .accessibilityIdentifier("library.list")
             }
-            .accessibilityIdentifier("library.grid")
-        } else {
-            List(books) { item in
-                BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
-                    .bookMenu(item)
-                    .themedPlainRows()
-                    .onAppear { preloadCovers(after: item, width: CoverSize.row) }
-            }
-            .listStyle(.plain)
-            .accessibilityIdentifier("library.list")
         }
+        .overlay { if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical") } }
     }
 }
 
