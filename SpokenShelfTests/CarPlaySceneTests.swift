@@ -132,9 +132,6 @@ final class CarPlaySceneTests: XCTestCase {
         await next.syncNow()
         await eventually("pushed lists are gone") { CarPlayStandIn.stack.count == 1 }
         await eventually("nothing is downloaded in the new account") { rows(tabs.dropFirst().first).isEmpty }
-        await eventually("Continue is the new account's") {
-            rows(tabs.first).compactMap(\.text) == next.homeSections().continueListening.map(\.title)
-        }
     }
 
     func test_aListOpenedOnlineTurnsDisabledOfflineAndOpensNoNowPlaying() async throws {

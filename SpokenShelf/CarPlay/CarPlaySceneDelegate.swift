@@ -15,7 +15,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     private var interfaceController: CPInterfaceController?
     private var observation: Task<Void, Never>?
 
-    /// The account on screen, while it is signed in.
     private var model: AppModel? { AppModel.current.flatMap { $0.isSignedIn ? $0 : nil } }
 
     nonisolated func templateApplicationScene(_ scene: CPTemplateApplicationScene, didConnect interfaceController: CPInterfaceController) {
@@ -287,15 +286,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     // MARK: Updates
 
-    /// Starts over when the account changes or signs in or out;
-    /// otherwise refreshes the lists when the cache, downloads or playing
-    /// book change, and Now Playing's controls when they are limited or
-    /// no longer.
+    /// Starts over when the account changes or signs in or out. Anything
+    /// else only refreshes, so the lists and Now Playing stay open.
     private func observeChanges() {
         observation?.cancel()
         observation = Task { [weak self] in
             while !Task.isCancelled, let model = AppModel.current {
-                let wasSignedIn = model.isSignedIn, wasLimited = self?.isLimited
+                let shown = self?.model, wasLimited = self?.isLimited
                 await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                     withObservationTracking {
                         _ = model.auth.state
@@ -313,7 +310,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                     }
                 }
                 try? await Task.sleep(for: .milliseconds(500))
-                if AppModel.current !== model || model.isSignedIn != wasSignedIn {
+                if self?.model !== shown {
                     self?.rebuild()
                 } else {
                     self?.refreshRoot()
