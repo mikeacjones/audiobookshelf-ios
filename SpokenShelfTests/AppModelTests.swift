@@ -1,3 +1,4 @@
+import AppIntents
 import XCTest
 @testable import SpokenShelf
 @testable import ShelfCore
@@ -835,6 +836,70 @@ final class FinishedBookInThePlayerTests: XCTestCase {
             XCTAssertFalse(model.homeSections().continueListening.contains { $0.id == book.id }, "switch back \(switchBack)")
             await model.syncNow()
         }
+    }
+}
+
+/// What Siri, Shortcuts, the widget and Control Center run, each in an
+/// app the system has just started for it.
+@MainActor
+final class PlaybackIntentTests: XCTestCase {
+    private let reach = DemoReach()
+    private var environment: AccountEnvironment!
+    private var model: AppModel!
+
+    override func setUp() async throws {
+        let live = AccountEnvironment.live(id: "test-" + UUID().uuidString.lowercased())
+        let demo = AccountEnvironment.demo
+        environment = AccountEnvironment(
+            id: live.id, kind: .live, keychain: live.keychain, defaults: live.defaults, settingsDefaults: live.defaults,
+            databaseURL: live.databaseURL, progressDirectory: live.progressDirectory, downloadsDirectory: live.downloadsDirectory,
+            downloadSessionIdentifier: live.downloadSessionIdentifier, clientFactory: reach.clientFactory, localMedia: demo.localMedia,
+            coverSession: demo.coverSession)
+        model = AppModel(environment: environment)
+        model.launch()
+        await model.auth.signIn(url: DemoMode.baseURLString, username: DemoMode.username, password: DemoMode.password)
+        await model.syncNow()
+    }
+
+    override func tearDown() async throws {
+        model.player.teardown()
+        model = nil
+        environment.eraseEverything()
+        DemoServer.reset()
+    }
+
+    private func startedAgain() {
+        model.prepareToBeReplaced()
+        model = AppModel(environment: environment)
+    }
+
+    /// Siri and Shortcuts run Resume Listening, the widget and the
+    /// play/pause control Play or Pause, the bedtime control Resume with
+    /// Sleep Timer.
+    func test_eachWayToResumePlaysTheLastBookFromAColdStart() async throws {
+        let book = try XCTUnwrap(model.homeSections().continueListening.first)
+        model.play(book)
+        for _ in 0..<100 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        model.player.pause()
+        let intents: [any AppIntent] = [ResumeListeningIntent(), TogglePlaybackIntent(), ResumeWithSleepTimerIntent()]
+        for intent in intents {
+            startedAgain()
+            _ = try await intent.perform()
+            for _ in 0..<200 where !model.player.isPlaying { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(model.player.isPlaying, "\(type(of: intent))")
+            XCTAssertEqual(model.player.loadedItem?.id, book.id)
+            model.player.pause()
+        }
+    }
+
+    func test_playBookFindsBooksByTitleAndByAuthorFromTheCacheOffline() async throws {
+        reach.isOffline = true
+        startedAgain()
+        let book = try XCTUnwrap(model.cache.books.first { !$0.authorName.isEmpty })
+        let byTitle = try await BookQuery().entities(matching: book.title)
+        XCTAssertTrue(byTitle.contains { $0.id == book.id }, "by title")
+        let byAuthor = try await BookQuery().entities(matching: book.authorName)
+        XCTAssertTrue(byAuthor.contains { $0.id == book.id }, "by author")
     }
 }
 

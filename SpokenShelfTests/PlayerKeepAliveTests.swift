@@ -163,6 +163,31 @@ final class PlayerKeepAliveTests: XCTestCase {
         XCTAssertNil(engine.lastError)
     }
 
+    /// Streaming from the local address and leaving home: the network
+    /// change puts the primary address back, and the next file, asked of
+    /// the local address that no longer answers, fails once.
+    func test_aStreamCutOffByANetworkChangePlaysOnFromThePrimaryAddressAfterOneRetry() async {
+        let addresses = ServerConfigStore(keychain: Keychain(service: "tv.cruzjones.spokenshelf.tests.\(UUID().uuidString)"))
+        addresses.config = ServerConfig(url: "https://audiobooks.example.com", username: "u", localURL: "http://192.168.1.10:13378", useLocal: true)
+        let resolve = engine.localURLResolver
+        engine.teardown()
+        engine = PlayerEngine(service: { LibraryService(client: offlineClient(config: addresses.config, token: "t")) },
+                              tokenProvider: { "t" }, deviceID: "d")
+        engine.progressStore = PlaybackProgressStore(directory: tempDir)
+        engine.pauseMarker = PauseMarker(defaults: UserDefaults(suiteName: UUID().uuidString)!)
+        engine.localURLResolver = { url in
+            url.host == "192.168.1.10" && url.path.hasSuffix("/track/2") ? URL(fileURLWithPath: "/nowhere.m4a") : resolve?(url)
+        }
+        await play()
+
+        addresses.setUseLocal(false)
+        engine.seek(to: 150)
+        await eventually("the second file is heard, in a new session") { engine.session?.id == "s2" && engine.currentTime > 151 }
+        let opened = OfflineURLProtocol.receivedRequests.filter { $0.url?.lastPathComponent == "play" }.compactMap(\.url?.host)
+        XCTAssertEqual(opened, ["192.168.1.10", "audiobooks.example.com"])
+        XCTAssertNil(engine.lastError)
+    }
+
     func test_aFileRefusedWhilePausedIsOpenedAgainOnPlay() async throws {
         refuseTheSecondFileOfTheFirstSession()
         await engine.load(item: StubbedStream.book())
