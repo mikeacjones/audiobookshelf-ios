@@ -170,7 +170,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         }
         XCTAssertTrue(app.navigationBars["Add Books"].exists, "the picker stays open")
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         let held = app.descendants(matching: .any).matching(identifier: "watch.settings.held")
         let refused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 5 && held.firstMatch.label.contains("space") }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [refused], timeout: 15), .completed, "one list, the turned-down book first (\(held.firstMatch.label))")
@@ -185,16 +185,14 @@ final class WatchFromPhoneUITests: XCTestCase {
         XCTAssertTrue(rows.firstMatch.label.contains("On Apple Watch"))
         XCTAssertFalse(rows.firstMatch.waitForSelected(false, timeout: 2), "a book the watch has is not removed from the picker")
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         let four = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 4 }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [four], timeout: 10), .completed)
 
         // Remove a book through Edit, with no swipe.
         app.buttons["Edit"].firstMatch.tap()
         sleep(1)
-        // The row's delete control, at its leading edge: the row's texts
-        // carry its identifier, and may sit anywhere along it.
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 42, dy: held.firstMatch.frame.midY)).tap()
+        app.images["minus.circle.fill"].firstMatch.tap()
         app.buttons["Delete"].firstMatch.tap()
         let three = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in held.count == 3 }, object: nil)
         XCTAssertEqual(XCTWaiter().wait(for: [three], timeout: 10), .completed, "removed through Edit")
@@ -203,6 +201,8 @@ final class WatchFromPhoneUITests: XCTestCase {
         app.element("watch.settings.addBooks").tap()
         let field = app.searchFields.firstMatch
         if !field.waitForExistence(timeout: 3) { app.swipeDown() }
+        // On iPhone Duo the field is behind a Search button in the side rail.
+        if !field.waitForExistence(timeout: 2) { app.buttons.matching(NSPredicate(format: "label == 'Search' AND identifier != 'tab.search'")).firstMatch.tap() }
         field.tap()
         field.typeText("Persuasion")
         let narrowed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
@@ -227,7 +227,7 @@ final class WatchFromPhoneUITests: XCTestCase {
         list.tap()
         XCTAssertTrue(list.waitForSelected(true), "checked once kept")
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         let kept = app.element("watch.settings.list")
         XCTAssertTrue(kept.waitForExistence(timeout: 5), "listed under Lists Kept on Apple Watch")
         XCTAssertTrue(app.element("watch.settings.held").waitForExistence(timeout: 10), "and its next book is on its way")

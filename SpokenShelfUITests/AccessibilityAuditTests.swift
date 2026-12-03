@@ -222,7 +222,7 @@ final class AccessibilityAuditTests: XCTestCase {
             app.openSettingsPage(row, title: title)
             attach(app, "XXXL-Settings-\(title)")
             try audit(app, "\(title) at the largest size")
-            app.navigationBars.buttons.firstMatch.tap()
+            app.goBack()
         }
     }
 

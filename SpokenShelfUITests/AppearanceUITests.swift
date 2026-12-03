@@ -63,7 +63,7 @@ final class AppearanceUITests: XCTestCase {
         attach(app, "A3-Appearance-Dracula-Serif")
 
         // Back out: the Settings row names the choice.
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         let summary = app.element("settings.appearance")
         XCTAssertTrue(summary.waitForExistence(timeout: 5))
         XCTAssertTrue((summary.value as? String ?? "").contains("Dracula"), "summary was \(String(describing: summary.value))")
@@ -89,7 +89,7 @@ final class AppearanceUITests: XCTestCase {
         app.element("library.grid").buttons.element(boundBy: 2).tap()
         XCTAssertTrue(app.element("detail.play").waitForExistence(timeout: 5))
         attach(app, "A7-Book-Dracula")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 5))
 
         // Scrolled: books pass under the scope picker and the bar.
@@ -120,7 +120,7 @@ final class AppearanceUITests: XCTestCase {
         openAppearance(app)
         app.element("appearance.mode").buttons["Dark"].tap()
         tile(app, "theme.dark.dracula").tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(app.element("settings.appearance").waitForExistence(timeout: 5))
         app.element("settings.done").tap()
 
@@ -225,10 +225,10 @@ final class AppearanceUITests: XCTestCase {
         XCTAssertTrue(app.element("font.jetBrainsMono").isSelected)
         attach(app, "F1-Appearance-JetBrainsMono")
         tile(app, "font.iosevkaTerm").tap()
-        XCTAssertTrue(app.element("font.iosevkaTerm").isSelected)
-        XCTAssertFalse(app.element("font.jetBrainsMono").isSelected)
+        XCTAssertTrue(tile(app, "font.iosevkaTerm").isSelected)
+        XCTAssertFalse(tile(app, "font.jetBrainsMono").isSelected)
         attach(app, "F2-Appearance-IosevkaTerm")
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         attach(app, "F3-Settings-IosevkaTerm")
         app.element("settings.done").tap()
         attach(app, "F4-Home-IosevkaTerm")

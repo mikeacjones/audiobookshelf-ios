@@ -22,6 +22,12 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
+    /// Back one page by the system's back button, which on iPhone Duo's
+    /// outer display is in the side rail, not the navigation bar.
+    func goBack() {
+        buttons["BackButton"].firstMatch.tap()
+    }
+
     /// Settings > Downloads > Storage.
     func openStorage() {
         element("home.settings").tap()
@@ -672,7 +678,7 @@ final class DemoUITests: XCTestCase {
         app.buttons["Fix Match…"].tap()
         XCTAssertTrue(app.buttons["Cancel"].waitForExistence(timeout: 5))
         app.buttons["Cancel"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
 
         XCTAssertTrue(shelf.waitForExistence(timeout: 10))
         shelf.buttons.firstMatch.press(forDuration: 1.2)
@@ -909,7 +915,7 @@ final class DemoUITests: XCTestCase {
         // The tappable part of a SwiftUI toggle is the switch inside it.
         let knob = toggle.switches.firstMatch
         (knob.exists ? knob : toggle).tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         app.element("settings.done").tap()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 5))
         XCTAssertFalse(app.element("shelf.continueSeries").exists)
@@ -996,7 +1002,7 @@ final class DemoUITests: XCTestCase {
             XCTAssertLessThan(app.buttons[genre].frame.maxY, tags.frame.minY, "\(genre) above the tags")
         }
 
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         field.tap()
         field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 5) + "emile")
         XCTAssertTrue(app.element("book.li-emile").waitForExistence(timeout: 5))
@@ -1214,7 +1220,7 @@ final class DemoUITests: XCTestCase {
 
         // A series that is part-way through: finished books are ticked and
         // the bar says how many.
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(list.waitForExistence(timeout: 5))
         app.staticTexts["Sherlock Holmes"].firstMatch.tap()
         let progress = app.element("series.progress")
@@ -1346,7 +1352,7 @@ final class DemoUITests: XCTestCase {
 
         app.openSettingsPage("settings.sleepTimer", title: "Sleep Timer")
         app.steppers.firstMatch.buttons["Increment"].tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(app.element("settings.sleepTimer").waitForExistence(timeout: 5))
         XCTAssertTrue(app.spoken("settings.sleepTimer").contains("35 min"), app.spoken("settings.sleepTimer"))
 
@@ -1354,7 +1360,7 @@ final class DemoUITests: XCTestCase {
         let toggle = app.switches["settings.lockScreenControls"]
         let knob = toggle.switches.firstMatch
         (knob.exists ? knob : toggle).tap()
-        app.navigationBars.buttons.firstMatch.tap()
+        app.goBack()
         XCTAssertTrue(app.element("settings.lockScreen").waitForExistence(timeout: 5))
         XCTAssertTrue(app.spoken("settings.lockScreen").contains("Play and Pause Only"), app.spoken("settings.lockScreen"))
 
