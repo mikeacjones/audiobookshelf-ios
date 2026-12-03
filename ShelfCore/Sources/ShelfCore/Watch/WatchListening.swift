@@ -111,7 +111,10 @@ public final class WatchListening {
         let config = auth.serverStore.config
         var name = config.username
         if case .signedIn(let user) = auth.state { name = user.username }
-        let key = SHA256.hash(data: Data("\(config.url)\n\(name)".utf8)).map { String(format: "%02x", $0) }.joined()
+        // Written as the phone names an account (`AppModel.accountIdentity`),
+        // so one account typed another way is still the one account.
+        let address = config.url.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")).lowercased()
+        let key = SHA256.hash(data: Data("\(address)\n\(name.lowercased())".utf8)).map { String(format: "%02x", $0) }.joined()
         guard key != account else { return }
         // What is loaded was heard as the account before, and is saved
         // in its store as it closes.

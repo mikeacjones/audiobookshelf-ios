@@ -334,6 +334,16 @@ final class WatchListeningTests: XCTestCase {
         XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
     }
 
+    /// The same account, its address or name written another way, is
+    /// the same account.
+    func test_anAccountWrittenAnotherWayKeepsItsStores() async {
+        listening.player.progressStore.save(itemId: "b", duration: 600, currentTime: 77, isFinished: false, pendingSync: true)
+        await auth.signIn(url: " \(DemoMode.baseURLString.uppercased())/", username: DemoMode.username.uppercased(), password: DemoMode.password)
+        XCTAssertNil(auth.lastError, "signed in again")
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(listening.player.progressStore.pendingRecords.map(\.itemId), ["b"])
+    }
+
     override func tearDown() async throws {
         listening.player.teardown()
         for key in [Keychain.Key.token, Keychain.Key.accessToken, Keychain.Key.refreshToken, Keychain.Key.serverURL,
