@@ -200,7 +200,9 @@ public final class LibraryCache {
                 self.lastSyncError = nil
                 self.lastSyncAt = Date()
                 self.lastSyncedUser = report.user
-                self.reload(tellingOfLabelsGoneSince: before)
+                // Not when nothing changed: the reload is tens of
+                // milliseconds on the main thread at every foreground.
+                if report.changed || !self.hasLoadedOnce { self.reload(tellingOfLabelsGoneSince: before) }
             } catch is CancellationError {
             } catch {
                 self.isOffline = await Self.isConnectivityError(error, client: service.client)
@@ -348,6 +350,32 @@ public final class LibraryCache {
 }
 
 extension LibraryCache {
+    /// What of the progress decides where Home and the Library list a
+    /// book: whether it is begun, finished or kept out of Continue, when
+    /// a finished one was finished, and the order books were last played
+    /// in. Not how far a book has got, which changes at every position
+    /// saved, about every seven seconds while one plays.
+    public struct Standing: Hashable {
+        struct Mark: Hashable {
+            let started: Bool, finished: Bool, hidden: Bool, finishedAt: Int64?
+        }
+        let marks: [String: Mark]
+        /// Books last played at the same moment together: each screen
+        /// orders those its own way, and one played since leaves them.
+        let lastPlayedFirst: [Set<String>]
+    }
+
+    public var standing: Standing {
+        Standing(
+            marks: progress.mapValues {
+                .init(started: $0.effectiveProgress > 0 || $0.currentTime > 0, finished: $0.isFinished,
+                      hidden: $0.hideFromContinueListening == true, finishedAt: $0.finishedAt)
+            },
+            lastPlayedFirst: Dictionary(grouping: progress.values) { $0.lastUpdate ?? 0 }.sorted { $0.key > $1.key }
+                .map { Set($0.value.map(\.libraryItemId)) }
+        )
+    }
+
     /// What the screens show of each book: the server's copy, or this
     /// device's where its place stands (`ProgressVerdict`), keeping the
     /// flags only the server's copy carries.

@@ -147,7 +147,16 @@ extension DownloadStore {
         record.resolvedParts.reduce(0) { $0 &+ Self.allocatedSize(of: localURL(for: $1)) }
     }
 
-    public var totalBytesOnDisk: Int64 { Self.allocatedSize(of: directory) }
+    /// Measured again only when a download is added, removed, or
+    /// changes state: it walks the downloads folder, and screens ask at
+    /// each redraw, many times a second while a book downloads.
+    public var totalBytesOnDisk: Int64 {
+        let downloads = records.mapValues(\.status)
+        if let measured, measured.downloads == downloads { return measured.bytes }
+        let bytes = Self.allocatedSize(of: directory)
+        measured = (downloads, bytes)
+        return bytes
+    }
 
     public func storageSummary() -> DownloadStorageSummary {
         let books = records.values.map { record in

@@ -64,6 +64,16 @@ final class DownloadStorageTests: XCTestCase {
 
     // MARK: Remove finished
 
+    func test_theSpaceUsedIsMeasuredAgainWhenADownloadComesOrGoes() throws {
+        let partial = try seedBook("partial", sizes: [2_000_000], status: .paused)
+        try seedBook("done", sizes: [200_000])
+        let both = store.totalBytesOnDisk
+        try Data(repeating: 1, count: 3_000_000).write(to: store.localURL(for: partial.resolvedParts[0]))
+        XCTAssertEqual(store.totalBytesOnDisk, both, "not walked again for bytes arriving")
+        store.remove(id: "partial")
+        XCTAssertLessThan(store.totalBytesOnDisk, 1_000_000, "a partial download deleted no longer counts")
+    }
+
     func test_finishedBookIsRemovedAfterTheDelayWithItsRecord() throws {
         let finished = Date(timeIntervalSince1970: 1_000_000)
         try seedBook("done", sizes: [1000, 2000])

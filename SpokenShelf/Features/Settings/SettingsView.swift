@@ -143,7 +143,7 @@ struct SettingsView: View {
                         }
                         .navigationTitle("Downloads")
                     } label: {
-                        LabeledContent("Downloads", value: StorageView.bytes(model.downloads.storageSummary().totalBytes))
+                        LabeledContent("Downloads", value: StorageView.bytes(model.downloads.totalBytesOnDisk))
                     }
                     .accessibilityIdentifier("settings.downloads")
                     // With a paired watch that has the app, or one heard from.

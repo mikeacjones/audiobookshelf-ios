@@ -165,7 +165,6 @@ enum LibraryQuery {
 struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
-    @Environment(DownloadStore.self) private var downloads
     @Environment(Accounts.self) private var accounts
     @State private var options = LibraryOptions()
 
@@ -257,8 +256,7 @@ struct LibraryView: View {
         switch options.scope {
         case .books:
             BooksCollection(
-                books: LibraryQuery.books(cache.books, sort: options.sort, filter: filter, genres: genres, tags: tags, progress: cache.progress,
-                                          isDownloaded: { downloads.isComplete($0) }, watch: model.watchState),
+                books: model.libraryBooks(options),
                 grid: options.grid,
                 emptyMessage: emptyMessage
             )

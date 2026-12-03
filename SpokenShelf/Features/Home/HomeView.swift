@@ -9,9 +9,6 @@ struct HomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
     @Environment(AuthStore.self) private var auth
-    @Environment(DownloadStore.self) private var downloads
-    @Environment(UpNextQueue.self) private var queue
-    @Environment(PlayerEngine.self) private var player
     @Environment(SettingsStore.self) private var settings
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var isShowingDownloads = false
@@ -45,8 +42,7 @@ struct HomeView: View {
 
     var body: some View {
         // Read here so the view depends on what the sections are built from.
-        let sections = HomeSections(cache: cache, downloads: downloads, queue: queue, loadedID: player.loadedItem?.id,
-                                    hidesFinished: !settings.homeShowsFinished)
+        let sections = model.homeSections()
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.xl) {
                 if auth.sessionEnded {

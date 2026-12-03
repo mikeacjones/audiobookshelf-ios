@@ -840,11 +840,13 @@ public final class PlayerEngine {
             }
             return
         }
-        // A stream whose server session has surely expired (the server
-        // closes idle sessions after 36 hours), or whose file the server
-        // refused while it stood paused, is reopened first.
-        if isStreaming, state != .playing, let item = loadedItem,
-           player?.currentItem?.status == .failed || sessionOpenedAt.map({ Date().timeIntervalSince($0) > 12 * 3600 }) == true {
+        // A file that failed while it stood paused (refused by the server,
+        // or a download that cannot be played), or a stream whose server
+        // session has surely expired (the server closes idle sessions after
+        // 36 hours), is reopened first: playing on, the failed file would
+        // stand silent as "playing" and never be told failed again.
+        if state != .playing, let item = loadedItem, player?.currentItem?.status == .failed
+            || isStreaming && sessionOpenedAt.map({ Date().timeIntervalSince($0) > 12 * 3600 }) == true {
             needsLoadOnPlay = true
             // As of when it was saved: stamped now, this old place was
             // newer than another device's since. Not while held.

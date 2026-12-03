@@ -508,6 +508,24 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertNil(try database.progress()["b1"])
     }
 
+    /// The cache is read again only after a sync that says it changed
+    /// something, which nearly every sync does not.
+    func test_aSyncSaysWhetherItStoredAnythingNew() async throws {
+        server.books = [.init(id: "b1", title: "One", series: "Saga #1", updatedAt: 1)]
+        _ = try await sync()
+        let nothing = try await sync()
+        XCTAssertFalse(nothing.changed)
+
+        server.progress = [["id": "p1", "libraryItemId": "b1", "duration": 3600, "progress": 0.5, "currentTime": 1800,
+                            "isFinished": false, "lastUpdate": 1000]]
+        let progress = try await sync()
+        XCTAssertTrue(progress.changed)
+
+        server.books.append(.init(id: "b2", title: "Two", updatedAt: 2, addedAt: 2))
+        let book = try await sync()
+        XCTAssertTrue(book.changed)
+    }
+
     func test_newerLocalProgressIsNotOverwrittenBySync() async throws {
         server.books = [.init(id: "b1", title: "One", updatedAt: 1)]
         server.progress = [["id": "p1", "libraryItemId": "b1", "duration": 3600, "progress": 0.1, "currentTime": 360,
