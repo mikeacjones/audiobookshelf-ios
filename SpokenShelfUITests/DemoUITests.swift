@@ -85,11 +85,15 @@ extension XCUIApplication {
         closeMenu()
     }
 
-    /// Closes the Library's sort-and-filter menu if it is open (its
-    /// button leaves the tree meanwhile) by tapping the screen's left
-    /// margin, which no menu covers, even at the largest text sizes.
+    /// Closes the Library's sort-and-filter menu over the grid if it is
+    /// open (its items are cells, and the grid has none) by tapping the
+    /// screen's left margin, which no menu covers, even at the largest
+    /// text sizes. The menu's button is no sign: it leaves the tree while
+    /// the menu is open, except in iPhone Duo's side rail.
     func closeMenu() {
-        if !element("library.options").exists { coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap() }
+        if cells.firstMatch.exists {
+            coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
+        }
     }
 }
 
@@ -1136,7 +1140,7 @@ final class DemoUITests: XCTestCase {
         options.tap()
         header.tap()
         app.menuItem("label == %@", "Road Trip", below: header).tap()
-        XCTAssertFalse(options.waitForExistence(timeout: 2), "emptying the Library leaves the menu open")
+        XCTAssertFalse(header.waitForNonExistence(timeout: 2), "emptying the Library leaves the menu open")
         app.closeMenu()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "the other tag is kept")
         XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
