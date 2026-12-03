@@ -65,6 +65,7 @@ final class LiveAccountsUITests: XCTestCase {
         }
         XCTAssertTrue(app.element("home.settings").exists, "Home is showing")
         app.element("home.settings").tap()
+        app.openSettingsPage("settings.server", title: "Server")
         let accounts = app.element("settings.accounts")
         for _ in 0..<6 where !accounts.isHittable { app.swipeUp() }
         accounts.tap()

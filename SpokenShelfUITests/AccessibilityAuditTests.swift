@@ -170,8 +170,8 @@ final class AccessibilityAuditTests: XCTestCase {
 
     /// The largest accessibility text size on each screen, attached as
     /// screenshots for review (ss-19u.29).
-    func testLargestTextSizeScreens() {
-        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+    func testLargestTextSizeScreens() throws {
+        let app = XCUIApplication.demo(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL", "-pretendWatch"])
         app.launch()
         XCTAssertTrue(app.element("shelf.continue").waitForExistence(timeout: 20))
         attach(app, "XXXL-Home")
@@ -194,6 +194,16 @@ final class AccessibilityAuditTests: XCTestCase {
         app.element("home.settings").tap()
         XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
         attach(app, "XXXL-Settings")
+        try audit(app, "Settings at the largest size")
+        for (row, title) in [("settings.appearance", "Appearance"), ("settings.homeLayout", "Home Screen"),
+                             ("settings.playback", "Playback"), ("settings.sleepTimer", "Sleep Timer"),
+                             ("settings.lockScreen", "Lock Screen & Remotes"), ("settings.downloads", "Downloads"),
+                             ("settings.watch", "Apple Watch"), ("settings.server", "Server"), ("settings.about", "About")] {
+            app.openSettingsPage(row, title: title)
+            attach(app, "XXXL-Settings-\(title)")
+            try audit(app, "\(title) at the largest size")
+            app.navigationBars.buttons.firstMatch.tap()
+        }
     }
 
     /// At the largest text size the mini player covered the bottom of

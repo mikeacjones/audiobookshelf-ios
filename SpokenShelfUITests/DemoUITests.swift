@@ -22,13 +22,25 @@ extension XCUIApplication {
         descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 
-    /// Settings > Storage, which is below the first screenful of Settings.
+    /// Settings > Downloads > Storage.
     func openStorage() {
         element("home.settings").tap()
-        XCTAssertTrue(element("settings.done").waitForExistence(timeout: 5))
-        let storage = element("settings.storage")
-        for _ in 0..<12 where !(storage.exists && storage.isHittable) { swipeUp() }
-        storage.tap()
+        openSettingsPage("settings.downloads", title: "Downloads")
+        element("settings.storage").tap()
+    }
+
+    /// Opens a page from Settings' overview, scrolling down to its row.
+    func openSettingsPage(_ row: String, title: String, file: StaticString = #filePath, line: UInt = #line) {
+        let link = element(row)
+        for _ in 0..<8 where !(link.waitForExistence(timeout: 1) && link.isHittable) { swipeUp(velocity: .slow) }
+        link.tap()
+        XCTAssertTrue(navigationBars[title].waitForExistence(timeout: 5), "\(row) opens \(title)", file: file, line: line)
+    }
+
+    /// A row's label and value together, as VoiceOver reads them.
+    func spoken(_ identifier: String) -> String {
+        let row = element(identifier)
+        return "\(row.label) \(row.value as? String ?? "")"
     }
 
     /// Starts the first Continue book from its long-press menu, staying
@@ -981,6 +993,7 @@ final class DemoUITests: XCTestCase {
     func testSignOutConfirmationAppearsAtItsButton() {
         let app = launchHome()
         app.element("home.settings").tap()
+        app.openSettingsPage("settings.server", title: "Server")
         let signOut = app.element("settings.signOut")
         var tries = 0
         while !(signOut.exists && signOut.isHittable) && tries < 10 {
@@ -1258,33 +1271,67 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("mini.playPause").waitForLabel("Pause", timeout: 10))
     }
 
-    func testSettingsSheetOpensWithEveryGroup() {
+    /// Settings opens on an overview, in the design's order: Look,
+    /// Listening, Downloads with Apple Watch, System's two switches with
+    /// their footers, Account, About. Sync Settings with iCloud is not in
+    /// the demo, which has no settings sync.
+    func testSettingsOpensOnAnOverviewOfSixGroups() {
+        let app = launchHome(["-pretendWatch"])
+        app.element("home.settings").tap()
+        XCTAssertTrue(app.element("settings.watch").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("settings.watch").isHittable, "Apple Watch is on the first screenful")
+        // A header is the first element with its text and no identifier of its own.
+        func header(_ text: String) -> XCUIElement {
+            app.descendants(matching: .any).matching(NSPredicate(format: "label ==[c] %@ AND identifier == ''", text)).firstMatch
+        }
+        let order = [header("Look"), app.element("settings.appearance"), app.element("settings.homeLayout"),
+                     header("Listening"), app.element("settings.playback"), app.element("settings.sleepTimer"), app.element("settings.lockScreen"),
+                     header("Downloads"), app.element("settings.downloads"), app.element("settings.watch"),
+                     header("System"), app.element("settings.spotlight"),
+                     app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Off, nothing about your library is shared with Spotlight or Siri.'")).firstMatch,
+                     header("Account"), app.element("settings.server"), header("About"), app.element("settings.about")]
+        var previous = order[0]
+        for element in order {
+            for _ in 0..<4 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(element.isHittable, "missing \(element)")
+            if previous.exists && element != previous {
+                XCTAssertLessThan(previous.frame.minY, element.frame.minY, "\(element) is after \(previous)")
+            }
+            previous = element
+        }
+        XCTAssertTrue(app.switches["settings.spotlight"].exists, "Show Books in Spotlight is a switch on the overview")
+    }
+
+    /// The rows show their page's value and follow it: the sleep timer's
+    /// default, play and pause only, the space downloads use, the server
+    /// and the version. With no watch there is no Apple Watch row.
+    func testSettingsRowsShowTheirValuesAndFollowChanges() {
         let app = launchHome()
         app.element("home.settings").tap()
-        XCTAssertTrue(app.element("settings.done").waitForExistence(timeout: 5))
-        var anchor = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Playback'")).firstMatch
-        XCTAssertTrue(anchor.waitForExistence(timeout: 5), "missing Playback")
-        for group in ["Lock Screen and Remotes", "Downloads", "Sleep Timer", "Server", "About"] {
-            let header = app.staticTexts.matching(NSPredicate(format: "label ==[c] %@", group)).firstMatch
-            var tries = 0
-            // Drag from the last header found: it is inside the sheet and not
-            // a control (on iPhone Duo the sheet is a popover, and a drag
-            // outside it dismisses it).
-            while !(header.exists && header.isHittable) && tries < 8 {
-                if anchor.exists && anchor.isHittable {
-                    anchor.swipeUp(velocity: .slow)
-                } else {
-                    app.element("settings.done").press(forDuration: 0.05, thenDragTo: app.element("settings.done"))
-                    break
-                }
-                tries += 1
-            }
-            XCTAssertTrue(header.exists, "missing \(group)")
-            anchor = header
-        }
-        // A popover (iPhone Duo) may already have closed after the drags.
-        if app.element("settings.done").exists { app.element("settings.done").tap() }
-        XCTAssertTrue(app.element("home.settings").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.element("settings.sleepTimer").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.spoken("settings.sleepTimer").contains("30 min"), app.spoken("settings.sleepTimer"))
+        XCTAssertFalse(app.spoken("settings.lockScreen").contains("Play and Pause Only"), app.spoken("settings.lockScreen"))
+        XCTAssertNotNil(app.spoken("settings.downloads").range(of: #"(KB|MB|GB|bytes)"#, options: .regularExpression), app.spoken("settings.downloads"))
+        XCTAssertFalse(app.element("settings.watch").exists, "no Apple Watch row without a watch")
+
+        app.openSettingsPage("settings.sleepTimer", title: "Sleep Timer")
+        app.steppers.firstMatch.buttons["Increment"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("settings.sleepTimer").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.spoken("settings.sleepTimer").contains("35 min"), app.spoken("settings.sleepTimer"))
+
+        app.openSettingsPage("settings.lockScreen", title: "Lock Screen & Remotes")
+        let toggle = app.switches["settings.lockScreenControls"]
+        let knob = toggle.switches.firstMatch
+        (knob.exists ? knob : toggle).tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.element("settings.lockScreen").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.spoken("settings.lockScreen").contains("Play and Pause Only"), app.spoken("settings.lockScreen"))
+
+        let about = app.element("settings.about")
+        for _ in 0..<4 where !(about.exists && about.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(app.spoken("settings.server").contains("Demo library"), app.spoken("settings.server"))
+        XCTAssertNotNil(app.spoken("settings.about").range(of: #"\d+\.\d+(\.\d+)? \(\d+\)"#, options: .regularExpression), app.spoken("settings.about"))
     }
 
     func testOfflineShowsDownloadsAndAQuietLine() {

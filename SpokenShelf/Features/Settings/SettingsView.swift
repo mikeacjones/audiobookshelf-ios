@@ -1,7 +1,9 @@
 import ShelfCore
 import SwiftUI
 
-/// One sheet: Appearance, five groups, then About.
+/// An overview of six groups. Each row opens a page holding one group's
+/// settings and shows the page's value where one value stands for it; the
+/// two lone switches stay on the overview.
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(SettingsStore.self) private var settings
@@ -13,7 +15,7 @@ struct SettingsView: View {
         @Bindable var settings = settings
         NavigationStack {
             ThemedForm {
-                Section("Appearance") {
+                Section("Look") {
                     NavigationLink {
                         AppearanceView()
                     } label: {
@@ -24,107 +26,139 @@ struct SettingsView: View {
                         .accessibilityIdentifier("settings.homeLayout")
                 }
 
-                Section("Playback") {
-                    Picker("Skip Back", selection: $settings.skipBackInterval) {
-                        ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
-                    }
-                    Picker("Skip Forward", selection: $settings.skipForwardInterval) {
-                        ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
-                    }
-                    Toggle("Smart Rewind After Pause", isOn: $settings.smartRewind)
-                    Toggle("Remember Speed per Book", isOn: $settings.rememberSpeedPerBook)
-                    Picker("Default Speed", selection: $settings.defaultSpeed) {
-                        ForEach([0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text(TimeFormat.speed(Float($0))).tag($0) }
-                    }
-                    Picker("Progress Bar Shows", selection: $settings.scrubberScope) {
-                        ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
-                    }
-                    Toggle("Show Time at Playback Speed", isOn: $settings.speedAdjustedTime)
-                    Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
-                    Toggle("Resume When CarPlay Connects", isOn: $settings.resumeOnCarPlay)
-                }
-
-                Section {
-                    Toggle("Lock Screen Controls", isOn: Binding(get: { !settings.limitLockScreenControls },
-                                                                 set: { settings.limitLockScreenControls = !$0 }))
-                        .accessibilityIdentifier("settings.lockScreenControls")
-                    if !settings.limitLockScreenControls {
-                        Toggle("Lock Screen Scrubbing", isOn: $settings.lockScreenScrubbing)
-                            .accessibilityIdentifier("settings.lockScreenScrubbing")
-                        Picker("Lock Screen Buttons", selection: $settings.lockScreenButtons) {
-                            ForEach(SettingsStore.LockScreenButtons.allCases) { Text($0.label).tag($0) }
+                Section("Listening") {
+                    NavigationLink("Playback") {
+                        ThemedForm {
+                            Picker("Skip Back", selection: $settings.skipBackInterval) {
+                                ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
+                            }
+                            Picker("Skip Forward", selection: $settings.skipForwardInterval) {
+                                ForEach(SettingsStore.skipIntervalOptions, id: \.self) { Text("\($0) seconds").tag($0) }
+                            }
+                            Toggle("Smart Rewind After Pause", isOn: $settings.smartRewind)
+                            Toggle("Remember Speed per Book", isOn: $settings.rememberSpeedPerBook)
+                            Picker("Default Speed", selection: $settings.defaultSpeed) {
+                                ForEach([0.75, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0], id: \.self) { Text(TimeFormat.speed(Float($0))).tag($0) }
+                            }
+                            Picker("Progress Bar Shows", selection: $settings.scrubberScope) {
+                                ForEach(SettingsStore.ScrubberScope.allCases) { Text($0.label).tag($0) }
+                            }
+                            Toggle("Show Time at Playback Speed", isOn: $settings.speedAdjustedTime)
+                            Toggle("Continue to Next Book in Series", isOn: $settings.continueToNextInSeries)
+                            Toggle("Resume When CarPlay Connects", isOn: $settings.resumeOnCarPlay)
                         }
-                        // Presses arrive as next and previous: in Chapters
-                        // they are the chapter buttons, in None not offered.
-                        if settings.lockScreenButtons == .skip {
-                            Picker("Headphone Double and Triple Press", selection: $settings.headphonePresses) {
-                                ForEach(SettingsStore.HeadphonePresses.allCases) { Text($0.label).tag($0) }
+                        .navigationTitle("Playback")
+                    }
+                    .accessibilityIdentifier("settings.playback")
+
+                    NavigationLink {
+                        ThemedForm {
+                            Stepper(value: $settings.sleepTimerMinutes, in: 5...120, step: 5) {
+                                LabeledContent("Default Duration", value: "\(settings.sleepTimerMinutes) min")
+                            }
+                            Toggle("Fade Out", isOn: $settings.sleepTimerFade)
+                            Toggle("Shake to Extend", isOn: $settings.shakeToExtend)
+                            Toggle("Chime When It Stops", isOn: $settings.sleepChime)
+                            Picker("Rewind After Sleep", selection: $settings.sleepRewind) {
+                                ForEach(SettingsStore.sleepRewindOptions, id: \.self) { seconds in
+                                    Text(seconds == 0 ? "None" : "\(seconds / 60) min").tag(seconds)
+                                }
+                            }
+                            Toggle("Start Automatically", isOn: $settings.autoSleepTimer)
+                            if settings.autoSleepTimer {
+                                DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
+                                DatePicker("Until", selection: minuteBinding($settings.autoSleepEnd), displayedComponents: .hourAndMinute)
                             }
                         }
+                        .navigationTitle("Sleep Timer")
+                    } label: {
+                        LabeledContent("Sleep Timer", value: "\(settings.sleepTimerMinutes) min")
                     }
-                } header: {
-                    Text("Lock Screen and Remotes")
-                } footer: {
-                    Text(settings.limitLockScreenControls
-                         ? "The lock screen, Control Center, CarPlay and headphones offer play and pause only."
-                         : "With scrubbing off, the lock screen's progress bar can't be dragged, so a stray touch can't move you hours.")
+                    .accessibilityIdentifier("settings.sleepTimer")
+
+                    NavigationLink {
+                        ThemedForm {
+                            Section {
+                                Toggle("Lock Screen Controls", isOn: Binding(get: { !settings.limitLockScreenControls },
+                                                                             set: { settings.limitLockScreenControls = !$0 }))
+                                    .accessibilityIdentifier("settings.lockScreenControls")
+                                if !settings.limitLockScreenControls {
+                                    Toggle("Lock Screen Scrubbing", isOn: $settings.lockScreenScrubbing)
+                                        .accessibilityIdentifier("settings.lockScreenScrubbing")
+                                    Picker("Lock Screen Buttons", selection: $settings.lockScreenButtons) {
+                                        ForEach(SettingsStore.LockScreenButtons.allCases) { Text($0.label).tag($0) }
+                                    }
+                                    // Presses arrive as next and previous: in Chapters
+                                    // they are the chapter buttons, in None not offered.
+                                    if settings.lockScreenButtons == .skip {
+                                        Picker("Headphone Double and Triple Press", selection: $settings.headphonePresses) {
+                                            ForEach(SettingsStore.HeadphonePresses.allCases) { Text($0.label).tag($0) }
+                                        }
+                                    }
+                                }
+                            } footer: {
+                                Text(settings.limitLockScreenControls
+                                     ? "The lock screen, Control Center, CarPlay and headphones offer play and pause only."
+                                     : "With scrubbing off, the lock screen's progress bar can't be dragged, so a stray touch can't move you hours.")
+                            }
+                        }
+                        .navigationTitle("Lock Screen & Remotes")
+                    } label: {
+                        // An empty LabeledContent reads as a row with no name,
+                        // here and on the Apple Watch row.
+                        if settings.limitLockScreenControls {
+                            LabeledContent("Lock Screen & Remotes", value: "Play and Pause Only")
+                        } else {
+                            Text("Lock Screen & Remotes")
+                        }
+                    }
+                    .accessibilityIdentifier("settings.lockScreen")
                 }
 
-                Section {
-                    Toggle("Download Books When I Start Them", isOn: $settings.autoDownload)
-                    Picker("Download the Next in Series", selection: $settings.nextInSeriesDownload) {
-                        ForEach(SettingsStore.NextInSeriesDownload.allCases) { Text($0.label).tag($0) }
+                Section("Downloads") {
+                    NavigationLink {
+                        ThemedForm {
+                            Section {
+                                Toggle("Download Books When I Start Them", isOn: $settings.autoDownload)
+                                Picker("Download the Next in Series", selection: $settings.nextInSeriesDownload) {
+                                    ForEach(SettingsStore.NextInSeriesDownload.allCases) { Text($0.label).tag($0) }
+                                }
+                                .accessibilityIdentifier("settings.nextInSeries")
+                                Toggle("Download over Cellular", isOn: $settings.downloadOverCellular)
+                                Picker("Remove Finished Downloads", selection: $settings.removeFinished) {
+                                    ForEach(RemoveFinished.allCases) { Text($0.label).tag($0) }
+                                }
+                                NavigationLink("Storage") { StorageView() }
+                                    .accessibilityIdentifier("settings.storage")
+                            } footer: {
+                                switch settings.nextInSeriesDownload {
+                                case .off:
+                                    EmptyView()
+                                case .atStart:
+                                    Text("When you start a book in a series, the book after it downloads too.")
+                                case .atHalf, .atEighty:
+                                    Text("The next book in a series downloads once you are that far through the one you're listening to, so it is ready when you finish without filling your iPhone early.")
+                                }
+                            }
+                        }
+                        .navigationTitle("Downloads")
+                    } label: {
+                        LabeledContent("Downloads", value: StorageView.bytes(model.downloads.storageSummary().totalBytes))
                     }
-                    .accessibilityIdentifier("settings.nextInSeries")
-                    Toggle("Download over Cellular", isOn: $settings.downloadOverCellular)
-                    Picker("Remove Finished Downloads", selection: $settings.removeFinished) {
-                        ForEach(RemoveFinished.allCases) { Text($0.label).tag($0) }
-                    }
-                    NavigationLink("Storage") { StorageView() }
-                        .accessibilityIdentifier("settings.storage")
+                    .accessibilityIdentifier("settings.downloads")
                     // With a paired watch that has the app, or one heard from.
                     let watch = model.watchStorage
                     if watch.hasWatchApp || watch.report != nil || watch.hasPairedWatch {
                         NavigationLink { WatchStorageSettingsView() } label: {
-                            LabeledContent("Apple Watch") {
-                                if watch.needsWatchApp {
-                                    Text("Not installed")
-                                } else if watch.report != nil {
-                                    Text("^[\(watch.books.filter { watch.state(of: $0.id) == .onWatch }.count) book](inflect: true)")
-                                }
+                            if watch.needsWatchApp {
+                                LabeledContent("Apple Watch", value: "Not installed")
+                            } else if watch.report != nil {
+                                LabeledContent("Apple Watch") { Text("^[\(watch.books.filter { watch.state(of: $0.id) == .onWatch }.count) book](inflect: true)") }
+                            } else {
+                                Text("Apple Watch")
                             }
                         }
                         .accessibilityIdentifier("settings.watch")
-                    }
-                } header: {
-                    Text("Downloads")
-                } footer: {
-                    switch settings.nextInSeriesDownload {
-                    case .off:
-                        EmptyView()
-                    case .atStart:
-                        Text("When you start a book in a series, the book after it downloads too.")
-                    case .atHalf, .atEighty:
-                        Text("The next book in a series downloads once you are that far through the one you're listening to, so it is ready when you finish without filling your iPhone early.")
-                    }
-                }
-
-                Section("Sleep Timer") {
-                    Stepper(value: $settings.sleepTimerMinutes, in: 5...120, step: 5) {
-                        LabeledContent("Default Duration", value: "\(settings.sleepTimerMinutes) min")
-                    }
-                    Toggle("Fade Out", isOn: $settings.sleepTimerFade)
-                    Toggle("Shake to Extend", isOn: $settings.shakeToExtend)
-                    Toggle("Chime When It Stops", isOn: $settings.sleepChime)
-                    Picker("Rewind After Sleep", selection: $settings.sleepRewind) {
-                        ForEach(SettingsStore.sleepRewindOptions, id: \.self) { seconds in
-                            Text(seconds == 0 ? "None" : "\(seconds / 60) min").tag(seconds)
-                        }
-                    }
-                    Toggle("Start Automatically", isOn: $settings.autoSleepTimer)
-                    if settings.autoSleepTimer {
-                        DatePicker("From", selection: minuteBinding($settings.autoSleepStart), displayedComponents: .hourAndMinute)
-                        DatePicker("Until", selection: minuteBinding($settings.autoSleepEnd), displayedComponents: .hourAndMinute)
                     }
                 }
 
@@ -136,7 +170,7 @@ struct SettingsView: View {
                     .id(syncToggled)
                     .accessibilityIdentifier("settings.spotlight")
                 } header: {
-                    Text("Siri & Spotlight")
+                    Text("System")
                 } footer: {
                     Text("Off, nothing about your library is shared with Spotlight or Siri. The app adds no Siri phrases of its own: to use your voice, make a shortcut from its actions in the Shortcuts app.")
                 }
@@ -150,16 +184,29 @@ struct SettingsView: View {
                     }
                 }
 
-                ServerSection()
-
-                Section {
-                    LabeledContent("Version", value: Self.version)
-                    NavigationLink("Licences") { LicencesView() }
-                    ShareLink(item: DiagnosticsExport.write(model: model), preview: SharePreview("SpokenShelf Diagnostics")) {
-                        Text("Export Diagnostics")
+                Section("Account") {
+                    NavigationLink {
+                        ThemedForm { ServerSection() }.navigationTitle("Server")
+                    } label: {
+                        LabeledContent("Server", value: model.isDemo ? "Demo library" : model.auth.serverStore.config.shownHost)
                     }
-                } header: {
-                    Text("About")
+                    .accessibilityIdentifier("settings.server")
+                }
+
+                Section("About") {
+                    NavigationLink {
+                        ThemedForm {
+                            LabeledContent("Version", value: Self.version)
+                            NavigationLink("Licences") { LicencesView() }
+                            ShareLink(item: DiagnosticsExport.write(model: model), preview: SharePreview("SpokenShelf Diagnostics")) {
+                                Text("Export Diagnostics")
+                            }
+                        }
+                        .navigationTitle("About")
+                    } label: {
+                        LabeledContent("About", value: Self.version)
+                    }
+                    .accessibilityIdentifier("settings.about")
                 }
             }
             .navigationTitle("Settings")
@@ -188,6 +235,10 @@ struct SettingsView: View {
     }
 }
 
+private extension ServerConfig {
+    var shownHost: String { primaryURL?.host() ?? url }
+}
+
 /// Address, optional local address, custom headers, signed-in user, Sign
 /// Out. Changing the address goes through sign-in again.
 private struct ServerSection: View {
@@ -202,7 +253,7 @@ private struct ServerSection: View {
             if model.isDemo {
                 LabeledContent("Server", value: "Demo library")
             } else {
-                LabeledContent("Address", value: auth.serverStore.config.primaryURL?.host() ?? auth.serverStore.config.url)
+                LabeledContent("Address", value: auth.serverStore.config.shownHost)
                 // Each confirmation hangs off the button that asks for it:
                 // iOS 26 shows it as a popover pointing at whatever it is
                 // attached to, and on the section that is the wrong place.
@@ -232,8 +283,6 @@ private struct ServerSection: View {
                 } message: {
                     Text("Downloads stay on this device. Listening not yet synced is kept and sent when you sign in again.")
                 }
-        } header: {
-            Text("Server")
         } footer: {
             if model.isDemo { Text("The demo library is built in and works without a server.") }
         }
