@@ -5,7 +5,7 @@ SpokenShelf is a client for Audiobookshelf, a free, open-source audiobook server
 New in this version:
 
 - CarPlay audio app. Signed in, or on the demo library, CarPlay shows Continue, Downloaded and Library (lists, series, authors). Choosing a book plays it and opens Now Playing, which has speed, a bookmark button and the chapter list. With the iPhone offline, books that are not downloaded are greyed out. Signed out, CarPlay shows nothing.
-- Genres and tags. A book's page shows its genres and tags; tapping one lists its books. Search finds books by them. In Library, Books, the sort-and-filter menu has Genres and Tags, each a list in which several can be ticked at once. The demo library has both. Edit Tags, in a book page's More menu, is offered only to accounts their server allows to edit books, so it does not appear in the demo library.
+- Genres and tags. A book's page shows its genres and tags; tapping one lists its books. Search finds books by them. In Library, Books, the sort-and-filter menu has Genres and Tags, each opening a list in which several can be ticked at once. The demo library has both. Edit Tags, in a book page's More menu, is offered only to accounts their server allows to edit books, so it does not appear in the demo library.
 - Apple Watch. A book's page has an Apple Watch download beside the iPhone's; the iPhone's covers mark the books on the watch; Settings, Apple Watch adds books and lists. These need a paired watch with the app and a real server, as below. Playing on the watch alone now has speed, a sleep timer and Now Playing for headphone controls.
 - Settings opens on an overview with a page for each group. Settings, Downloads, Storage can select several downloads and delete them together.
 

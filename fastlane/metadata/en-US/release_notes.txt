@@ -1,7 +1,6 @@
 - CarPlay: carry on with the book you were listening to, play your downloads, and browse your lists, series and authors. Now Playing has speed, bookmarks and chapters.
 - Genres and tags: a book's page shows them, a tap lists their books, and Search finds books by them. Narrow the Library to several genres and tags at once. Accounts allowed to edit books can change a book's tags.
-- Apple Watch: download a book to the watch from its page, see which books are on the watch on their covers, and add books and lists in Settings, Apple Watch. Playing on the watch alone now has speed, a sleep timer and headphone controls.
-- Settings opens on a short overview, with a page for each group.
-- Storage: select several downloads and delete them together.
-- A bookmark note asked for in a book that is not downloaded is transcribed once the download finishes.
-- Fixes: single sign-on (OpenID) now completes. Your place in a book no longer moves back when a device is behind or its clock is off. A stream the server dropped starts again. A server answering only with errors shows as out of reach. Downloads take no more room than their size, and watch storage uses the same units as iPhone Storage.
+- Apple Watch: download a book to the watch from its page, or add books and lists in Settings > Apple Watch. Covers show which books are on the watch. Playing on the watch alone now has speed, a sleep timer and headphone controls.
+- Settings opens on a short overview, with a page for each group. In Storage, select several downloads and delete them together.
+- Bookmarks: transcribing a note in a book that isn't downloaded downloads it and fills in the note when the download finishes.
+- Fixes: single sign-on (OpenID) now completes. Your place in a book no longer moves back after listening on another device, on a slow connection, or with a device clock that is off. A stream the server dropped starts again. A server that answers only with errors shows as out of reach. Downloads no longer take more room than their size, and watch storage uses the same units as iPhone Storage.

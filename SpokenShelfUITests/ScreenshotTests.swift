@@ -191,10 +191,9 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         capture(app, "04-Library-light")
 
-        // Two genres ticked in the half-height sheet, with the Library
-        // narrowed to their books above it. Both are the first rows of the
-        // list, so both ticks show above the search field on the shortest
-        // screen, nothing is scrolled and the sheet stays at half height.
+        // Two genres ticked in the half-height sheet, the Library narrowed
+        // above it. Both are the list's first rows, so on the shortest
+        // screen neither needs a scroll that would raise the sheet.
         app.element("library.options").tap()
         app.menuItem("label == %@", "Genres…").tap()
         XCTAssertTrue(app.navigationBars["Genres"].waitForExistence(timeout: 10), "the Genres sheet")
