@@ -628,6 +628,25 @@ final class DownloadManagerTests: XCTestCase {
         _ = manager
     }
 
+    /// A transfer reports every 64 KB or so: hundreds of times a second
+    /// on fast Wi-Fi. Each change to the store redraws every screen that
+    /// shows a download, so a burst of reports changes it a few times.
+    func test_aBurstOfProgressReportsChangesTheStoreAFewTimes() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: 1_000)
+        let task = try onlyTask("book")
+        var shown: [Int64] = []
+        for written in 1...1_000 {
+            transport.progress(task, written: Int64(written))
+            let bytes = store.record(for: "book")?.downloadedBytes ?? 0
+            if bytes != shown.last { shown.append(bytes) }
+        }
+        XCTAssertLessThan(shown.count, 10, "the store changed at \(shown.count) of 1,000 reports")
+        transport.finish(task, bytes: 1_000)
+        XCTAssertEqual(store.record(for: "book")?.progress, 1.0)
+        _ = manager
+    }
+
     // MARK: In the background
 
     /// Reported from use: on cellular, downloads stopped once the app
