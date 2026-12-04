@@ -628,6 +628,61 @@ final class DownloadManagerTests: XCTestCase {
         _ = manager
     }
 
+    func test_aBurstOfProgressReportsChangesTheStoreAFewTimes() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1, size: 1_000)
+        let task = try onlyTask("book")
+        var shown: [Int64] = []
+        for written in 1...1_000 {
+            transport.progress(task, written: Int64(written))
+            let bytes = store.record(for: "book")?.downloadedBytes ?? 0
+            if bytes != shown.last { shown.append(bytes) }
+        }
+        XCTAssertLessThan(shown.count, 10, "the store changed at \(shown.count) of 1,000 reports")
+        _ = manager
+    }
+
+    /// Two files of a book reporting together: each file's bytes land,
+    /// not only those of the file that reported first.
+    func test_eachFileOfABookReportingTogetherHasItsBytesStored() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 2)
+        transport.progress(try onlyTask("book", part: 1), written: 30)
+        transport.progress(try onlyTask("book", part: 2), written: 40)
+        await waitUntil("both files' bytes stored") { self.store.record(for: "book")?.downloadedBytes == 70 }
+        _ = manager
+    }
+
+    /// A transfer that goes quiet after a report shows that report, not
+    /// the one before it.
+    func test_theLastReportBeforeASilenceIsStored() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        let task = try onlyTask("book")
+        transport.progress(task, written: 10)
+        transport.progress(task, written: 50)
+        await waitUntil("the last report stored") { self.store.record(for: "book")?.downloadedBytes == 50 }
+        _ = manager
+    }
+
+    /// The first report after a resume, or after a cancel and a new
+    /// start, is stored at once, whatever came just before.
+    func test_theFirstReportAfterAResumeOrARestartIsStoredAtOnce() async throws {
+        let manager = await makeManager()
+        try start(manager, "book", parts: 1)
+        transport.progress(try onlyTask("book"), written: 40)
+        manager.pause(id: "book")
+        manager.resume(id: "book")
+        await waitUntil("resumed") { self.transport.task(for: "book", part: 1) != nil }
+        transport.progress(try onlyTask("book"), written: 55)
+        XCTAssertEqual(store.record(for: "book")?.downloadedBytes, 55, "after a resume")
+
+        manager.cancel(id: "book")
+        try start(manager, "book", parts: 1)
+        transport.progress(try onlyTask("book"), written: 30)
+        XCTAssertEqual(store.record(for: "book")?.downloadedBytes, 30, "after a cancel and a new start")
+    }
+
     // MARK: In the background
 
     /// Reported from use: on cellular, downloads stopped once the app
