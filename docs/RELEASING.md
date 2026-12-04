@@ -204,7 +204,7 @@ workflow the exact version (for example `1.0.0`) instead.
    the server. It writes two folders:
 
    - `fastlane/screenshots-raw/en-US/`: the captures as the simulators
-     took them, eight for each iPhone and up to four for the watch.
+     took them, nine for each iPhone and up to four for the watch.
    - `fastlane/screenshots/en-US/`: what is uploaded. Each iPhone capture
      under its caption, at the capture's own size (1320 x 2868, 1206 x 2622
      and 1398 x 2034); the watch captures unchanged (416 x 496).

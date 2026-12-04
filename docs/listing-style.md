@@ -134,9 +134,9 @@ Choices for this app, and why:
   (what it is), the player (what you do with it), downloads (why it is
   dependable). The rest follow as one feature each, newest features before
   settings.
-- **Count.** Eight on iPhone, four on Apple Watch. Each shows a different
+- **Count.** Nine on iPhone, four on Apple Watch. Each shows a different
   screen; none repeats a point.
-- **Dark appearance.** Three of the eight, including one of the first
+- **Dark appearance.** Three of the nine, including one of the first
   three, so the set shows dark is supported without looking like two apps.
   Apple suggests at least one ([2.3.3][g233]).
 - **Consistency.** Same caption position, type, margins and card on every
