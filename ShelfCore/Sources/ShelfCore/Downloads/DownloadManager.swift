@@ -224,6 +224,7 @@ public final class DownloadManager {
     ///   again when the download is taken up. Without it the files that
     ///   were part-way start again; finished files stay.
     public func pause(id: String, keepingResumeData: Bool = true) {
+        stopHoldingProgress(of: id, keep: keepingResumeData)
         guard var record = store.record(for: id), record.isActive else { return }
         waitingToRetry = waitingToRetry.filter { $0.recordID != id }
         for (key, taskID) in running where key.recordID == id {
@@ -290,6 +291,7 @@ public final class DownloadManager {
     ///   still taken for a while by a server that should not see it.
     public func resume(id: String, allowsCellular: Bool? = nil, token: String? = nil) {
         guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
+        stopHoldingProgress(of: id, keep: true)
         if let token, !token.isEmpty { tokens[id] = token }
         if record.parts == nil { record.parts = record.resolvedParts }
         let wasFailed = record.status == .failed
@@ -365,6 +367,7 @@ public final class DownloadManager {
     public var activeTransferCount: Int { running.count }
 
     private func stopTransfers(recordID: String) {
+        stopHoldingProgress(of: recordID, keep: false)
         for (key, taskID) in running where key.recordID == recordID {
             running.removeValue(forKey: key)
             if localTaskIDs.remove(taskID) == nil {
@@ -603,26 +606,56 @@ public final class DownloadManager {
 
     /// A transfer reports hundreds of times a second and every store
     /// change redraws each screen showing a download; a progress bar
-    /// needs a few a second. Finishing and failing are not throttled.
-    private var progressStoredAt: [String: Date] = [:]
+    /// needs a few a second. So a book's reports are held, and the latest
+    /// of each part stored at most every quarter second, the last one
+    /// too when none follows it. Finishing and failing are not held.
+    private var heldProgress: [PartKey: (written: Int64, expected: Int64?)] = [:]
+    /// Books whose progress was stored under a quarter second ago.
+    private var progressWindows: [String: Task<Void, Never>] = [:]
 
     private func updateProgress(_ key: PartKey, written: Int64, expected: Int64?) {
-        let now = Date()
-        if let stored = progressStoredAt[key.recordID], now.timeIntervalSince(stored) < 0.25 { return }
-        progressStoredAt[key.recordID] = now
-        guard var record = store.record(for: key.recordID) else { return }
+        heldProgress[key] = (written, expected)
+        if progressWindows[key.recordID] == nil { storeHeldProgress(of: key.recordID) }
+    }
+
+    private func storeHeldProgress(of recordID: String) {
+        guard writeHeldProgress(of: recordID) else { progressWindows[recordID] = nil; return }
+        progressWindows[recordID] = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            if !Task.isCancelled { self?.storeHeldProgress(of: recordID) }
+        }
+    }
+
+    /// The book's transfers stopped or start again: the next report is
+    /// stored at once, and what is held now is stored with `keep`, or
+    /// dropped where the bytes on record are about to be reset.
+    private func stopHoldingProgress(of recordID: String, keep: Bool) {
+        progressWindows.removeValue(forKey: recordID)?.cancel()
+        if keep { writeHeldProgress(of: recordID) } else { heldProgress = heldProgress.filter { $0.key.recordID != recordID } }
+    }
+
+    /// - Returns: whether anything was held.
+    @discardableResult
+    private func writeHeldProgress(of recordID: String) -> Bool {
+        let held = heldProgress.filter { $0.key.recordID == recordID }
+        guard !held.isEmpty else { return false }
+        heldProgress = heldProgress.filter { $0.key.recordID != recordID }
+        guard var record = store.record(for: recordID) else { return true }
         if record.parts == nil { record.parts = record.resolvedParts }
-        guard let position = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
-              var part = record.parts?[position]
-        else { return }
-        if part.totalBytes == nil, let expected, expected > 0 { part.totalBytes = expected }
-        let capped = part.totalBytes.map { min(written, $0) } ?? written
-        // Bytes shown only grow: a retry that starts over from zero leaves
-        // the bar where it was until it catches up.
-        part.downloadedBytes = max(part.downloadedBytes, max(capped, 0))
-        record.parts?[position] = part
+        for (key, report) in held {
+            guard let position = record.parts?.firstIndex(where: { $0.index == key.partIndex }),
+                  var part = record.parts?[position]
+            else { continue }
+            if part.totalBytes == nil, let expected = report.expected, expected > 0 { part.totalBytes = expected }
+            let capped = part.totalBytes.map { min(report.written, $0) } ?? report.written
+            // Bytes shown only grow: a retry that starts over from zero leaves
+            // the bar where it was until it catches up.
+            part.downloadedBytes = max(part.downloadedBytes, max(capped, 0))
+            record.parts?[position] = part
+        }
         record.recomputeBytes()
         store.upsert(record, persist: false)
+        return true
     }
 
     private func finish(_ key: PartKey, file: URL?, statusCode: Int?, responseBytes: Int64?, isLocal: Bool) {
