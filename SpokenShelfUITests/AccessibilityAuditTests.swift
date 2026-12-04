@@ -191,14 +191,14 @@ final class AccessibilityAuditTests: XCTestCase {
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         attach(app, "XXXL-Library")
-        // Six genres and six tags in force and no book: the sentence and
-        // the menu rows at their longest. The sentence runs past the
-        // screen and scrolls to its end clear of the mini player.
+        // Six genres and six tags in force and no book: the sentence at
+        // its longest. It runs past the screen and scrolls to its end
+        // clear of the mini player.
         let options = app.element("library.options")
         options.tap()
         app.menuItem("label == %@", "In Progress").tap()
-        app.tick("Genres", "Holiday", "Adventure", "Historical Fiction", "Humor", "Short Stories", "Thriller")
-        app.tick("Tags", "Book Club", "Kids", "Bedtime", "Christmas", "Regency", "Short")
+        app.tick("Genres", "Adventure", "Historical Fiction", "Holiday", "Humor", "Short Stories", "Thriller")
+        app.tick("Tags", "Bedtime", "Book Club", "Christmas", "Kids", "Regency", "Short")
         let sentence = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "No in progress books in Adventure, Historical Fiction")).firstMatch
         XCTAssertTrue(sentence.waitForExistence(timeout: 5))
         attach(app, "XXXL-Library-Filtered")
@@ -208,11 +208,19 @@ final class AccessibilityAuditTests: XCTestCase {
         // Back to the top, where the tab bar shows all its tabs again.
         for _ in 0..<3 { app.swipeDown(velocity: .slow) }
         options.tap()
-        let tags = app.menuItem("label BEGINSWITH %@", "Tags")
+        let tags = app.menuItem("label == %@", "Tags…")
         attach(app, "XXXL-Library-Menu")
         tags.tap()
+        XCTAssertTrue(app.buttons["All Tags"].waitForExistence(timeout: 5))
         attach(app, "XXXL-Library-Tags")
-        app.closeMenu()
+        // Far down the list, so the sheet is scrolled: a tick moves nothing.
+        let regency = app.pickerRow("Regency", in: "Tags")
+        let frame = regency.frame
+        regency.tap()
+        XCTAssertTrue(regency.wait(for: \.isSelected, toEqual: false, timeout: 5))
+        XCTAssertEqual(regency.frame, frame, "a tick in the scrolled list moves nothing")
+        attach(app, "XXXL-Library-Tags-Scrolled")
+        app.buttons["Done"].tap()
         app.tick("Genres", "All Genres")
         app.tick("Tags", "All Tags")
         options.tap()

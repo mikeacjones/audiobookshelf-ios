@@ -167,6 +167,7 @@ struct LibraryView: View {
     @Environment(LibraryCache.self) private var cache
     @Environment(Accounts.self) private var accounts
     @State private var options = LibraryOptions()
+    @State private var picking: LabelGroup?
 
     var body: some View {
         Group {
@@ -235,6 +236,13 @@ struct LibraryView: View {
         // it back.
         .onChange(of: [cache.genres, cache.tags]) { options = LibraryOptions.load(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
         .onChange(of: options) { _, new in new.save(libraryID: cache.selectedLibraryID, defaults: model.settingsDefaults) }
+        .sheet(item: $picking) { group in
+            LabelPicker(group: group, names: group == .genres ? cache.genres.names : cache.tags.names,
+                        saved: group == .genres ? $options.genres : $options.tags)
+                // Half height first, so the Library is seen changing above.
+                .presentationDetents([.medium, .large])
+                .themed()
+        }
     }
 
     private var filter: LibraryOptions.Filter { options.filter(showingWatch: model.showsWatchBooks) }
@@ -277,12 +285,8 @@ struct LibraryView: View {
                         if option != .onWatch || model.showsWatchBooks { Text(option.label).tag(option) }
                     }
                 }
-                if !cache.genres.names.isEmpty {
-                    labelMenu("Genres", systemImage: "theatermasks", names: cache.genres.names, inForce: genres, saved: \.genres)
-                }
-                if !cache.tags.names.isEmpty {
-                    labelMenu("Tags", systemImage: "tag", names: cache.tags.names, inForce: tags, saved: \.tags)
-                }
+                if !cache.genres.names.isEmpty { Button("Genres…", systemImage: "theatermasks") { picking = .genres } }
+                if !cache.tags.names.isEmpty { Button("Tags…", systemImage: "tag") { picking = .tags } }
             } else {
                 Text("Sorted by name")
             }
@@ -293,26 +297,56 @@ struct LibraryView: View {
         .accessibilityValue(([options.sort.label, filter.label] + genres + tags).joined(separator: ", "))
         .accessibilityIdentifier("library.options")
     }
+}
 
-    /// Genres or tags as a submenu of toggles that stays open while
-    /// ticking: choosing three is three taps. Its title names what is in
-    /// force, the group's name first so it is read however it is shortened.
-    private func labelMenu(_ title: String, systemImage: String, names: [String], inForce: [String],
-                           saved: WritableKeyPath<LibraryOptions, [String]>) -> some View {
-        Menu(inForce.isEmpty ? title : "\(title): \(inForce.joined(separator: ", "))", systemImage: systemImage) {
-            Group {
+private enum LabelGroup: String, Identifiable {
+    case genres = "Genres", tags = "Tags"
+    var id: Self { self }
+}
+
+/// Picks the genres or the tags the Books are narrowed to: a checklist
+/// in a sheet, which stays put while names are ticked and the Library
+/// updates behind it. A submenu could not: each tick rebuilt it and the
+/// system scrolled it elsewhere.
+private struct LabelPicker: View {
+    let group: LabelGroup
+    let names: [String]
+    /// The saved names, which may include some this library does not list.
+    @Binding var saved: [String]
+    @State private var text = ""
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let shown = names.filter { SearchIndex.matches(text, in: $0) }
+        NavigationStack {
+            ThemedList {
                 // Clears saved names this library does not list too.
-                Toggle("All \(title)", isOn: Binding(get: { inForce.isEmpty }, set: { _ in options[keyPath: saved] = [] }))
-                ForEach(names, id: \.self) { name in
-                    Toggle(name, isOn: Binding(get: { inForce.contains(name) }, set: { on in
-                        // The saved list, not the in-force one, so a name
-                        // this library does not list survives.
-                        if on { options[keyPath: saved].append(name) } else { options[keyPath: saved].removeAll { $0 == name } }
-                    }))
+                row("All \(group.rawValue)", isOn: !names.contains(where: saved.contains)) { saved = [] }
+                if shown.isEmpty { ContentUnavailableView.search(text: text) }
+                ForEach(shown, id: \.self) { name in
+                    row(name, isOn: saved.contains(name)) {
+                        if saved.contains(name) { saved.removeAll { $0 == name } } else { saved.append(name) }
+                    }
                 }
             }
-            .menuActionDismissBehavior(.disabled)
+            .searchable(text: $text)
+            .keepsNavigationBar()
+            .navigationTitle(group.rawValue)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
+    }
+
+    private func row(_ name: String, isOn: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack {
+                Text(name).themedText()
+                Spacer()
+                // Hidden, not removed, so a tick does not move the name.
+                Image(systemName: "checkmark").foregroundStyle(.tint).opacity(isOn ? 1 : 0).accessibilityHidden(true)
+            }
+        }
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -407,10 +441,9 @@ struct BooksCollection: View {
         CoverImageCache.shared.preload(ahead.compactMap { CoverRequest(item: $0, width: width, scale: displayScale) })
     }
 
-    // The empty message lies in the same, empty grid or list: swapping
-    // the container for it would close a menu open over the Library
-    // when a filter ticked there leaves no books. The padding: the scroll
-    // view is not inset for the mini player above a full-size tab bar.
+    // The empty message lies in the same, empty grid or list, so a long
+    // one scrolls. The padding: the scroll view is not inset for the mini
+    // player above a full-size tab bar.
     @ViewBuilder private var empty: some View {
         if books.isEmpty { ContentUnavailableView(emptyMessage, systemImage: "books.vertical").padding(.bottom, 48) }
     }

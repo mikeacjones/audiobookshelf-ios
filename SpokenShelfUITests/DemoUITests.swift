@@ -62,38 +62,45 @@ extension XCUIApplication {
 
     /// The item of the open menu whose label matches, scrolled into
     /// sight: a long menu, or any at the largest text sizes, runs to
-    /// several screens and lists only the items in sight. In an open
-    /// submenu, items scrolled under its title row (`header`) read as
-    /// hittable but a tap there closes the submenu.
-    func menuItem(_ format: String, _ label: String, below header: XCUIElement? = nil) -> XCUIElement {
+    /// several screens and lists only the items in sight.
+    func menuItem(_ format: String, _ label: String) -> XCUIElement {
         let item = buttons.matching(NSPredicate(format: format, label)).firstMatch
         for attempt in 0..<16 {
-            let top = header.map { $0.exists ? $0.frame.maxY : 0 } ?? 0
-            if item.exists && item.isHittable && item.frame.minY >= top { break }
-            if item.exists ? item.frame.minY < top : attempt >= 8 { swipeDown(velocity: .slow) } else { swipeUp(velocity: .slow) }
+            if item.exists && item.isHittable { break }
+            if item.exists ? item.frame.minY < 0 : attempt >= 8 { swipeDown(velocity: .slow) } else { swipeUp(velocity: .slow) }
         }
         return item
     }
 
-    /// Ticks names in the Library menu's Genres or Tags submenu, which
-    /// stays open meanwhile, then closes the menu.
-    func tick(_ group: String, _ names: String...) {
-        element("library.options").tap()
-        let header = menuItem("label BEGINSWITH %@", group)
-        header.tap()
-        for name in names { menuItem("label == %@", name, below: header).tap() }
-        closeMenu()
+    /// The row of the open Genres or Tags sheet with this name, scrolled
+    /// into sight between the sheet's title bar and its search field,
+    /// after a drag opens a half-height sheet fully. Down only when the
+    /// row is under the bar, so the sheet is scrolled and stays open. A
+    /// row not yet in the list is sought further down: pick in its order.
+    func pickerRow(_ name: String, in group: String) -> XCUIElement {
+        let row = buttons[name].firstMatch, bar = navigationBars[group], field = searchFields.firstMatch
+        for _ in 0..<16 {
+            let top = bar.frame.maxY, bottom = field.exists ? field.frame.minY : frame.maxY
+            if row.isHittable && row.frame.minY >= top && row.frame.maxY <= bottom { break }
+            if bar.frame.minY > frame.height / 4 {
+                let start = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+                start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -frame.height / 4)))
+            } else if row.exists && row.frame.minY < top {
+                swipeDown(velocity: .slow)
+            } else {
+                swipeUp(velocity: .slow)
+            }
+        }
+        return row
     }
 
-    /// Closes the Library's sort-and-filter menu over the grid if it is
-    /// open (its items are cells, and the grid has none) by tapping the
-    /// screen's left margin, which no menu covers, even at the largest
-    /// text sizes. The menu's button is no sign: it leaves the tree while
-    /// the menu is open, except in iPhone Duo's side rail.
-    func closeMenu() {
-        if cells.firstMatch.exists {
-            coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5)).tap()
-        }
+    /// Ticks or unticks names in the Library's Genres or Tags sheet, in
+    /// the list's order, then closes it.
+    func tick(_ group: String, _ names: String...) {
+        element("library.options").tap()
+        menuItem("label == %@", "\(group)…").tap()
+        for name in names { pickerRow(name, in: group).tap() }
+        buttons["Done"].tap()
     }
 }
 
@@ -1114,21 +1121,15 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("library.grid").exists)
     }
 
-    /// Several tags ticked in the sort-and-filter menu, without reopening
-    /// it, list the books with any of them, work with the filter, are
-    /// cleared by All Tags, and are kept across a relaunch.
+    /// Several tags ticked in the Tags sheet, which stays open while
+    /// ticking, list the books with any of them, work with the
+    /// filter, are cleared by All Tags, and are kept across a relaunch.
     func testLibraryFiltersBySeveralTagsWithTheFilterAndRemembersThem() {
         var app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         let options = app.element("library.options")
-        options.tap()
-        let header = app.menuItem("label BEGINSWITH %@", "Tags")
-        header.tap()
-        app.menuItem("label == %@", "Kids", below: header).tap()
-        XCTAssertTrue(app.buttons["Road Trip"].waitForExistence(timeout: 5), "the Tags menu stays open")
-        app.menuItem("label == %@", "Road Trip", below: header).tap()
-        app.closeMenu()
+        app.tick("Tags", "Kids", "Road Trip")
         XCTAssertTrue(options.waitForValue("Title, All, Kids, Road Trip", timeout: 5))
         XCTAssertTrue(app.element("book.li-the-adventures-of-tom-sawyer").waitForExistence(timeout: 5), "tagged Kids")
         XCTAssertTrue(app.element("book.li-the-hound-of-the-baskervilles").exists, "tagged Road Trip")
@@ -1138,17 +1139,26 @@ final class DemoUITests: XCTestCase {
         app.menuItem("label == %@", "In Progress").tap()
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids, Road Trip", timeout: 5))
         options.tap()
-        header.tap()
-        app.menuItem("label == %@", "Road Trip", below: header).tap()
-        XCTAssertFalse(header.waitForNonExistence(timeout: 2), "emptying the Library leaves the menu open")
-        app.closeMenu()
-        XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "the other tag is kept")
+        app.menuItem("label == %@", "Tags…").tap()
+        app.pickerRow("Road Trip", in: "Tags").tap()
+        // From full height, once to half and once away.
+        for _ in 0..<2 where app.navigationBars["Tags"].exists { app.navigationBars["Tags"].swipeDown() }
+        XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "kept on swiping the sheet away; the other tag is kept")
         XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
 
         app.tick("Tags", "All Tags")
         XCTAssertTrue(options.waitForValue("Title, In Progress", timeout: 5))
-        app.tick("Tags", "Road Trip", "Book Club")
+        app.tick("Tags", "Road Trip")
+        app.tick("Tags", "Book Club")
         XCTAssertTrue(options.waitForValue("Title, In Progress, Book Club, Road Trip", timeout: 5), "in the library's order, not the order ticked")
+        options.tap()
+        app.menuItem("label == %@", "Tags…").tap()
+        let field = app.searchFields.firstMatch
+        // On iPhone Duo the field is behind a Search button in the side rail.
+        if !field.waitForExistence(timeout: 2) { app.buttons.matching(NSPredicate(format: "label == 'Search' AND identifier != 'tab.search'")).firstMatch.tap() }
+        field.tap()
+        field.typeText("zzqx")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'No Results'")).firstMatch.waitForExistence(timeout: 5), "a search matching no tag says so")
 
         app.terminate()
         app = XCUIApplication.demo(["-demo-keep"])
@@ -1158,19 +1168,15 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.element("book.li-pride-and-prejudice").waitForExistence(timeout: 5))
     }
 
-    /// Several genres ticked in the sort-and-filter menu combine with the
-    /// filter and the tags as all-of, the row names what is ticked, and
-    /// they are offered only for books.
+    /// Several genres ticked in the Genres sheet combine with the filter
+    /// and the tags as all-of, the menu's items keep their plain titles
+    /// whatever is ticked, and they are offered only for books.
     func testLibraryFiltersBySeveralGenresWithTheFilterAndTheTags() {
         let app = launchHome()
         app.tab("Library").tap()
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         let options = app.element("library.options")
-        func row(_ group: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", group)).firstMatch }
-        options.tap()
-        XCTAssertEqual(row("Genres").label, "Genres")
-        app.closeMenu()
-        app.tick("Genres", "Romance", "Holiday")
+        app.tick("Genres", "Holiday", "Romance")
         options.tap()
         app.menuItem("label == %@", "In Progress").tap()
         app.tick("Tags", "Book Club")
@@ -1185,15 +1191,17 @@ final class DemoUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No in progress books in Holiday tagged Book Club or Kids."].waitForExistence(timeout: 5))
 
         options.tap()
-        XCTAssertTrue(row("Genres").waitForExistence(timeout: 5))
-        XCTAssertEqual(row("Genres").label, "Genres: Holiday", "the row names what is ticked")
-        XCTAssertEqual(row("Tags").label, "Tags: Book Club, Kids")
-        app.closeMenu()
+        XCTAssertTrue(app.buttons["Genres…"].waitForExistence(timeout: 5), "the items keep their plain titles with names ticked")
+        app.menuItem("label == %@", "Tags…").tap()
+        XCTAssertFalse(app.pickerRow("All Tags", in: "Tags").isSelected)
+        XCTAssertTrue(app.pickerRow("Book Club", in: "Tags").isSelected)
+        XCTAssertTrue(app.pickerRow("Kids", in: "Tags").isSelected)
+        app.buttons["Done"].tap()
 
         app.buttons["Series"].firstMatch.tap()
         options.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Sorted by name'")).firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(row("Genres").exists, "no Genres row outside Books")
+        XCTAssertFalse(app.buttons["Genres…"].exists, "no Genres outside Books")
     }
 
     func testSeriesDetailListsBooksInOrder() {
@@ -1408,3 +1416,4 @@ extension XCUIElement {
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
     }
 }
+
