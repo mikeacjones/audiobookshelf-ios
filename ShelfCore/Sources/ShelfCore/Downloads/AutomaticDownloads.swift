@@ -31,6 +31,27 @@ public enum NextInSeriesDownload: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+/// When a finished book's download is removed automatically.
+public enum RemoveFinished: String, CaseIterable, Codable, Sendable {
+    case never
+    case immediately
+    case afterOneDay
+    case afterSevenDays
+
+    public static let `default`: RemoveFinished = .afterOneDay
+
+    /// How long after the book was finished its files are kept, or nil to
+    /// keep them until the user removes them.
+    public var delay: TimeInterval? {
+        switch self {
+        case .never: return nil
+        case .immediately: return 0
+        case .afterOneDay: return 24 * 60 * 60
+        case .afterSevenDays: return 7 * 24 * 60 * 60
+        }
+    }
+}
+
 /// The downloads nobody asks for one at a time: a book is saved when it
 /// starts playing, the next book in its series follows once the listener
 /// is far enough in, neither starts when it would leave the device short
@@ -114,20 +135,53 @@ public final class AutomaticDownloads {
 
     // MARK: Removing finished books
 
-    /// When each finished book was finished, from the cache's progress.
-    public var finishedAt: [String: Date] {
-        var finished: [String: Date] = [:]
-        for (id, p) in cache.progress where p.isFinished {
-            finished[id] = Date(timeIntervalSince1970: Double(p.finishedAt ?? p.lastUpdate ?? 0) / 1000)
-        }
-        return finished
-    }
-
-    /// Removes the downloads of finished books whose delay has passed,
-    /// never the book loaded in the player. Returns the removed ids.
+    /// Removes the downloads of books finished since they were downloaded
+    /// once the rules' delay has passed, record and files together. The
+    /// app sweeps on launch and on returning to the foreground. Returns
+    /// the removed ids.
     @discardableResult
     public func removeFinished(loadedItemID: String?, now: Date = .now) -> [String] {
-        DownloadCleanup(store: store, policy: rules.removeFinished)
-            .sweep(finishedAt: finishedAt, loadedItemID: loadedItemID, now: now)
+        guard let delay = rules.removeFinished.delay else { return [] }
+        let due = finished(except: loadedItemID, onlyFinishedSinceDownloaded: true)
+            .filter { now.timeIntervalSince($0.finished) >= delay }
+            .map(\.id)
+        for id in due { store.remove(id: id) }
+        return due
+    }
+
+    /// The listener's own asking, when space is short: every finished
+    /// book's download goes now, whatever the delay and whenever it was
+    /// downloaded. Returns the removed ids, longest finished first.
+    @discardableResult
+    public func removeAllFinished(loadedItemID: String?) -> [String] {
+        let ids = finished(except: loadedItemID).map(\.id)
+        for id in ids { store.remove(id: id) }
+        return ids
+    }
+
+    /// Bytes `removeAllFinished` would free, for the offer's wording.
+    public func reclaimableBytes(loadedItemID: String?) -> Int64 {
+        finished(except: loadedItemID).reduce(0) { total, book in
+            guard let record = store.record(for: book.id) else { return total }
+            return total &+ store.bytesOnDisk(for: record)
+        }
+    }
+
+    /// Finished books with a download that is not still transferring (the
+    /// `DownloadManager`'s until it ends; a later sweep takes it), never
+    /// the book loaded in the player, longest finished first.
+    ///
+    /// - Parameter onlyFinishedSinceDownloaded: a book already finished
+    ///   when the listener asked for it (a whole series, to hear again)
+    ///   was downloaded to be kept, not cleared away at the next sweep.
+    private func finished(except loadedItemID: String?, onlyFinishedSinceDownloaded: Bool = false) -> [(id: String, finished: Date)] {
+        cache.progress
+            .compactMap { id, p -> (id: String, finished: Date)? in
+                guard p.isFinished, id != loadedItemID, let record = store.record(for: id), !record.isActive else { return nil }
+                let finished = Date(timeIntervalSince1970: Double(p.finishedAt ?? p.lastUpdate ?? 0) / 1000)
+                if onlyFinishedSinceDownloaded, finished <= record.startedAt { return nil }
+                return (id, finished)
+            }
+            .sorted { $0.finished != $1.finished ? $0.finished < $1.finished : $0.id < $1.id }
     }
 }

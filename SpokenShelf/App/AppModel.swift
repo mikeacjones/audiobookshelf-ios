@@ -1051,7 +1051,14 @@ final class AppModel {
         automaticDownloads.removeFinished(loadedItemID: player.loadedItem?.id)
     }
 
-    func finishedDownloadTimes() -> [String: Date] { automaticDownloads.finishedAt }
+    /// Bytes `removeAllFinishedDownloads` would free.
+    var reclaimableBytes: Int64 { automaticDownloads.reclaimableBytes(loadedItemID: player.loadedItem?.id) }
+
+    /// Makes room at the listener's asking: every finished book's
+    /// download goes now, whatever the delay, never the loaded book's.
+    func removeAllFinishedDownloads() {
+        automaticDownloads.removeAllFinished(loadedItemID: player.loadedItem?.id)
+    }
 
     // MARK: Server address
 
