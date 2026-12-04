@@ -191,6 +191,24 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.element("library.grid").waitForExistence(timeout: 10))
         capture(app, "04-Library-light")
 
+        // Two genres ticked in the half-height sheet, with the Library
+        // narrowed to their books above it. Both are the first rows of the
+        // list, so both ticks show above the search field on the shortest
+        // screen, nothing is scrolled and the sheet stays at half height.
+        app.element("library.options").tap()
+        app.menuItem("label == %@", "Genres…").tap()
+        XCTAssertTrue(app.navigationBars["Genres"].waitForExistence(timeout: 10), "the Genres sheet")
+        for genre in ["Adventure", "Children"] {
+            let row = app.buttons[genre].firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 5) && row.isHittable, "\(genre) is in sight")
+            row.tap()
+        }
+        capture(app, "05-Genres-light")
+        // Untick both: the options are saved and synced, and would narrow
+        // the Library in a later run.
+        app.buttons["All Genres"].firstMatch.tap()
+        app.buttons["Done"].firstMatch.tap()
+
         // A playlist, with its books.
         app.buttons["Lists"].firstMatch.tap()
         XCTAssertTrue(app.element("library.collections").waitForExistence(timeout: 10))
@@ -198,7 +216,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(playlist.waitForExistence(timeout: 10), "the playlist the server script made")
         playlist.tap()
         XCTAssertTrue(app.element("list.play").waitForExistence(timeout: 10))
-        capture(app, "06-Playlist-light")
+        capture(app, "07-Playlist-light")
 
         // Start again rather than back out, as below: on iPhone Duo some
         // of these screens have no back button to find.
@@ -208,7 +226,7 @@ final class ScreenshotTests: XCTestCase {
         open("Library", until: "library.scope", in: app)
         app.element("library.bookmarksButton").tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bookmark.row").firstMatch.waitForExistence(timeout: 10), "bookmarks from the server")
-        capture(app, "07-Bookmarks-light")
+        capture(app, "08-Bookmarks-light")
         app.terminate()
 
         // MARK: Dark
@@ -220,7 +238,7 @@ final class ScreenshotTests: XCTestCase {
         // Forced dark, so that only the dark themes are listed.
         app.element("appearance.mode").buttons["Dark"].tap()
         tile(app, "theme.dark.tokyoNight").tap()
-        capture(app, "08-Appearance-dark")
+        capture(app, "09-Appearance-dark")
         // Back to the system's own dark look for the two that follow.
         tile(app, "theme.dark.system").tap()
         app.terminate()
@@ -234,7 +252,7 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertTrue(app.element("library.series").waitForExistence(timeout: 10))
         app.staticTexts["Sherlock Holmes"].firstMatch.tap()
         XCTAssertTrue(app.element("series.primary").waitForExistence(timeout: 10))
-        capture(app, "05-Series-dark")
+        capture(app, "06-Series-dark")
         app.terminate()
 
         // The book last listened to, playing: the cover is at its full
