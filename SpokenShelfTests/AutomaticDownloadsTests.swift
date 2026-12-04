@@ -61,12 +61,13 @@ final class AutomaticDownloadsTests: XCTestCase {
     }
 
     /// A completed download of `id` with one small file on disk.
-    private func seedDownload(_ id: String) throws {
+    private func seedDownload(_ id: String, at downloaded: Date = Date(timeIntervalSince1970: 0),
+                              status: DownloadRecord.Status = .completed) throws {
         let part = DownloadPart(index: 1, fileName: "\(id).mp3", startOffset: 0, duration: 10, totalBytes: 100, downloadedBytes: 100,
                                 state: .complete, remoteURL: "https://example.com/\(id)", expectedBytes: 100)
         var record = DownloadRecord(id: id, title: "Book \(id)", author: "A", duration: 10, fileName: part.fileName,
-                                    remoteURL: part.remoteURL ?? "", totalBytes: nil, downloadedBytes: 0, status: .completed,
-                                    lastError: nil, startedAt: Date(timeIntervalSince1970: 0), completedAt: .now, parts: [part])
+                                    remoteURL: part.remoteURL ?? "", totalBytes: nil, downloadedBytes: 0, status: status,
+                                    lastError: nil, startedAt: downloaded, completedAt: .now, parts: [part])
         record.recomputeBytes()
         store.upsert(record)
         try Data(repeating: 0x5A, count: 100).write(to: store.localURL(for: part))
@@ -198,7 +199,6 @@ final class AutomaticDownloadsTests: XCTestCase {
         )
         try seedDownload("1"); try seedDownload("2"); try seedDownload("3")
 
-        XCTAssertEqual(rules.finishedAt["1"], twoDaysAgo)
         XCTAssertEqual(rules.removeFinished(loadedItemID: "3", now: now), ["1"], "past the delay and not loaded")
         XCTAssertNil(store.record(for: "1"))
         XCTAssertNotNil(store.record(for: "2"), "finished an hour ago: kept for a day")
@@ -219,5 +219,50 @@ final class AutomaticDownloadsTests: XCTestCase {
         try seedDownload("1")
         XCTAssertEqual(rules.removeFinished(loadedItemID: nil), [])
         XCTAssertNotNil(store.record(for: "1"))
+    }
+
+    func test_sevenDaysMeansSevenDays() throws {
+        let finishedAt = Date(timeIntervalSince1970: 2_000_000)
+        let rules = try makeRules(progress: [finished("1", at: finishedAt)], .init(onPlay: false, nextInSeries: .off, removeFinished: .afterSevenDays))
+        try seedDownload("1")
+        XCTAssertEqual(rules.removeFinished(loadedItemID: nil, now: finishedAt.addingTimeInterval(6 * 86400)), [])
+        XCTAssertEqual(rules.removeFinished(loadedItemID: nil, now: finishedAt.addingTimeInterval(7 * 86400)), ["1"])
+    }
+
+    /// A whole series downloaded to hear again: its books were finished
+    /// long ago, and must not be cleared away at the next sweep.
+    func test_aBookAlreadyFinishedWhenItWasDownloadedIsKept() throws {
+        let finishedAt = Date(timeIntervalSince1970: 1_000_000)
+        let downloaded = finishedAt.addingTimeInterval(90 * 24 * 3600)
+        let rules = try makeRules(progress: [finished("1", at: finishedAt)], .init(onPlay: false, nextInSeries: .off, removeFinished: .immediately))
+        try seedDownload("1", at: downloaded)
+        XCTAssertEqual(rules.removeFinished(loadedItemID: nil, now: downloaded.addingTimeInterval(30 * 24 * 3600)), [])
+        XCTAssertNotNil(store.record(for: "1"))
+    }
+
+    func test_aDownloadStillTransferringIsLeftToTheManager() throws {
+        let rules = try makeRules(progress: [finished("1", at: .distantPast)], .init(onPlay: false, nextInSeries: .off, removeFinished: .immediately))
+        try seedDownload("1", status: .downloading)
+        XCTAssertEqual(rules.removeFinished(loadedItemID: nil), [])
+        XCTAssertEqual(rules.removeAllFinished(loadedItemID: nil), [])
+        XCTAssertNotNil(store.record(for: "1"))
+    }
+
+    /// Making room is the listener's own asking: it takes every finished
+    /// book, longest finished first, whenever it was downloaded and
+    /// whatever the delay, but never the loaded book or an unfinished one.
+    func test_makingRoomTakesEveryFinishedBookButTheLoadedOne() throws {
+        let rules = try makeRules(books: ["old", "newer", "again", "loaded", "unfinished"], progress: [
+            finished("old", at: Date(timeIntervalSince1970: 100)), finished("newer", at: Date(timeIntervalSince1970: 200)),
+            finished("again", at: Date(timeIntervalSince1970: 300)), finished("loaded", at: Date(timeIntervalSince1970: 50)),
+        ])
+        for id in ["old", "newer", "loaded", "unfinished"] { try seedDownload(id) }
+        try seedDownload("again", at: Date(timeIntervalSince1970: 1000))
+        let finishedBytes = try ["old", "newer", "again"].reduce(Int64(0)) { try $0 + store.bytesOnDisk(for: XCTUnwrap(store.record(for: $1))) }
+        XCTAssertEqual(rules.reclaimableBytes(loadedItemID: "loaded"), finishedBytes)
+        XCTAssertEqual(rules.removeAllFinished(loadedItemID: "loaded"), ["old", "newer", "again"])
+        XCTAssertNotNil(store.record(for: "loaded"))
+        XCTAssertNotNil(store.record(for: "unfinished"))
+        XCTAssertEqual(rules.reclaimableBytes(loadedItemID: "loaded"), 0)
     }
 }

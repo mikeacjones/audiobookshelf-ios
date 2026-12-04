@@ -316,7 +316,7 @@ public final class WatchListening {
     /// watch's own sign-in; the phone is not involved.
     public func download(bookID: String) async {
         lastError = nil
-        if let record = downloads.record(for: bookID), record.status == .paused || record.status == .failed {
+        if let record = downloads.record(for: bookID), record.isResumable {
             log.record("Download resumed: \(record.title)")
             transfers[bookID] = (Date(), 0)
             downloadManager.resume(id: bookID)

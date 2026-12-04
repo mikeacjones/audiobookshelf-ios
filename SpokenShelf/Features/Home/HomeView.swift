@@ -184,7 +184,7 @@ struct HomeSections {
         // In progress: started, not finished, not hidden; newest first.
         let inProgress = books
             .compactMap { book -> (LibraryItem, Int64)? in
-                guard let p = progress[book.id], !p.isFinished, p.effectiveProgress > 0 || p.currentTime > 0,
+                guard let p = progress[book.id], p.isStarted,
                       p.hideFromContinueListening != true else { return nil }
                 return (book, p.lastUpdate ?? 0)
             }

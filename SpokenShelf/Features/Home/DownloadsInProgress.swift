@@ -23,7 +23,7 @@ struct DownloadsInProgress: Equatable {
     var isEmpty: Bool { records.isEmpty }
 
     var state: State {
-        if records.contains(where: { $0.status == .downloading || $0.status == .queued }) { return .downloading }
+        if records.contains(where: \.isActive) { return .downloading }
         return records.contains { $0.status == .failed } ? .failed : .paused
     }
 
@@ -168,8 +168,6 @@ private struct DownloadRow: View {
     /// When anything last came in for this book, as seen from here.
     @State private var lastMoved = Date()
 
-    private var isMoving: Bool { record.status == .downloading || record.status == .queued }
-
     var body: some View {
         // At the accessibility sizes the text needs the row's whole
         // width, so the buttons go beneath it.
@@ -191,15 +189,15 @@ private struct DownloadRow: View {
             .accessibilityValue("\(Int((record.progress * 100).rounded())) percent")
             HStack(spacing: Spacing.m) {
                 Button {
-                    if isMoving { model.pauseDownload(id: record.id) } else { model.resumeDownload(id: record.id) }
+                    if record.isActive { model.pauseDownload(id: record.id) } else { model.resumeDownload(id: record.id) }
                 } label: {
-                    Image(systemName: isMoving ? "pause.circle" : (record.status == .failed ? "arrow.clockwise.circle" : "play.circle"))
+                    Image(systemName: record.isActive ? "pause.circle" : (record.status == .failed ? "arrow.clockwise.circle" : "play.circle"))
                         .font(.title2)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .accessibilityLabel(isMoving ? "Pause \(record.title)" : (record.status == .failed ? "Try \(record.title) again" : "Resume \(record.title)"))
+                .accessibilityLabel(record.isActive ? "Pause \(record.title)" : (record.status == .failed ? "Try \(record.title) again" : "Resume \(record.title)"))
                 .accessibilityIdentifier("downloads.toggle")
                 Button(role: .destructive) { model.cancelDownload(record.id) } label: {
                     Image(systemName: "xmark.circle")

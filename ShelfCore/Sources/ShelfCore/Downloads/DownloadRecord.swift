@@ -90,6 +90,8 @@ public struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
 
     public var isActive: Bool { status == .downloading || status == .queued }
 
+    public var isResumable: Bool { status == .paused || status == .failed }
+
     /// The book's size as the server reported it, when every file's size
     /// is known.
     public var expectedTotalBytes: Int64? {

@@ -55,7 +55,7 @@ public final class DownloadStore {
 
     public var active: [DownloadRecord] {
         records.values
-            .filter { $0.status == .downloading || $0.status == .queued }
+            .filter(\.isActive)
             .sorted { $0.startedAt < $1.startedAt }
     }
 

@@ -119,10 +119,7 @@ enum LibraryQuery {
         let filtered: [LibraryItem]
         switch filter {
         case .all: filtered = books
-        case .inProgress: filtered = books.filter { p in
-            guard let p = progress[p.id] else { return false }
-            return !p.isFinished && (p.effectiveProgress > 0 || p.currentTime > 0)
-        }
+        case .inProgress: filtered = books.filter { progress[$0.id]?.isStarted == true }
         case .notStarted: filtered = books.filter { b in
             guard let p = progress[b.id] else { return true }
             return !p.isFinished && p.effectiveProgress == 0 && p.currentTime == 0
