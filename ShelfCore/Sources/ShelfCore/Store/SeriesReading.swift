@@ -36,10 +36,7 @@ public struct SeriesReading {
     public func isFinished(_ book: LibraryItem) -> Bool { progress[book.id]?.isFinished == true }
 
     /// Begun and not finished.
-    public func isStarted(_ book: LibraryItem) -> Bool {
-        guard let p = progress[book.id], !p.isFinished else { return false }
-        return p.effectiveProgress > 0 || p.currentTime > 0
-    }
+    public func isStarted(_ book: LibraryItem) -> Bool { progress[book.id]?.isStarted == true }
 
     // MARK: What comes next
 

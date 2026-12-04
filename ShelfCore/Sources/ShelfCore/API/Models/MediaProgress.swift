@@ -54,6 +54,10 @@ public struct MediaProgress: Decodable, Hashable, Identifiable, Sendable {
         if duration > 0 { return min(max(currentTime / duration, 0), 1) }
         return min(max(progress, 0), 1)
     }
+
+    /// Begun and not finished: what Continue Listening, the In Progress
+    /// filter and a series' next book go by.
+    public var isStarted: Bool { !isFinished && (effectiveProgress > 0 || currentTime > 0) }
 }
 
 /// Payload to PATCH /api/me/progress/:libraryItemId
