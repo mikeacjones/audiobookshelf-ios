@@ -268,10 +268,10 @@ extension DemoCatalog {
         ]
     }
 
-    func seriesJSON(name: String, books: [(book: Book, sequence: String)], includeBooks: Bool) -> JSON {
+    func seriesJSON(name: String, books: [(book: Book, sequence: String)]) -> JSON {
         let added = books.map { $0.book.addedAt.demoMillis }.min() ?? 0
         let updated = books.map { updatedAt(of: $0.book) }.max() ?? 0
-        var json: JSON = [
+        return [
             "id": Self.seriesID(name),
             "name": name,
             "nameIgnorePrefix": Self.ignoringPrefix(name),
@@ -280,10 +280,6 @@ extension DemoCatalog {
             "updatedAt": updated,
             "libraryId": Self.bookLibraryID,
         ]
-        if includeBooks {
-            json["books"] = books.map { minifiedItem($0.book) }
-        }
-        return json
     }
 
     func authorJSON(name: String, books: [Book]) -> JSON {

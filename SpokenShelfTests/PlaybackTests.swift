@@ -54,7 +54,6 @@ final class PlaybackSessionDecodingTests: XCTestCase {
         let sess = try JSONDecoder().decode(PlaybackSession.self, from: json)
         XCTAssertEqual(sess.audioTracks.count, 0)
         XCTAssertNil(sess.chapters)
-        XCTAssertNil(sess.coverPath)
     }
 }
 
@@ -67,7 +66,7 @@ final class BookChapterTests: XCTestCase {
 
 final class StartSessionRequestTests: XCTestCase {
     func test_encodes_expected_fields() throws {
-        let req = StartSessionRequest.ios(deviceId: "dev-123", version: "0.1.0")
+        let req = StartSessionRequest.ios(deviceId: "dev-123")
         let data = try JSONEncoder().encode(req)
         let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let device = obj?["deviceInfo"] as? [String: Any]

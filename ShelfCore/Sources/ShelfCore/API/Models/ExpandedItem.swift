@@ -4,12 +4,10 @@ import Foundation
 /// Shape is a superset of LibraryItem; we only decode the extra pieces we need
 /// here and ignore the common metadata.
 public struct ExpandedItemResponse: Decodable, Sendable {
-    public let id: String
     public let media: ExpandedMedia
 }
 
 public struct ExpandedMedia: Decodable, Sendable {
-    public let id: String
     public let chapters: [BookChapter]?
     public let duration: Double?
     /// One entry per audio file, in playback order.

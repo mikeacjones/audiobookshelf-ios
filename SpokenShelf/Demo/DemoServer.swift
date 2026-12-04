@@ -36,7 +36,7 @@ enum DemoServer {
     /// `/public/session/:id/track/:index`. Nil for any other URL.
     static func localFileURL(for url: URL) -> URL? {
         guard DemoMode.isDemoURL(url) else { return nil }
-        return audioFile(segments: segments(of: url))?.url
+        return audioFile(segments: segments(of: url))
     }
 
     // MARK: - Routing
@@ -83,7 +83,6 @@ enum DemoServer {
         ("GET", "api/libraries", { _, _ in libraries() }),
         ("GET", "api/libraries/:id", { _, p in library(p[0]) }),
         ("GET", "api/libraries/:id/items", { r, p in libraryItems(r, p[0]) }),
-        ("GET", "api/libraries/:id/series", { r, p in series(r, p[0]) }),
         ("GET", "api/libraries/:id/authors", { _, p in authors(p[0]) }),
         ("GET", "api/libraries/:id/narrators", { _, p in narrators(p[0]) }),
         ("GET", "api/libraries/:id/collections", { r, p in lists(r, p[0], playlists: false) }),
@@ -95,7 +94,6 @@ enum DemoServer {
         ("PATCH", "api/playlists/:id", { r, p in updateList(r, p[0], playlist: true) }),
         ("DELETE", "api/playlists/:id", { _, p in deleteList(p[0], playlist: true) }),
         ("GET", "api/libraries/:id/filterdata", { _, p in filterData(p[0]) }),
-        ("GET", "api/libraries/:id/personalized", { r, p in personalized(r, p[0]) }),
         ("GET", "api/libraries/:id/search", { r, p in search(r, p[0]) }),
 
         ("GET", "api/items/:id", { r, p in item(r, p[0]) }),
@@ -400,34 +398,6 @@ enum DemoServer {
         }
     }
 
-    private static func series(_ r: Request, _ libraryID: String) -> DemoResponse {
-        guard let lib = findLibrary(libraryID) else { return .notFound }
-        let limit = max(0, r.int("limit") ?? 0)
-        let page = max(0, r.int("page") ?? 0)
-        let desc = r.flag("desc")
-        var all = lib.mediaType == "book" ? catalog.allSeries() : []
-        switch r.query["sort"] {
-        case "numBooks": all.sort { $0.books.count < $1.books.count }
-        case "addedAt": all.sort { ($0.books.map { $0.book.addedAt }.min() ?? .distantPast) < ($1.books.map { $0.book.addedAt }.min() ?? .distantPast) }
-        case "totalDuration": all.sort { $0.books.reduce(0) { $0 + catalog.duration(of: $1.book) } < $1.books.reduce(0) { $0 + catalog.duration(of: $1.book) } }
-        default: all.sort { compare($0.name, $1.name) == .orderedAscending }
-        }
-        if desc { all.reverse() }
-        let total = all.count
-        let slice = limit > 0 ? Array(all[min(page * limit, total)..<min(page * limit + limit, total)]) : all
-        var json: [String: Any] = [
-            "results": slice.map { catalog.seriesJSON(name: $0.name, books: $0.books, includeBooks: true) },
-            "total": total,
-            "limit": limit,
-            "page": page,
-            "sortDesc": desc,
-            "minified": r.flag("minified"),
-            "include": r.query["include"] ?? "",
-        ]
-        if let sort = r.query["sort"] { json["sortBy"] = sort }
-        return .json(json)
-    }
-
     private static func authors(_ libraryID: String) -> DemoResponse {
         guard let lib = findLibrary(libraryID) else { return .notFound }
         let all = lib.mediaType == "book" ? catalog.allAuthors() : []
@@ -559,83 +529,6 @@ enum DemoServer {
         ])
     }
 
-    private static func personalized(_ r: Request, _ libraryID: String) -> DemoResponse {
-        guard let lib = findLibrary(libraryID) else { return .notFound }
-        guard lib.mediaType == "book" else { return .json([Any]()) }
-        let limit = max(1, r.int("limit") ?? 10)
-        let (progress, hiddenSeries) = store.read { ($0.progress, $0.hiddenSeries) }
-        var shelves: [[String: Any]] = []
-
-        func shelf(_ id: String, _ label: String, _ key: String, _ type: String, _ entities: [Any], total: Int) {
-            guard !entities.isEmpty else { return }
-            shelves.append(["id": id, "label": label, "labelStringKey": key, "type": type, "entities": entities, "total": total])
-        }
-
-        let inProgress = progress.values
-            .filter { !$0.isFinished && !$0.hideFromContinueListening && ($0.currentTime > 0 || $0.progress > 0) }
-            .sorted { $0.lastUpdate > $1.lastUpdate }
-            .compactMap { catalog.book(id: $0.libraryItemId) }
-        shelf("continue-listening", "Continue Listening", "LabelContinueListening", "book",
-              inProgress.prefix(limit).map { catalog.minifiedItem($0) }, total: inProgress.count)
-
-        // The first unstarted book of each series the user has finished a
-        // book in, unless a book of that series is already in progress.
-        var nextInSeries: [(book: DemoCatalog.Book, series: String, lastUpdate: Int64)] = []
-        for s in catalog.allSeries() where !hiddenSeries.contains(DemoCatalog.seriesID(s.name)) {
-            let states = s.books.map { progress[$0.book.id] }
-            guard !states.contains(where: { $0.map { !$0.isFinished } ?? false }),
-                  let last = states.compactMap({ $0?.lastUpdate }).max(),
-                  let next = s.books.first(where: { progress[$0.book.id] == nil })
-            else { continue }
-            nextInSeries.append((next.book, s.name, last))
-        }
-        nextInSeries.sort { $0.lastUpdate > $1.lastUpdate }
-        shelf("continue-series", "Continue Series", "LabelContinueSeries", "book",
-              nextInSeries.prefix(limit).map { entry -> [String: Any] in
-                  var item = catalog.minifiedItem(entry.book, seriesFor: entry.series)
-                  item["prevBookInProgressLastUpdate"] = entry.lastUpdate
-                  return item
-              }, total: nextInSeries.count)
-
-        let recent = catalog.books.sorted { $0.addedAt > $1.addedAt }
-        shelf("recently-added", "Recently Added", "LabelRecentlyAdded", "book",
-              recent.prefix(limit).map { catalog.minifiedItem($0) }, total: recent.count)
-
-        let recentSeries = catalog.allSeries().sorted {
-            ($0.books.map(\.book.addedAt).max() ?? .distantPast) > ($1.books.map(\.book.addedAt).max() ?? .distantPast)
-        }
-        shelf("recent-series", "Recent Series", "LabelRecentSeries", "series",
-              recentSeries.prefix(limit).map { catalog.seriesJSON(name: $0.name, books: $0.books, includeBooks: true) }, total: recentSeries.count)
-
-        // Stable "random" order so screenshots and tests are repeatable.
-        let discover = catalog.books
-            .filter { progress[$0.id] == nil }
-            .sorted { stableHash($0.id) < stableHash($1.id) }
-        shelf("discover", "Discover", "LabelDiscover", "book",
-              discover.prefix(limit).map { catalog.minifiedItem($0) }, total: discover.count)
-
-        let finished = progress.values
-            .filter(\.isFinished)
-            .sorted { ($0.finishedAt ?? 0) > ($1.finishedAt ?? 0) }
-            .compactMap { catalog.book(id: $0.libraryItemId) }
-        shelf("listen-again", "Listen Again", "LabelListenAgain", "book",
-              finished.prefix(limit).map { catalog.minifiedItem($0) }, total: finished.count)
-
-        let authors = catalog.allAuthors().sorted {
-            ($0.books.map(\.addedAt).min() ?? .distantPast) > ($1.books.map(\.addedAt).min() ?? .distantPast)
-        }
-        shelf("newest-authors", "Newest Authors", "LabelNewestAuthors", "authors",
-              authors.prefix(limit).map { catalog.authorJSON(name: $0.name, books: $0.books) }, total: authors.count)
-
-        return .json(shelves)
-    }
-
-    private static func stableHash(_ s: String) -> UInt64 {
-        var h: UInt64 = 0xcbf29ce484222325
-        for b in s.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-        return h
-    }
-
     private static func fold(_ s: String) -> String {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "en_US_POSIX"))
     }
@@ -660,7 +553,7 @@ enum DemoServer {
             "tags": [Any](),
             "genres": genres.keys.sorted().prefix(limit).map { ["name": $0, "numItems": genres[$0]?.count ?? 0] },
             "series": series.prefix(limit).map {
-                ["series": catalog.seriesJSON(name: $0.name, books: $0.books, includeBooks: false),
+                ["series": catalog.seriesJSON(name: $0.name, books: $0.books),
                  "books": $0.books.map { catalog.minifiedItem($0.book) }]
             },
             "authors": authors.prefix(limit).map { catalog.authorJSON(name: $0.name, books: $0.books) },
@@ -735,18 +628,14 @@ enum DemoServer {
         return DemoResponse(status: 200, headers: ["Content-Type": "image/jpeg", "Content-Length": String(data.count)], body: data)
     }
 
-    private struct AudioFile {
-        let url: URL
-    }
-
     /// Resolves the audio paths the server hands out to a bundled file.
-    private static func audioFile(segments s: [String]) -> AudioFile? {
+    private static func audioFile(segments s: [String]) -> URL? {
         if s.count >= 5, s[0] == "api", s[1] == "items", s[3] == "file",
            s.count == 5 || (s.count == 6 && s[5] == "download"),
            let book = catalog.book(id: s[2]),
            let file = catalog.files(of: book).first(where: { $0.ino == s[4] }),
            let url = catalog.audioURL(key: file.key) {
-            return AudioFile(url: url)
+            return url
         }
         if s.count == 5, s[0] == "public", s[1] == "session", s[3] == "track",
            let index = Int(s[4]),
@@ -754,14 +643,14 @@ enum DemoServer {
            let book = catalog.book(id: itemID),
            let file = catalog.files(of: book).first(where: { $0.index == index }),
            let url = catalog.audioURL(key: file.key) {
-            return AudioFile(url: url)
+            return url
         }
         return nil
     }
 
     /// Serves a bundled audio file, honouring a single `Range: bytes=a-b`.
     private static func serveAudio(_ r: Request) -> DemoResponse {
-        guard let file = audioFile(segments: r.segments), let data = try? Data(contentsOf: file.url, options: .mappedIfSafe) else {
+        guard let file = audioFile(segments: r.segments), let data = try? Data(contentsOf: file, options: .mappedIfSafe) else {
             return .notFound
         }
         var headers = ["Content-Type": "audio/mp4", "Accept-Ranges": "bytes"]

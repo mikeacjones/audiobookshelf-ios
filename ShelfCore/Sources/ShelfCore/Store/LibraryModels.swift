@@ -76,9 +76,3 @@ public struct LibrarySnapshot: Sendable {
     public var progress: [String: MediaProgress] = [:]
     public var syncStates: [String: LibrarySyncState] = [:]
 }
-
-extension Library {
-    public init(id: String, name: String, mediaType: String, displayOrder: Int?) {
-        self.init(id: id, name: name, mediaType: mediaType, icon: nil, displayOrder: displayOrder, settings: nil, createdAt: nil)
-    }
-}

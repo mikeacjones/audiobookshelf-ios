@@ -204,12 +204,6 @@ public struct APIClient: Sendable {
         let req = try request("DELETE", path: path, query: [], body: nil)
         _ = try await send(req) as EmptyResponse
     }
-
-    public func postVoid<B: Encodable>(_ path: String, body: B, query: [URLQueryItem] = []) async throws {
-        let data = try encoder.encode(body)
-        let req = try request("POST", path: path, query: query, body: data)
-        _ = try await send(req) as EmptyResponse
-    }
 }
 
 public struct EmptyResponse: Decodable, Sendable {}

@@ -4,7 +4,6 @@ import Foundation
 public struct MeResponse: Decodable, Sendable {
     public let id: String
     public let username: String
-    public let type: String?
     public let mediaProgress: [MediaProgress]?
     public var bookmarks: [Bookmark]? = nil
     /// Series the user removed from Continue Series. The server takes a

@@ -96,7 +96,6 @@ public struct LocalSessionsResponse: Decodable, Sendable {
     public struct Result: Decodable, Sendable {
         public let id: String
         public let success: Bool
-        public let error: String?
     }
     public let results: [Result]
 }
@@ -106,7 +105,6 @@ public struct LocalSessionsResponse: Decodable, Sendable {
 public struct ServerSession: Decodable, Sendable {
     public let id: String
     public let timeListening: Double?
-    public let currentTime: Double?
     /// When the session began, in milliseconds, by the server's clock.
     public let startedAt: Int64?
 }

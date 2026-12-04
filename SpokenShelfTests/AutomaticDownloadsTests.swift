@@ -45,7 +45,7 @@ final class AutomaticDownloadsTests: XCTestCase {
         progress: [MediaProgress] = [],
         _ rules: AutomaticDownloads.Rules = .init(onPlay: false, nextInSeries: .off, removeFinished: .never)
     ) throws -> AutomaticDownloads {
-        try database.replaceLibraries([Library(id: "lib", name: "Books", mediaType: "book", icon: nil, displayOrder: 1, settings: nil, createdAt: nil)])
+        try database.replaceLibraries([Library(id: "lib", name: "Books", mediaType: "book", displayOrder: 1)])
         try database.upsertBooks(ids.map { book($0) })
         try database.replaceSeries(libraryID: "lib", [
             SeriesEntry(id: "s", libraryId: "lib", name: "S", nameIgnorePrefix: nil, addedAt: nil,

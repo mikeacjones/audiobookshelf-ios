@@ -106,7 +106,7 @@ final class DemoServerTests: XCTestCase {
         XCTAssertEqual(libraries.filter { !$0.isPodcast }.map(\.id), [libraryID])
 
         let podcastID = try XCTUnwrap(libraries.first(where: \.isPodcast)?.id)
-        let podcastItems = try await service.items(libraryId: podcastID)
+        let podcastItems = try await service.itemsPage(libraryId: podcastID, limit: 100, page: 0)
         XCTAssertEqual(podcastItems.total, 0)
     }
 
@@ -114,7 +114,7 @@ final class DemoServerTests: XCTestCase {
         var seen: [String] = []
         var page = 0
         while true {
-            let resp = try await service.items(libraryId: libraryID, limit: 7, page: page)
+            let resp = try await service.itemsPage(libraryId: libraryID, limit: 7, page: page, sort: "media.metadata.title", desc: false)
             XCTAssertEqual(resp.total, 40)
             XCTAssertEqual(resp.limit, 7)
             XCTAssertEqual(resp.page, page)
@@ -127,32 +127,32 @@ final class DemoServerTests: XCTestCase {
         XCTAssertEqual(seen.count, 40)
         XCTAssertEqual(Set(seen).count, 40, "no book appears on two pages")
 
-        let all = try await service.items(libraryId: libraryID, limit: 0)
+        let all = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "media.metadata.title", desc: false)
         XCTAssertEqual(all.results.count, 40, "limit 0 returns everything")
         XCTAssertEqual(all.results.map(\.id), seen, "pages concatenate to the unpaged order")
     }
 
     func test_itemsSortOrders() async throws {
-        let byTitle = try await service.items(libraryId: libraryID, limit: 0).results.map(\.title)
+        let byTitle = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "media.metadata.title", desc: false).results.map(\.title)
         XCTAssertEqual(byTitle.first, "A Christmas Carol")
         XCTAssertEqual(byTitle, byTitle.sorted { $0.compare($1, options: [.caseInsensitive, .diacriticInsensitive, .numeric]) == .orderedAscending })
 
-        let desc = try await service.items(libraryId: libraryID, limit: 0, desc: true).results.map(\.title)
+        let desc = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "media.metadata.title", desc: true).results.map(\.title)
         XCTAssertEqual(desc, byTitle.reversed())
 
-        let newest = try await service.items(libraryId: libraryID, limit: 3, sort: "addedAt", desc: true).results
+        let newest = try await service.itemsPage(libraryId: libraryID, limit: 3, page: 0).results
         XCTAssertEqual(newest.first?.id, "li-a-christmas-carol")
         XCTAssertEqual(newest.map(\.addedAt), newest.map(\.addedAt).sorted(by: >))
 
-        let byAuthor = try await service.items(libraryId: libraryID, limit: 0, sort: "media.metadata.authorName").results
+        let byAuthor = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "media.metadata.authorName", desc: false).results
         XCTAssertEqual(byAuthor.first?.authorName, "Agatha Christie")
 
-        let byDuration = try await service.items(libraryId: libraryID, limit: 0, sort: "media.duration").results.map(\.duration)
+        let byDuration = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "media.duration", desc: false).results.map(\.duration)
         XCTAssertEqual(byDuration, byDuration.sorted())
 
         // As the real server: "updatedAt" is not an order it knows, and
         // it answers in its default one, by title.
-        let byUpdate = try await service.items(libraryId: libraryID, limit: 0, sort: "updatedAt").results.map(\.title)
+        let byUpdate = try await service.itemsPage(libraryId: libraryID, limit: 0, page: 0, sort: "updatedAt", desc: false).results.map(\.title)
         XCTAssertEqual(byUpdate, byTitle)
     }
 
@@ -181,19 +181,10 @@ final class DemoServerTests: XCTestCase {
         XCTAssertEqual(emma.shownTags, ["Book Club", "To Listen"])
     }
 
-    func test_seriesAreOrderedBySequence() async throws {
-        let series = try await service.series(libraryId: libraryID)
-        let oz = try XCTUnwrap(series.first { $0.name == "Oz" })
-        XCTAssertEqual(oz.books?.map(\.seriesName), ["Oz #1", "Oz #2", "Oz #2.5", "Oz #3"])
-        let holmes = try XCTUnwrap(series.first { $0.name == "Sherlock Holmes" })
-        XCTAssertEqual(holmes.bookCount, 6)
-        XCTAssertEqual(series.count, 7)
-    }
-
     func test_collectionsAuthorsNarratorsAndFilterData() async throws {
-        let collections = try await service.collections(libraryId: libraryID)
+        let collections = try await service.lists(.collection, libraryID: libraryID)
         XCTAssertEqual(collections.count, 2)
-        XCTAssertTrue(collections.allSatisfy { $0.bookCount >= 5 })
+        XCTAssertTrue(collections.allSatisfy { $0.bookIDs.count >= 5 })
 
         let (_, authorsData, _) = try await send("GET", "/api/libraries/\(libraryID)/authors")
         let authors = try XCTUnwrap(try jsonObject(authorsData)["authors"] as? [[String: Any]])
@@ -208,21 +199,6 @@ final class DemoServerTests: XCTestCase {
         let filter = try jsonObject(filterData)
         XCTAssertEqual(filter["bookCount"] as? Int, 40)
         XCTAssertFalse((filter["genres"] as? [String] ?? []).isEmpty)
-    }
-
-    func test_personalizedShelves() async throws {
-        let shelves = try await service.personalized(libraryId: libraryID)
-        let ids = shelves.map(\.id)
-        XCTAssertEqual(ids.first, "continue-listening")
-        let continuing = try XCTUnwrap(shelves.first { $0.id == "continue-listening" }?.bookEntities)
-        XCTAssertEqual(continuing.map(\.id), ["li-pride-and-prejudice", "li-the-adventures-of-sherlock-holmes"])
-        let nextInSeries = try XCTUnwrap(shelves.first { $0.id == "continue-series" }?.bookEntities)
-        XCTAssertEqual(nextInSeries.map(\.id), ["li-the-marvelous-land-of-oz"])
-        XCTAssertNotNil(shelves.first { $0.id == "recent-series" }?.seriesEntities?.first?.books)
-        XCTAssertEqual(Set(shelves.first { $0.id == "listen-again" }?.bookEntities?.map(\.id) ?? []),
-                       ["li-a-study-in-scarlet", "li-the-wonderful-wizard-of-oz"])
-        XCTAssertTrue(ids.contains("recently-added"))
-        XCTAssertTrue(ids.contains("discover"))
     }
 
     func test_searchFoldsCaseAndDiacritics() async throws {

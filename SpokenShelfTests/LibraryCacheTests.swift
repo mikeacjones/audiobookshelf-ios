@@ -766,7 +766,7 @@ final class LibraryQueryTests: XCTestCase {
     /// finished book counts as begun.
     func test_aFinishedBookStandsAsBegun() throws {
         let database = try LibraryDatabase.temporary()
-        try database.replaceLibraries([Library(id: "l", name: "Books", mediaType: "book", icon: nil, displayOrder: 1, settings: nil, createdAt: nil)])
+        try database.replaceLibraries([Library(id: "l", name: "Books", mediaType: "book", displayOrder: 1)])
         try database.upsertBooks([book("1", "A")])
         try database.upsertProgress([progress("1", time: 100, finished: true)], replacingAll: true)
         let local = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

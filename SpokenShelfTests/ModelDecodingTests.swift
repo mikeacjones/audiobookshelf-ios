@@ -135,22 +135,6 @@ final class ModelDecodingTests: XCTestCase {
         XCTAssertEqual(me.progressByItem["def"]?.isFinished, true)
     }
 
-    func test_personalized_shelf_decodes() throws {
-        let json = """
-        {
-          "id": "continue-listening",
-          "label": "Continue Listening",
-          "labelStringKey": "LabelContinueListening",
-          "type": "book",
-          "entities": []
-        }
-        """
-        let shelf = try decode(PersonalizedShelf.self, from: json)
-        XCTAssertEqual(shelf.label, "Continue Listening")
-        XCTAssertTrue(shelf.isBookShelf)
-        XCTAssertNotNil(shelf.entities)
-    }
-
     func test_collections_response_decodes_paginated_envelope() throws {
         let json = """
         {"results": [{
@@ -160,24 +144,7 @@ final class ModelDecodingTests: XCTestCase {
         """
         let resp = try decode(CollectionsResponse.self, from: json)
         XCTAssertEqual(resp.results.first?.name, "Sci-Fi Epics")
-        XCTAssertEqual(resp.results.first?.bookCount, 0)
-        XCTAssertEqual(resp.total, 1)
-    }
-
-    func test_personalized_shelf_skips_non_book_entities() throws {
-        let json = """
-        {
-          "id": "newest-authors",
-          "label": "Newest Authors",
-          "type": "authors",
-          "total": 1,
-          "entities": [{"id": "a1", "name": "Some Author"}]
-        }
-        """
-        let shelf = try decode(PersonalizedShelf.self, from: json)
-        XCTAssertEqual(shelf.type, "authors")
-        XCTAssertFalse(shelf.isBookShelf)
-        XCTAssertNil(shelf.entities, "Non-book shelves should not expose entities")
+        XCTAssertEqual(resp.results.first?.books?.count, 0)
     }
 }
 

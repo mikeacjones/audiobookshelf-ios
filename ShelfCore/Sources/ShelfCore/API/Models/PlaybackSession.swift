@@ -3,20 +3,12 @@ import Foundation
 /// Response from POST /api/items/:id/play
 public struct PlaybackSession: Decodable, Sendable {
     public let id: String
-    public let userId: String?
-    public let libraryId: String?
     public let libraryItemId: String
-    public let bookId: String?
-    public let mediaType: String?
-    public let displayTitle: String
-    public let displayAuthor: String?
-    public let coverPath: String?
     public let duration: Double
     public let playMethod: Int
     public let chapters: [BookChapter]?
     public let audioTracks: [AudioTrack]
     public let currentTime: Double?
-    public let startTime: Double?
     public let startedAt: Int64?
     public let serverVersion: String?
 
@@ -97,14 +89,14 @@ public struct StartSessionRequest: Encodable, Sendable {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     }
 
-    public static func ios(deviceId: String, version: String = StartSessionRequest.appVersion, model: String = "iPhone") -> StartSessionRequest {
+    public static func ios(deviceId: String) -> StartSessionRequest {
         StartSessionRequest(
             deviceInfo: .init(
                 deviceId: deviceId,
                 clientName: "SpokenShelf",
-                clientVersion: version,
+                clientVersion: appVersion,
                 manufacturer: "Apple",
-                model: model
+                model: "iPhone"
             ),
             supportedMimeTypes: ["audio/mp4", "audio/mpeg", "audio/x-m4a", "audio/aac"],
             mediaPlayer: "avfoundation",

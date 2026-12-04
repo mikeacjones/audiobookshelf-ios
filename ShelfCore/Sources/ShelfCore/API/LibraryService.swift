@@ -16,22 +16,6 @@ public struct LibraryService: Sendable {
         return resp.libraries.sorted { ($0.displayOrder ?? 0) < ($1.displayOrder ?? 0) }
     }
 
-    public func personalized(libraryId: String) async throws -> [PersonalizedShelf] {
-        try await client.get("/api/libraries/\(libraryId)/personalized")
-    }
-
-    public func items(libraryId: String, limit: Int = 100, page: Int = 0, sort: String = "media.metadata.title", desc: Bool = false) async throws -> PagedLibraryItemsResponse {
-        try await client.get(
-            "/api/libraries/\(libraryId)/items",
-            query: [
-                URLQueryItem(name: "limit", value: String(limit)),
-                URLQueryItem(name: "page", value: String(page)),
-                URLQueryItem(name: "sort", value: sort),
-                URLQueryItem(name: "desc", value: desc ? "1" : "0"),
-            ]
-        )
-    }
-
     /// One page of a library's items, minified (no chapters or files).
     /// Newest added first unless asked otherwise. `sort` must be a key
     /// the server orders by ("addedAt", "media.metadata.title",
@@ -62,20 +46,15 @@ public struct LibraryService: Sendable {
         return resp.mediaProgress
     }
 
-    public func search(libraryId: String, query: String, limit: Int = 12) async throws -> LibrarySearchResponse {
+    public func search(libraryId: String, query: String) async throws -> LibrarySearchResponse {
         try await client.get(
             "/api/libraries/\(libraryId)/search",
-            query: [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: String(limit))]
+            query: [URLQueryItem(name: "q", value: query), URLQueryItem(name: "limit", value: "12")]
         )
     }
 
     public func batchUpdateProgress(_ updates: [MediaProgressBatchUpdate]) async throws {
         _ = try await client.patch("/api/me/progress/batch/update", body: updates) as EmptyResponse
-    }
-
-    public func collections(libraryId: String) async throws -> [AbsCollection] {
-        let resp: CollectionsResponse = try await client.get("/api/libraries/\(libraryId)/collections")
-        return resp.results
     }
 
     // MARK: Lists (playlists and collections)
@@ -84,7 +63,8 @@ public struct LibraryService: Sendable {
     public func lists(_ kind: BookList.Kind, libraryID: String) async throws -> [ServerList] {
         switch kind {
         case .collection:
-            return try await collections(libraryId: libraryID).map {
+            let response: CollectionsResponse = try await client.get("/api/libraries/\(libraryID)/collections")
+            return response.results.map {
                 ServerList(id: $0.id, name: $0.name, description: $0.description, bookIDs: ($0.books ?? []).map(\.id), createdAt: $0.createdAt)
             }
         case .playlist:
@@ -145,14 +125,6 @@ public struct LibraryService: Sendable {
 
     public func deleteList(_ kind: BookList.Kind, id: String) async throws {
         try await client.delete(kind == .collection ? "/api/collections/\(id)" : "/api/playlists/\(id)")
-    }
-
-    public func series(libraryId: String) async throws -> [AbsSeries] {
-        let resp: SeriesResponse = try await client.get(
-            "/api/libraries/\(libraryId)/series",
-            query: [URLQueryItem(name: "limit", value: "500")]
-        )
-        return resp.results
     }
 
     public func item(id: String, expanded: Bool = true) async throws -> LibraryItem {
@@ -244,9 +216,9 @@ public struct LibraryService: Sendable {
 
     /// The user's most recent listening sessions as the server holds
     /// them, newest first.
-    public func recentSessions(limit: Int = 50) async throws -> [ServerSession] {
+    public func recentSessions() async throws -> [ServerSession] {
         let response: ServerSessionsResponse = try await client.get(
-            "/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: String(limit))]
+            "/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")]
         )
         return response.sessions
     }

@@ -81,7 +81,7 @@ final class LiveServerTests: XCTestCase {
     private func allBooks(_ service: LibraryService) async throws -> [ShelfCore.LibraryItem] {
         var books: [ShelfCore.LibraryItem] = []
         for library in try await service.libraries() where library.mediaType == "book" {
-            books += try await service.items(libraryId: library.id, limit: 500).results
+            books += try await service.itemsPage(libraryId: library.id, limit: 500, page: 0, sort: "media.metadata.title", desc: false).results
         }
         return books
     }
