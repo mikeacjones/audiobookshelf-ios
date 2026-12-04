@@ -139,12 +139,11 @@ final class DownloadManagerTests: XCTestCase {
 
     private func waitUntil(
         _ what: String,
-        timeout: TimeInterval = 2,
         file: StaticString = #filePath,
         line: UInt = #line,
         _ condition: () -> Bool
     ) async {
-        let deadline = Date().addingTimeInterval(timeout)
+        let deadline = Date().addingTimeInterval(2)
         while !condition() {
             if Date() > deadline {
                 XCTFail("Timed out waiting for \(what)", file: file, line: line)
@@ -154,10 +153,10 @@ final class DownloadManagerTests: XCTestCase {
         }
     }
 
-    private func item(_ id: String, title: String = "Book") throws -> ShelfCore.LibraryItem {
+    private func item(_ id: String) throws -> ShelfCore.LibraryItem {
         let object: [String: Any] = [
             "id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
-            "media": ["id": "m-\(id)", "metadata": ["title": title], "duration": 100],
+            "media": ["id": "m-\(id)", "metadata": ["title": "Book"], "duration": 100],
         ]
         return try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
     }

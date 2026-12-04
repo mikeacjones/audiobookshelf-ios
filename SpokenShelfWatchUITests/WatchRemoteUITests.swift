@@ -37,7 +37,6 @@ final class WatchRemoteUITests: XCTestCase {
     func testShelfListsWhatThePhonePublishedInItsSections() {
         XCTAssertTrue(app.buttons["watch.shelf.book.island"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["Up Next"].exists)
-        XCTAssertTrue(app.staticTexts["In Progress"].exists || app.buttons["watch.shelf.book.pride"].exists)
         XCTAssertTrue(app.buttons["watch.shelf.book.pride"].exists)
     }
 

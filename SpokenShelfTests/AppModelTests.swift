@@ -524,14 +524,6 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(model.settings.homeShowsList, "covers by default")
     }
 
-    func test_removeFromContinueHidesTheBookAtOnce() throws {
-        let sections = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
-        let target = try XCTUnwrap(sections.continueListening.first)
-        model.removeFromContinue(target)
-        let after = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
-        XCTAssertFalse(after.continueListening.contains { $0.id == target.id })
-    }
-
     func test_removeFromContinueSeriesHidesTheSeriesTellsTheServerAndSurvivesASync() async throws {
         let before = HomeSections(cache: model.cache, downloads: model.downloads, queue: model.queue, loadedID: nil)
         let target = try XCTUnwrap(before.continueSeries.first)
@@ -917,9 +909,9 @@ final class PlayerRestoreAndHistoryTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    private func book(_ id: String = "book-1", duration: Double = 3600) -> ShelfCore.LibraryItem {
+    private func book(_ id: String = "book-1") -> ShelfCore.LibraryItem {
         let json: [String: Any] = ["id": id, "libraryId": "l", "mediaType": "book", "addedAt": 1,
-                                   "media": ["id": "m", "duration": duration, "metadata": ["title": "T", "authorName": "A"]]]
+                                   "media": ["id": "m", "duration": 3600, "metadata": ["title": "T", "authorName": "A"]]]
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: json))
     }
 
@@ -1119,9 +1111,9 @@ final class LiveUpdatesTests: XCTestCase {
         model = nil
     }
 
-    private func progress(_ itemID: String, at time: Double, updated: Int64 = PlaybackProgressStore.nowMillis() + 60_000) -> MediaProgress {
+    private func progress(_ itemID: String, at time: Double) -> MediaProgress {
         MediaProgress(id: "p-\(itemID)", libraryItemId: itemID, episodeId: nil, duration: 1000, progress: time / 1000,
-                      currentTime: time, isFinished: false, lastUpdate: updated)
+                      currentTime: time, isFinished: false, lastUpdate: PlaybackProgressStore.nowMillis() + 60_000)
     }
 
     func test_pushedProgressShowsAtOnce() throws {

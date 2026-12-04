@@ -89,9 +89,7 @@ final class ServerAddressTests: XCTestCase {
     func test_customHeadersGoOnEveryAPIRequestAndNeverInTheURL() async throws {
         OfflineURLProtocol.statusCode = 200
         OfflineURLProtocol.responseBody = Data(#"{"libraries":[]}"#.utf8)
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [OfflineURLProtocol.self]
-        var client = APIClient(baseURL: URL(string: "https://example.com")!, token: "t", session: URLSession(configuration: config),
+        var client = APIClient(baseURL: URL(string: "https://example.com")!, token: "t", session: stubSession(),
                                decoder: JSONDecoder(), encoder: JSONEncoder())
         client.extraHeaders = ["X-Proxy-Key": "secret-value"]
         let _: LibrariesResponse = try await client.get("/api/libraries")

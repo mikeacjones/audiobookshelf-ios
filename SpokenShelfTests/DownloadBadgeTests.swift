@@ -7,8 +7,8 @@ import XCTest
 /// VoiceOver, and drawn (a picture is written for a person to look at).
 @MainActor
 final class DownloadBadgeTests: XCTestCase {
-    private func record(_ id: String, _ status: DownloadRecord.Status, done: Int64 = 0, of total: Int64? = 100) -> DownloadRecord {
-        DownloadRecord(id: id, title: id, author: "", duration: 60, fileName: "a.m4a", remoteURL: "https://x/a", totalBytes: total,
+    private func record(_ id: String, _ status: DownloadRecord.Status, done: Int64 = 0) -> DownloadRecord {
+        DownloadRecord(id: id, title: id, author: "", duration: 60, fileName: "a.m4a", remoteURL: "https://x/a", totalBytes: 100,
                        downloadedBytes: done, status: status, lastError: nil, startedAt: Date(), completedAt: nil)
     }
 
@@ -82,8 +82,5 @@ final class DownloadBadgeTests: XCTestCase {
         renderer.scale = 3
         let image = try XCTUnwrap(renderer.uiImage)
         XCTAssertGreaterThan(image.size.width, 600)
-        if let path = ProcessInfo.processInfo.environment["BADGE_PICTURE"] {
-            try image.pngData()?.write(to: URL(fileURLWithPath: path))
-        }
     }
 }

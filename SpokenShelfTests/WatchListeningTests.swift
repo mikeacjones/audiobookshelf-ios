@@ -257,9 +257,7 @@ final class WatchListeningTests: XCTestCase {
     /// A book already finished when it was put on the watch is there to
     /// be heard again, not to be cleared away the moment it arrives.
     func test_aBookAlreadyFinishedWhenItWasPutOnTheWatchIsKept() async throws {
-        let id = try await firstBookID()
-        await listening.download(bookID: id)
-        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        let id = try await downloadedBook()
         listening.removeFinished([id])
         listening.removeFinished([id])
         XCTAssertEqual(listening.state(of: id), .downloaded, "finished before it ever arrived: kept, however often it is looked at")
@@ -271,9 +269,7 @@ final class WatchListeningTests: XCTestCase {
     }
 
     func test_finishedBooksLeaveTheWatchWhenThePolicySaysSo() async throws {
-        let id = try await firstBookID()
-        await listening.download(bookID: id)
-        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        let id = try await downloadedBook()
 
         listening.storagePolicy.removesFinished = false
         listening.removeFinished([id])
@@ -419,9 +415,7 @@ final class WatchListeningTests: XCTestCase {
     }
 
     func test_theLogGivesADownloadsSizeAsStorageDoes() async throws {
-        let id = try await firstBookID()
-        await listening.download(bookID: id)
-        await eventually("the book downloads") { listening.state(of: id) == .downloaded }
+        let id = try await downloadedBook()
         listening.downloadsChanged()
         XCTAssertTrue(logContains("\(WatchStorageReport.size(listening.storageReport.usedBytes)) in "),
                       listening.log.entries.map(\.text).joined(separator: "\n"))

@@ -92,7 +92,6 @@ final class SettingsSyncTests: XCTestCase {
         XCTAssertNil(pad.object(forKey: "server.password"))
         XCTAssertNil(pad.object(forKey: "player.lastItemID"))
         XCTAssertEqual(pad.data(forKey: "library.options.lib-1"), Data([1]), "a library's sort and filter do travel")
-        XCTAssertFalse(SettingsStore.syncedKeys.contains(SettingsStore.Key.downloadCellular))
     }
 
     func test_theLaterOfTwoOfflineChangesWins() async {

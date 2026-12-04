@@ -4,8 +4,8 @@ import XCTest
 
 @MainActor
 final class PositionHistoryTests: XCTestCase {
-    private func makeHistory(now: @escaping () -> Date = Date.init) throws -> PositionHistory {
-        PositionHistory(database: try LibraryDatabase.temporary(), now: now)
+    private func makeHistory() throws -> PositionHistory {
+        PositionHistory(database: try LibraryDatabase.temporary())
     }
 
     /// A time stamped as playback stops can be a moment ahead of the clock
