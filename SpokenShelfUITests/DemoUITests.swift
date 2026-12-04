@@ -1141,8 +1141,9 @@ final class DemoUITests: XCTestCase {
         options.tap()
         app.menuItem("label == %@", "Tags…").tap()
         app.pickerRow("Road Trip", in: "Tags").tap()
-        // From full height, once to half and once away.
-        for _ in 0..<2 where app.navigationBars["Tags"].exists { app.navigationBars["Tags"].swipeDown() }
+        // From full height, once to half and once away; a swipe that
+        // lands while the sheet still moves can leave it up.
+        for _ in 0..<4 where !app.navigationBars["Tags"].waitForNonExistence(timeout: 1) { app.navigationBars["Tags"].swipeDown() }
         XCTAssertTrue(options.waitForValue("Title, In Progress, Kids", timeout: 5), "kept on swiping the sheet away; the other tag is kept")
         XCTAssertTrue(app.staticTexts["No in progress books tagged Kids."].waitForExistence(timeout: 5))
 
