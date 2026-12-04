@@ -31,8 +31,7 @@ public actor LibrarySync {
         public var booksDeleted = 0
         /// The user as the server had them at the end of the sync:
         /// progress, bookmarks, hidden series, permissions. Asked for
-        /// once and handed on, where the progress and the user used to
-        /// be two requests for the same list.
+        /// once and handed on.
         public var user: MeResponse?
         /// Whether the sync stored anything differently: books written
         /// or removed, or other libraries, series, authors, lists or
