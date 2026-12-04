@@ -517,7 +517,7 @@ struct StorageView: View {
 
     var body: some View {
         let summary = downloads.storageSummary()
-        let reclaimable = model.reclaimableBytes
+        let reclaimable = model.automaticDownloads.reclaimableBytes(loadedItemID: model.player.loadedItem?.id)
         let playing = model.playingFromFiles
         let deletable = summary.books.filter { $0.id != playing }
         let chosen = deletable.filter { selection.contains($0.id) }
@@ -528,7 +528,7 @@ struct StorageView: View {
                 if let free = summary.freeBytes { LabeledContent("Free on iPhone", value: Self.bytes(free)) }
                 if reclaimable > 0 {
                     Button("Remove Finished Books (\(Self.bytes(reclaimable)))") {
-                        model.removeAllFinishedDownloads()
+                        model.automaticDownloads.removeAllFinished(loadedItemID: model.player.loadedItem?.id)
                     }
                 }
             }

@@ -334,10 +334,10 @@ private struct DownloadRow: View {
                     Text(record?.lastError ?? "Download failed")
                 } else if record == nil, model.lowStorageBlocked.contains(item.id) {
                     Text("Not enough space to download automatically")
-                    let reclaimable = model.reclaimableBytes
+                    let reclaimable = model.automaticDownloads.reclaimableBytes(loadedItemID: model.player.loadedItem?.id)
                     if reclaimable > 0 {
                         Button("Remove Finished Books (\(StorageView.bytes(reclaimable)))") {
-                            model.removeAllFinishedDownloads()
+                            model.automaticDownloads.removeAllFinished(loadedItemID: model.player.loadedItem?.id)
                             model.download(item)
                         }
                         .fontWeight(.semibold)
