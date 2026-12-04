@@ -601,17 +601,14 @@ public final class DownloadManager {
         return "Bearer \(tokens[key.recordID] ?? token)"
     }
 
-    /// When each book's progress last went into the store. A transfer
-    /// reports every 64 KB or so, hundreds of times a second on fast
-    /// Wi-Fi, and each change to the store redraws every screen showing
-    /// a download (on the watch, also its storage report): a few a
-    /// second is all a progress bar needs.
+    /// A transfer reports hundreds of times a second and every store
+    /// change redraws each screen showing a download; a progress bar
+    /// needs a few a second. Finishing and failing are not throttled.
     private var progressStoredAt: [String: Date] = [:]
-    private static let progressInterval: TimeInterval = 0.25
 
     private func updateProgress(_ key: PartKey, written: Int64, expected: Int64?) {
         let now = Date()
-        if let stored = progressStoredAt[key.recordID], now.timeIntervalSince(stored) < Self.progressInterval { return }
+        if let stored = progressStoredAt[key.recordID], now.timeIntervalSince(stored) < 0.25 { return }
         progressStoredAt[key.recordID] = now
         guard var record = store.record(for: key.recordID) else { return }
         if record.parts == nil { record.parts = record.resolvedParts }
