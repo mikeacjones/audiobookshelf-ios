@@ -9,7 +9,7 @@ final class RecentSearches {
     private let defaults: UserDefaults
     private let key = "search.recent"
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: UserDefaults) { self.defaults = defaults }
 
     var items: [String] { defaults.stringArray(forKey: key) ?? [] }
 

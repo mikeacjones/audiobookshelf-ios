@@ -7,7 +7,7 @@ import SwiftUI
 /// tick never describes an address that has since changed.
 struct ConnectionTest: View {
     let address: String
-    var headers: [String: String] = [:]
+    let headers: [String: String]
     /// Distinguishes the buttons for tests and VoiceOver.
     let identifier: String
 

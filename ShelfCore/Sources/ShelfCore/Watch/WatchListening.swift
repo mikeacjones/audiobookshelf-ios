@@ -396,10 +396,6 @@ public final class WatchListening {
 
     // MARK: Playback
 
-    public func canPlay(bookID: String) -> Bool {
-        downloads.isComplete(bookID)
-    }
-
     /// Plays a downloaded book on this watch. Returns false, with
     /// `lastError` set, when it cannot: the book is not here, or the
     /// listener cancelled when asked where to play.

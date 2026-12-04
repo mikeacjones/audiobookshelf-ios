@@ -35,8 +35,6 @@ final class SettingsStore {
         static let headphonePresses = "settings.v2.headphonePresses"
         static let limitLockScreenControls = "settings.v2.limitLockScreenControls"
         static let autoDownload = "settings.v2.autoDownload"
-        /// The on/off switch this setting used to be; read once, as "80% Through".
-        static let autoDownloadNext = "settings.v2.autoDownloadNext"
         static let nextInSeriesDownload = "settings.v2.nextInSeriesDownload"
         static let downloadCellular = "settings.v2.downloadCellular"
         static let removeFinished = "settings.v2.removeFinished"
@@ -135,7 +133,7 @@ final class SettingsStore {
     var autoSleepStart: Int { didSet { store(autoSleepStart, Key.autoSleepStart) } }
     var autoSleepEnd: Int { didSet { store(autoSleepEnd, Key.autoSleepEnd) } }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults) {
         self.defaults = defaults
         func int(_ key: String, _ fallback: Int) -> Int { defaults.object(forKey: key) as? Int ?? fallback }
         func bool(_ key: String, _ fallback: Bool) -> Bool { defaults.object(forKey: key) as? Bool ?? fallback }
@@ -156,7 +154,7 @@ final class SettingsStore {
         skipForwardInterval = int(Key.skipForward, 30)
         smartRewind = bool(Key.smartRewind, true)
         rememberSpeedPerBook = bool(Key.rememberSpeedPerBook, true)
-        defaultSpeed = Self.clampSpeed(double(Key.defaultSpeed, 1.0))
+        defaultSpeed = PlaybackSpeed.clamp(double(Key.defaultSpeed, 1.0))
         scrubberScope = string(Key.scrubberScope).flatMap(ScrubberScope.init(rawValue:)) ?? .chapter
         speedAdjustedTime = bool(Key.speedAdjustedTime, false)
         continueToNextInSeries = bool(Key.continueSeries, true)
@@ -166,9 +164,7 @@ final class SettingsStore {
         headphonePresses = string(Key.headphonePresses).flatMap(HeadphonePresses.init(rawValue:)) ?? .skip
         limitLockScreenControls = bool(Key.limitLockScreenControls, false)
         autoDownload = bool(Key.autoDownload, true)
-        // The earlier on/off switch downloaded at 80%, so "on" carries over as that.
-        nextInSeriesDownload = string(Key.nextInSeriesDownload).flatMap(NextInSeriesDownload.init(rawValue:))
-            ?? (bool(Key.autoDownloadNext, false) ? .atEighty : .off)
+        nextInSeriesDownload = string(Key.nextInSeriesDownload).flatMap(NextInSeriesDownload.init(rawValue:)) ?? .off
         downloadOverCellular = bool(Key.downloadCellular, false)
         removeFinished = string(Key.removeFinished).flatMap(RemoveFinished.init(rawValue:)) ?? .afterOneDay
         sleepTimerMinutes = int(Key.sleepMinutes, 30)
@@ -180,8 +176,6 @@ final class SettingsStore {
         autoSleepStart = int(Key.autoSleepStart, 22 * 60)
         autoSleepEnd = int(Key.autoSleepEnd, 6 * 60)
     }
-
-    static func clampSpeed(_ speed: Double) -> Double { PlaybackSpeed.clamp(speed) }
 
     private func store(_ value: Any, _ key: String) {
         // A value just read from the defaults is already there.
@@ -198,43 +192,41 @@ final class SettingsStore {
     func reload() {
         let fresh = SettingsStore(defaults: defaults)
         isReloading = true
-        if !Self.equal(appearance, fresh.appearance) { appearance = fresh.appearance }
-        if !Self.equal(lightThemeID, fresh.lightThemeID) { lightThemeID = fresh.lightThemeID }
-        if !Self.equal(darkThemeID, fresh.darkThemeID) { darkThemeID = fresh.darkThemeID }
-        if !Self.equal(fontChoice, fresh.fontChoice) { fontChoice = fresh.fontChoice }
-        if !Self.equal(homeLayout, fresh.homeLayout) { homeLayout = fresh.homeLayout }
-        if !Self.equal(homeShowsFinished, fresh.homeShowsFinished) { homeShowsFinished = fresh.homeShowsFinished }
-        if !Self.equal(homeShowsList, fresh.homeShowsList) { homeShowsList = fresh.homeShowsList }
-        if !Self.equal(skipBackInterval, fresh.skipBackInterval) { skipBackInterval = fresh.skipBackInterval }
-        if !Self.equal(skipForwardInterval, fresh.skipForwardInterval) { skipForwardInterval = fresh.skipForwardInterval }
-        if !Self.equal(smartRewind, fresh.smartRewind) { smartRewind = fresh.smartRewind }
-        if !Self.equal(rememberSpeedPerBook, fresh.rememberSpeedPerBook) { rememberSpeedPerBook = fresh.rememberSpeedPerBook }
-        if !Self.equal(defaultSpeed, fresh.defaultSpeed) { defaultSpeed = fresh.defaultSpeed }
-        if !Self.equal(scrubberScope, fresh.scrubberScope) { scrubberScope = fresh.scrubberScope }
-        if !Self.equal(speedAdjustedTime, fresh.speedAdjustedTime) { speedAdjustedTime = fresh.speedAdjustedTime }
-        if !Self.equal(continueToNextInSeries, fresh.continueToNextInSeries) { continueToNextInSeries = fresh.continueToNextInSeries }
-        if !Self.equal(resumeOnCarPlay, fresh.resumeOnCarPlay) { resumeOnCarPlay = fresh.resumeOnCarPlay }
-        if !Self.equal(lockScreenScrubbing, fresh.lockScreenScrubbing) { lockScreenScrubbing = fresh.lockScreenScrubbing }
-        if !Self.equal(lockScreenButtons, fresh.lockScreenButtons) { lockScreenButtons = fresh.lockScreenButtons }
-        if !Self.equal(headphonePresses, fresh.headphonePresses) { headphonePresses = fresh.headphonePresses }
-        if !Self.equal(limitLockScreenControls, fresh.limitLockScreenControls) { limitLockScreenControls = fresh.limitLockScreenControls }
-        if !Self.equal(autoDownload, fresh.autoDownload) { autoDownload = fresh.autoDownload }
-        if !Self.equal(nextInSeriesDownload, fresh.nextInSeriesDownload) { nextInSeriesDownload = fresh.nextInSeriesDownload }
-        if !Self.equal(downloadOverCellular, fresh.downloadOverCellular) { downloadOverCellular = fresh.downloadOverCellular }
-        if !Self.equal(removeFinished, fresh.removeFinished) { removeFinished = fresh.removeFinished }
-        if !Self.equal(sleepTimerMinutes, fresh.sleepTimerMinutes) { sleepTimerMinutes = fresh.sleepTimerMinutes }
-        if !Self.equal(sleepTimerFade, fresh.sleepTimerFade) { sleepTimerFade = fresh.sleepTimerFade }
-        if !Self.equal(shakeToExtend, fresh.shakeToExtend) { shakeToExtend = fresh.shakeToExtend }
-        if !Self.equal(sleepChime, fresh.sleepChime) { sleepChime = fresh.sleepChime }
-        if !Self.equal(sleepRewind, fresh.sleepRewind) { sleepRewind = fresh.sleepRewind }
-        if !Self.equal(autoSleepTimer, fresh.autoSleepTimer) { autoSleepTimer = fresh.autoSleepTimer }
-        if !Self.equal(autoSleepStart, fresh.autoSleepStart) { autoSleepStart = fresh.autoSleepStart }
-        if !Self.equal(autoSleepEnd, fresh.autoSleepEnd) { autoSleepEnd = fresh.autoSleepEnd }
+        if appearance != fresh.appearance { appearance = fresh.appearance }
+        if lightThemeID != fresh.lightThemeID { lightThemeID = fresh.lightThemeID }
+        if darkThemeID != fresh.darkThemeID { darkThemeID = fresh.darkThemeID }
+        if fontChoice != fresh.fontChoice { fontChoice = fresh.fontChoice }
+        if homeLayout != fresh.homeLayout { homeLayout = fresh.homeLayout }
+        if homeShowsFinished != fresh.homeShowsFinished { homeShowsFinished = fresh.homeShowsFinished }
+        if homeShowsList != fresh.homeShowsList { homeShowsList = fresh.homeShowsList }
+        if skipBackInterval != fresh.skipBackInterval { skipBackInterval = fresh.skipBackInterval }
+        if skipForwardInterval != fresh.skipForwardInterval { skipForwardInterval = fresh.skipForwardInterval }
+        if smartRewind != fresh.smartRewind { smartRewind = fresh.smartRewind }
+        if rememberSpeedPerBook != fresh.rememberSpeedPerBook { rememberSpeedPerBook = fresh.rememberSpeedPerBook }
+        if defaultSpeed != fresh.defaultSpeed { defaultSpeed = fresh.defaultSpeed }
+        if scrubberScope != fresh.scrubberScope { scrubberScope = fresh.scrubberScope }
+        if speedAdjustedTime != fresh.speedAdjustedTime { speedAdjustedTime = fresh.speedAdjustedTime }
+        if continueToNextInSeries != fresh.continueToNextInSeries { continueToNextInSeries = fresh.continueToNextInSeries }
+        if resumeOnCarPlay != fresh.resumeOnCarPlay { resumeOnCarPlay = fresh.resumeOnCarPlay }
+        if lockScreenScrubbing != fresh.lockScreenScrubbing { lockScreenScrubbing = fresh.lockScreenScrubbing }
+        if lockScreenButtons != fresh.lockScreenButtons { lockScreenButtons = fresh.lockScreenButtons }
+        if headphonePresses != fresh.headphonePresses { headphonePresses = fresh.headphonePresses }
+        if limitLockScreenControls != fresh.limitLockScreenControls { limitLockScreenControls = fresh.limitLockScreenControls }
+        if autoDownload != fresh.autoDownload { autoDownload = fresh.autoDownload }
+        if nextInSeriesDownload != fresh.nextInSeriesDownload { nextInSeriesDownload = fresh.nextInSeriesDownload }
+        if downloadOverCellular != fresh.downloadOverCellular { downloadOverCellular = fresh.downloadOverCellular }
+        if removeFinished != fresh.removeFinished { removeFinished = fresh.removeFinished }
+        if sleepTimerMinutes != fresh.sleepTimerMinutes { sleepTimerMinutes = fresh.sleepTimerMinutes }
+        if sleepTimerFade != fresh.sleepTimerFade { sleepTimerFade = fresh.sleepTimerFade }
+        if shakeToExtend != fresh.shakeToExtend { shakeToExtend = fresh.shakeToExtend }
+        if sleepChime != fresh.sleepChime { sleepChime = fresh.sleepChime }
+        if sleepRewind != fresh.sleepRewind { sleepRewind = fresh.sleepRewind }
+        if autoSleepTimer != fresh.autoSleepTimer { autoSleepTimer = fresh.autoSleepTimer }
+        if autoSleepStart != fresh.autoSleepStart { autoSleepStart = fresh.autoSleepStart }
+        if autoSleepEnd != fresh.autoSleepEnd { autoSleepEnd = fresh.autoSleepEnd }
         isReloading = false
         onChange?()
     }
-
-    private static func equal<T: Equatable>(_ a: T, _ b: T) -> Bool { a == b }
 
     /// The settings that follow the listener to their other devices. Not
     /// the download settings: what to download, over which connection and

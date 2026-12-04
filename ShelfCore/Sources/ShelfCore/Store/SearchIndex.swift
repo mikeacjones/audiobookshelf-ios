@@ -27,17 +27,7 @@ public struct SearchIndex: Sendable {
         public var genreNames: [String] = []
         public var tagNames: [String] = []
 
-        public init(
-            bookIDs: [String] = [],
-            seriesNames: [String] = [],
-            authorNames: [String] = [],
-            narratorNames: [String] = []
-        ) {
-            self.bookIDs = bookIDs
-            self.seriesNames = seriesNames
-            self.authorNames = authorNames
-            self.narratorNames = narratorNames
-        }
+        public init() {}
 
         public var isEmpty: Bool {
             bookIDs.isEmpty && seriesNames.isEmpty && authorNames.isEmpty && narratorNames.isEmpty && genreNames.isEmpty && tagNames.isEmpty

@@ -95,11 +95,6 @@ public final class DownloadStore {
         directory.appendingPathComponent(FileNameSanitizer.storedName(record.fileName))
     }
 
-    /// The first downloaded file, or nil unless the whole book is on disk.
-    public func localURL(for id: String) -> URL? {
-        localTracks(for: id)?.first?.url
-    }
-
     /// `persist: false` is for byte-count updates during a download, which
     /// arrive many times a second and aren't worth a disk write each.
     @discardableResult
@@ -107,16 +102,6 @@ public final class DownloadStore {
         records[record.id] = record
         if shouldPersist { persist() }
         return record
-    }
-
-    public func cacheMetadata(for item: LibraryItem, chapters: [BookChapter]? = nil) {
-        guard var record = records[item.id] else { return }
-        record.cachedItem = item
-        if let chapters {
-            record.chapters = chapters
-        }
-        records[item.id] = record
-        persist()
     }
 
     public func cacheMetadata(for items: [LibraryItem]) {

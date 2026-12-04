@@ -142,7 +142,7 @@ final class WatchStorageOnPhone {
     /// said so in the last ten seconds. An older figure is not shown at
     /// all: the watch may have gone out of reach, and its download moves
     /// on without telling the phone.
-    func progress(of id: String, now: Date = .now) -> Double? {
+    func progress(of id: String, now: Date) -> Double? {
         guard let heardAt, now.timeIntervalSince(heardAt) < 10 else { return nil }
         return report?.books.first { $0.id == id }?.progress
     }
@@ -483,7 +483,7 @@ extension WatchShelf {
         loadedChapters: [BookChapter],
         progress: [String: MediaProgress],
         chapters: (String) -> [BookChapter],
-        timeRate: (String) -> Double? = { _ in nil },
+        timeRate: (String) -> Double?,
         speed: (String) -> Double?
     ) -> WatchShelf {
         var seen = Set<String>()
@@ -515,7 +515,7 @@ extension PhonePlayerState {
     /// The player as the watch should see it at `now`.
     @MainActor
     static func make(player: PlayerEngine, sleepTimer: ShelfCore.SleepTimer, history: PositionHistory,
-                     scope: ScrubberScope = .chapter, timeRate: Double? = nil, now: Date) -> PhonePlayerState {
+                     scope: ScrubberScope, timeRate: Double?, now: Date) -> PhonePlayerState {
         guard let item = player.loadedItem else { return PhonePlayerState(asOf: now) }
         let chaptersLeft = sleepTimer.chaptersLeft.flatMap { $0 > 1 ? $0 : nil }
         // An offer for another book is not this book's to undo.

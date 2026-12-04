@@ -480,7 +480,6 @@ final class SleepTimerTests: XCTestCase {
         timer.start(chapters: 50)
         XCTAssertEqual(timer.chaptersLeft, 2, "no more than the book has left")
         XCTAssertEqual(timer.remaining ?? 0, 1200, accuracy: 0.01, "more chapters than the book has means the end of the last")
-        XCTAssertEqual(SleepTimer.Mode.endOfChapter, .chapters(left: 1))
     }
 
     func test_chimePlaysOnceWhenTheTimerStopsAndOnlyWhenAskedFor() {

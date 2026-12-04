@@ -457,7 +457,7 @@ final class LiveRedesignTests: XCTestCase {
             let name = "SpokenShelf live \(kind.rawValue) \(stamp)"
             let made = try XCTUnwrap(lists.create(kind: kind, name: name, libraryID: library.id, bookIDs: [books[0]]))
             lists.add(bookIDs: [books[1]], to: made)
-            lists.move(in: made, from: IndexSet(integer: 1), to: 0)
+            lists.reorder(made, shown: [books[1], books[0]])
             var onServer = try await service.lists(kind, libraryID: library.id)
             XCTAssertFalse(onServer.contains { $0.name == name }, "nothing sent while offline")
 
@@ -511,10 +511,10 @@ final class LiveRedesignTests: XCTestCase {
             await outbox.flush()
             let serverID = try XCTUnwrap(lists.list(id: made.id)?.serverID, "saved")
 
-            lists.move(in: made, from: IndexSet(integer: 2), to: 0)     // S, P, H
+            lists.reorder(made, shown: [s, p, h])
             lists.rename(made, to: name + " b")
             lists.remove(bookID: h, from: made)                          // S, P
-            lists.move(in: made, from: IndexSet(integer: 1), to: 0)     // P, S
+            lists.reorder(made, shown: [p, s])
             XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
             await outbox.flush()
 

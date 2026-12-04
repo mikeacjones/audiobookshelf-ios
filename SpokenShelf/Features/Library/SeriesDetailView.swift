@@ -191,7 +191,6 @@ private struct CoverFan: View {
 private struct SeriesPrimaryAction: View {
     let summary: SeriesReading
     @Environment(AppModel.self) private var model
-    @Environment(LibraryCache.self) private var cache
     @Environment(PlayerEngine.self) private var player
 
     /// The book the button plays, and its place in the series.

@@ -29,7 +29,6 @@ public actor LibrarySync {
         public var librariesSynced = 0
         public var booksUpserted = 0
         public var booksDeleted = 0
-        public var progressEntries = 0
         /// The user as the server had them at the end of the sync:
         /// progress, bookmarks, hidden series, permissions. Asked for
         /// once and handed on, where the progress and the user used to
@@ -139,7 +138,6 @@ public actor LibrarySync {
         let user = try await service.me()
         let progress = user.mediaProgress ?? []
         try database.upsertProgress(progress, replacingAll: true)
-        report.progressEntries = progress.count
         report.user = user
         report.changed = try report.booksUpserted + report.booksDeleted > 0 || stored(libraries) != before
         return report

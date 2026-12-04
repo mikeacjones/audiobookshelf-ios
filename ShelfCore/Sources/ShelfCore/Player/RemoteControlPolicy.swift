@@ -23,13 +23,13 @@ public enum HeadphonePresses: String, CaseIterable, Identifiable, Sendable {
 /// What the lock screen, Control Center, CarPlay and remotes may do. Built
 /// from the settings and the player lock.
 public struct RemoteControlPolicy: Equatable, Sendable {
-    public var scrubbing = false
-    public var buttons: LockScreenButtons = .skip
-    public var headphonePresses: HeadphonePresses = .skip
+    public var scrubbing: Bool
+    public var buttons: LockScreenButtons
+    public var headphonePresses: HeadphonePresses
     /// The master switch, or the player lock: play/pause only.
-    public var playPauseOnly = false
-    public var skipBack: Double = 15
-    public var skipForward: Double = 30
+    public var playPauseOnly: Bool
+    public var skipBack: Double
+    public var skipForward: Double
 
     public init(
         scrubbing: Bool = false,

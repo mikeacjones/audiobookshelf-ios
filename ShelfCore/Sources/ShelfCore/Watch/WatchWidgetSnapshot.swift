@@ -62,11 +62,11 @@ public struct WatchWidgetSnapshot: Codable, Equatable, Sendable {
 
     /// The moments at which the widget would look different while the
     /// book plays on: each minute, for as long as there is book left, up
-    /// to `limit` of them.
-    public func moments(from start: Date, limit: Int = 240) -> [Date] {
+    /// to 240 of them.
+    public func moments(from start: Date) -> [Date] {
         guard isPlaying, bookID != nil, timeLeftPerSecond > 0 else { return [start] }
         let left = at(start).timeLeft / timeLeftPerSecond
-        let count = min(Int(left / 60) + 1, limit)
+        let count = min(Int(left / 60) + 1, 240)
         return (0...max(count, 0)).map { start.addingTimeInterval(Double($0) * 60) }
     }
 

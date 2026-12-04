@@ -29,22 +29,6 @@ final class SettingsTests: XCTestCase {
         XCTAssertFalse(When.atStart.isDue(progress: .nan), "a book with no known length")
     }
 
-    func test_theOldNextInSeriesSwitchCarriesOverAsEightyPercent() {
-        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .off)
-        defaults.set(true, forKey: SettingsStore.Key.autoDownloadNext)
-        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atEighty, "it used to download at 80%")
-
-        // A choice made with the new setting wins over the old switch, and persists.
-        let s = SettingsStore(defaults: defaults)
-        s.nextInSeriesDownload = .atStart
-        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atStart)
-        s.nextInSeriesDownload = .off
-        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .off, "off stays off although the old switch says on")
-
-        defaults.set("whenever", forKey: SettingsStore.Key.nextInSeriesDownload)
-        XCTAssertEqual(SettingsStore(defaults: defaults).nextInSeriesDownload, .atEighty, "an unknown value falls back to the old switch")
-    }
-
     func test_everySettingHasTheDesignDefault() {
         let s = SettingsStore(defaults: defaults)
         XCTAssertEqual(s.skipBackInterval, 15)
@@ -85,10 +69,10 @@ final class SettingsTests: XCTestCase {
     }
 
     func test_speedIsClampedToTheRangeAndStep() {
-        XCTAssertEqual(SettingsStore.clampSpeed(5), 3.0)
-        XCTAssertEqual(SettingsStore.clampSpeed(0.1), 0.5)
-        XCTAssertEqual(SettingsStore.clampSpeed(1.27), 1.25, accuracy: 0.0001)
-        XCTAssertEqual(SettingsStore.clampSpeed(.nan), 1)
+        XCTAssertEqual(PlaybackSpeed.clamp(5), 3.0)
+        XCTAssertEqual(PlaybackSpeed.clamp(0.1), 0.5)
+        XCTAssertEqual(PlaybackSpeed.clamp(1.27), 1.25, accuracy: 0.0001)
+        XCTAssertEqual(PlaybackSpeed.clamp(.nan), 1)
     }
 }
 

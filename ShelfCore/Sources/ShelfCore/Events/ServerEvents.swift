@@ -308,15 +308,13 @@ enum SocketFrame {
 /// The app's sockets: `URLSessionWebSocketTask`, with the server's custom
 /// headers on the opening request.
 public struct URLSessionWebSocketConnector: WebSocketConnecting {
-    private let session: URLSession
-
-    public init(session: URLSession = .shared) { self.session = session }
+    public init() {}
 
     public func connect(to url: URL, headers: [String: String]) -> WebSocketConnection {
         var request = URLRequest(url: url)
         request.timeoutInterval = 20
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-        let task = session.webSocketTask(with: request)
+        let task = URLSession.shared.webSocketTask(with: request)
         // The user event carries every progress entry and bookmark.
         task.maximumMessageSize = 8 * 1024 * 1024
         task.resume()

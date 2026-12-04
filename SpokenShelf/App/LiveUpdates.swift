@@ -10,7 +10,7 @@ import ShelfCore
 /// what it was.
 @MainActor
 final class LiveUpdates {
-    private let events: ServerEvents
+    private let events = ServerEvents()
     private weak var model: AppModel?
     private let debounce: Duration
     private var listening: Task<Void, Never>?
@@ -50,10 +50,9 @@ final class LiveUpdates {
     /// What reconnecting after a gap does: a full `syncNow`.
     var catchUp: (@MainActor () async -> Void)?
 
-    init(model: AppModel, events: ServerEvents = ServerEvents(), debounce: Duration = .seconds(2), everythingGap: Duration = .seconds(60),
+    init(model: AppModel, debounce: Duration = .seconds(2), everythingGap: Duration = .seconds(60),
          longestWait: Duration = .seconds(10)) {
         self.model = model
-        self.events = events
         self.debounce = debounce
         self.everythingGap = everythingGap
         self.longestWait = longestWait

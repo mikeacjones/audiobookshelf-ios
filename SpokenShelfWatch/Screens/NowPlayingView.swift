@@ -107,15 +107,14 @@ struct NowPlayingView: View {
         let chapter = player.currentChapter
         // The same rule and setting as the phone's bar, as last heard.
         let range = ScrubberRange.make(scope: RemoteNowPlaying.RememberedScope.current(), chapter: chapter, duration: player.duration)
-        let span = (start: range.start, end: range.end)
         let length = range.length
         return NowPlayingLayout(
             title: title,
             chapterTitle: chapter?.title,
             hasChapters: range.isPartOfBook(duration: player.duration),
-            progress: length > 0 ? min(max((player.currentTime - span.start) / length, 0), 1) : 0,
-            elapsed: max(player.currentTime - span.start, 0),
-            remaining: max(span.end - player.currentTime, 0),
+            progress: length > 0 ? min(max((player.currentTime - range.start) / length, 0), 1) : 0,
+            elapsed: max(player.currentTime - range.start, 0),
+            remaining: max(range.end - player.currentTime, 0),
             isPlaying: player.isPlaying,
             skipBack: player.skipBackInterval,
             skipForward: player.skipForwardInterval,

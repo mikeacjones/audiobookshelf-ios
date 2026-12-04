@@ -24,7 +24,7 @@ final class DownloadBadgeTests: XCTestCase {
     func test_theWatchMarkInWordsFollowsTheDownload() throws {
         let book = try JSONDecoder().decode(ShelfCore.LibraryItem.self, from: Data(#"{"id":"b","libraryId":"l","mediaType":"book","addedAt":0,"media":{"id":"m","metadata":{"title":"Dune"}}}"#.utf8))
         func label(_ watch: WatchStorageOnPhone.BookState) -> String {
-            BookAccessibility.label(book, progress: nil, downloaded: true, watch: watch)
+            BookAccessibility.label(book, progress: nil, downloaded: true, download: nil, watch: watch, time: .bookTime)
         }
         XCTAssertEqual(label(.notOnWatch), "Dune, downloaded")
         XCTAssertEqual(label(.onWatch), "Dune, downloaded, on Apple Watch")

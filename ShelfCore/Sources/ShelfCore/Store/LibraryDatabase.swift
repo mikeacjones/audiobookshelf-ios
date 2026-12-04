@@ -96,7 +96,7 @@ public final class LibraryDatabase: Sendable {
     /// made by another version of the schema is emptied and made again;
     /// the next sync refills it.
     private static func migrate(_ db: SQLiteConnection) throws {
-        let version = try db.scalarInt("PRAGMA user_version") ?? 0
+        let version = try db.query("PRAGMA user_version") { $0.int(0) }.first ?? 0
         guard version != schemaVersion else { return }
         try db.transaction {
             if version != 0 {

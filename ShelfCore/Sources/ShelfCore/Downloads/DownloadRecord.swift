@@ -92,15 +92,6 @@ public struct DownloadRecord: Codable, Identifiable, Hashable, Sendable {
 
     public var isResumable: Bool { status == .paused || status == .failed }
 
-    /// The book's size as the server reported it, when every file's size
-    /// is known.
-    public var expectedTotalBytes: Int64? {
-        let parts = resolvedParts
-        let sizes = parts.compactMap { $0.expectedBytes ?? $0.totalBytes }
-        guard sizes.count == parts.count else { return nil }
-        return sizes.reduce(0) { $0 &+ max($1, 0) }
-    }
-
     /// Recomputes the byte totals from the parts and raises the progress
     /// high-water mark. The total stays nil until every part has a size,
     /// so progress is never overstated.
@@ -177,26 +168,6 @@ public struct DownloadPart: Codable, Hashable, Sendable {
         set {
             if newValue { state = .complete } else if state == .complete { state = .queued }
         }
-    }
-
-    public init(
-        index: Int,
-        fileName: String,
-        startOffset: Double,
-        duration: Double,
-        totalBytes: Int64?,
-        downloadedBytes: Int64,
-        isComplete: Bool
-    ) {
-        self.init(
-            index: index,
-            fileName: fileName,
-            startOffset: startOffset,
-            duration: duration,
-            totalBytes: totalBytes,
-            downloadedBytes: downloadedBytes,
-            state: isComplete ? .complete : .queued
-        )
     }
 
     public init(

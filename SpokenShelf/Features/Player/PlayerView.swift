@@ -5,7 +5,6 @@ import AVKit
 /// The player. Only the scrubber and the time labels read `currentTime`,
 /// so the rest of the screen doesn't re-render twice a second.
 struct PlayerView: View {
-    @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -93,7 +92,6 @@ private struct PlayerTopBar: View {
     let dismiss: () -> Void
     @Environment(AppModel.self) private var model
     @Environment(PlayerEngine.self) private var player
-    @Environment(LibraryCache.self) private var cache
 
     var body: some View {
         HStack {

@@ -985,7 +985,7 @@ public final class PlayerEngine {
 
     private func inBook(_ time: Double) -> Double { min(max(time, 0), max(duration, 0)) }
 
-    public func seekToChapter(_ chapter: BookChapter, cause: SeekCause = .chapter) { seek(to: chapter.start, cause: cause) }
+    public func seekToChapter(_ chapter: BookChapter) { seek(to: chapter.start, cause: .chapter) }
 
     public func nextChapter(cause: SeekCause = .chapter) {
         step(cause: cause) { [chapters] time in
@@ -1472,13 +1472,11 @@ private extension PlaybackSession {
 public enum PlayerError: LocalizedError {
     case noAudioTracks
     case invalidTrackURL
-    case localFileMissing
 
     public var errorDescription: String? {
         switch self {
         case .noAudioTracks: return "No audio tracks in playback session"
         case .invalidTrackURL: return "Audio track URL is invalid"
-        case .localFileMissing: return "Downloaded audio file is missing"
         }
     }
 }

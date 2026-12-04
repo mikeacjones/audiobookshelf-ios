@@ -44,7 +44,7 @@ final class AppModelTests: XCTestCase {
         let first = try XCTUnwrap(model.cache.book(id: series.books[0].bookID))
         let second = try XCTUnwrap(model.cache.book(id: series.books[1].bookID))
         model.markFinished(second, true)
-        XCTAssertEqual(model.nextInSeries(after: first)?.id, series.books[2].bookID)
+        XCTAssertEqual(model.cache.nextInSeries(after: first.id)?.id, series.books[2].bookID)
         model.markFinished(second, false)
     }
 
@@ -589,7 +589,7 @@ final class AppModelTests: XCTestCase {
         let book = try XCTUnwrap(model.cache.books.first)
         let huge = LibraryItem(id: book.id, libraryId: book.libraryId, mediaType: "book", addedAt: book.addedAt, updatedAt: book.updatedAt,
                                media: book.media, numFiles: book.numFiles, size: Int64.max / 4)
-        model.download(huge, automatic: true)
+        model.automaticDownloads.request(huge)
         XCTAssertTrue(model.lowStorageBlocked.contains(book.id))
         XCTAssertNil(model.downloads.record(for: book.id))
     }

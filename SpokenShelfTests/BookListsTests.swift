@@ -239,7 +239,7 @@ final class BookListsTests: XCTestCase {
         XCTAssertNil(made.serverID)
         lists.add(bookIDs: ["b", "c"], to: made)
         lists.rename(made, to: "Long Road Trip")
-        lists.move(in: made, from: IndexSet(integer: 2), to: 0)
+        lists.reorder(made, shown: ["c", "a", "b"])
         XCTAssertEqual(outbox.waiting, [.listCreate(itemID: made.id)], "edits to a list the server does not have queue nothing")
 
         await goOnline()
@@ -432,17 +432,6 @@ final class BookListsTests: XCTestCase {
         XCTAssertNotNil(lists.create(kind: .playlist, name: "Always Allowed", libraryID: "lib", bookIDs: ["a"]))
     }
 
-    func test_movingBooksWithinAList() throws {
-        try database.replaceServerLists(libraryID: "lib", kind: .playlist, [ServerList(id: "p", name: "P", bookIDs: ["a", "b", "c", "d"])])
-        let list = try XCTUnwrap(lists.list(id: "p"))
-        lists.move(in: list, from: IndexSet(integer: 0), to: 4)
-        XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["b", "c", "d", "a"])
-        lists.move(in: list, from: IndexSet([2, 3]), to: 0)
-        XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["d", "a", "b", "c"])
-        lists.move(in: list, from: IndexSet(integer: 1), to: 1)
-        XCTAssertEqual(lists.list(id: "p")?.bookIDs, ["d", "a", "b", "c"], "a move to where it is changes nothing")
-    }
-
     /// A screen shows only the books it knows and reorders by their rows.
     func test_reorderingTheShownBooksLeavesTheOthersWhereTheyAre() async throws {
         let id = server.add(kind: "playlists", name: "Mixed", books: ["a", "gone", "b", "c"])
@@ -466,7 +455,7 @@ final class BookListsTests: XCTestCase {
         let answer = [ServerList(id: id, name: "Order", bookIDs: ["a", "b"]),
                       ServerList(id: "elsewhere", name: "Made on another device", bookIDs: ["z"])]
         online = true
-        lists.move(in: try XCTUnwrap(lists.list(id: id)), from: IndexSet(integer: 1), to: 0)
+        lists.reorder(try XCTUnwrap(lists.list(id: id)), shown: ["b", "a"])
         await outbox.flush()
         XCTAssertEqual(outbox.waitingCount, 0, "delivered: nothing is waiting any more")
 

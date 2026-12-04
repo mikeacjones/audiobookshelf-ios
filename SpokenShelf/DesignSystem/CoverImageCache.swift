@@ -117,7 +117,7 @@ final class CoverImageCache {
     /// - Parameter covers: covers that are not to go whatever their
     ///   age, at any size: those of the books downloaded to be listened
     ///   to offline, where a cover removed could not be fetched again.
-    func trimDisk(keeping covers: [URL] = []) {
+    func trimDisk(keeping covers: [URL]) {
         let directory = diskDirectory
         let kept = Set(covers.flatMap { [$0] + CoverURL.siblings(of: $0) }.map { diskURL(for: $0).lastPathComponent })
         Task.detached(priority: .background) { _ = Self.trim(directory, keeping: kept) }
@@ -151,7 +151,8 @@ final class CoverImageCache {
     /// Marks a cover on disk as used now, so a trim keeps it over one
     /// not looked at for longer. At most once a day for a file: a date
     /// a day out makes no difference to which covers go.
-    nonisolated static func noteUse(of file: URL, now: Date = Date()) {
+    nonisolated static func noteUse(of file: URL) {
+        let now = Date()
         guard let date = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
               now.timeIntervalSince(date) > 86_400 else { return }
         try? FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)

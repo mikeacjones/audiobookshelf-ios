@@ -36,7 +36,7 @@ final class SystemSearch {
         self.index = index
     }
 
-    nonisolated static func isOn(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: enabledKey) }
+    nonisolated static func isOn(_ defaults: UserDefaults) -> Bool { defaults.bool(forKey: enabledKey) }
 
     var isEnabled: Bool { Self.isOn(defaults) }
 

@@ -47,7 +47,7 @@ public struct ServerProbe: Sendable {
         return URLSession(configuration: config)
     }()
 
-    public var session: URLSession = ServerProbe.defaultSession
+    private let session: URLSession
 
     public init(session: URLSession = ServerProbe.defaultSession) {
         self.session = session

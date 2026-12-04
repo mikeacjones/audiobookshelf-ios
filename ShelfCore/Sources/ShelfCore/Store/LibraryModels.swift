@@ -8,8 +8,6 @@ public struct SeriesEntry: Identifiable, Hashable, Sendable {
     public let nameIgnorePrefix: String?
     public let addedAt: Int64?
     public var books: [SeriesBook]
-
-    public var sortName: String { nameIgnorePrefix ?? name }
 }
 
 public struct SeriesBook: Hashable, Sendable {

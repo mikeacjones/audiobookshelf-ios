@@ -23,7 +23,7 @@ enum InactiveAccountUpload {
     /// Just after the listener leaves an account, its player may still
     /// be closing its session with the server, which carries the same
     /// listening; sent from here as well it would be counted twice.
-    static var settleTime: TimeInterval = 60
+    private static let settleTime: TimeInterval = 60
 
     /// The account on screen, whatever the saved list calls active (the
     /// demo is on screen without being it).

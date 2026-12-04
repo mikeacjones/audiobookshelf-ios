@@ -123,13 +123,13 @@ public final class WatchSideLink {
     /// Removes covers of books that left the shelf more than a day ago.
     /// Not at once: a cover can arrive before the shelf that lists its
     /// book, and the phone sends each cover only once per launch.
-    private func pruneCovers(now: Date = .now) {
+    private func pruneCovers() {
         let fm = FileManager.default
         let wanted = Set(shelf.books.map { coverFile($0.id).lastPathComponent })
         let stale = ((try? fm.contentsOfDirectory(atPath: coverDirectory.path)) ?? []).filter { name in
             guard !wanted.contains(name) else { return false }
             let modified = (try? fm.attributesOfItem(atPath: coverDirectory.appendingPathComponent(name).path))?[.modificationDate] as? Date
-            return now.timeIntervalSince(modified ?? .distantPast) > 24 * 3600
+            return Date().timeIntervalSince(modified ?? .distantPast) > 24 * 3600
         }
         guard !stale.isEmpty else { return }
         stale.forEach { try? fm.removeItem(at: coverDirectory.appendingPathComponent($0)) }

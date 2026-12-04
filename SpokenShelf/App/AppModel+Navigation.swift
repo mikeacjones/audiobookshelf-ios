@@ -5,11 +5,6 @@ import SwiftUI
 /// asking for a place (a tap, a quick action, a Spotlight result, another
 /// account's book) ends here.
 extension AppModel {
-    func openPlayer(_ item: LibraryItem? = nil) {
-        if let item, player.loadedItem?.id != item.id { play(item) }
-        isPlayerPresented = true
-    }
-
     func show(_ route: Route) {
         switch selectedTab {
         case .home: homePath.append(route)

@@ -141,7 +141,7 @@ final class AppModel {
         self.init(environment: isDemo ? .demo : .live())
     }
 
-    init(environment: AccountEnvironment = DemoMode.isActive ? .demo : .live()) {
+    init(environment: AccountEnvironment) {
         self.environment = environment
         self.isDemo = environment.isDemo
         PerfSignpost.beginLaunch()
@@ -864,12 +864,7 @@ final class AppModel {
             return next
         }
         guard settings.continueToNextInSeries else { return nil }
-        return nextInSeries(after: item)
-    }
-
-    /// The first series that has something after this book decides.
-    func nextInSeries(after item: LibraryItem) -> LibraryItem? {
-        cache.nextInSeries(after: item.id)
+        return cache.nextInSeries(after: item.id)
     }
 
     func cancelUpNextCountdown() {
@@ -934,8 +929,7 @@ final class AppModel {
 
     // MARK: Downloads
 
-    func download(_ item: LibraryItem, automatic: Bool = false) {
-        if automatic { return automaticDownloads.request(item) }
+    func download(_ item: LibraryItem) {
         automaticDownloads.listenerRequested(item.id)
         beginDownload(item, automatic: false)
     }
