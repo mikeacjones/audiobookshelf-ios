@@ -12,7 +12,7 @@ New in this version:
 Features from earlier versions, for reference:
 
 - Apple Watch app, embedded in the iPhone app. With the iPhone app open on the demo library, the watch app lists the same books and controls the iPhone's player. Downloading a book to the watch and playing it there with the phone away needs an account on a real server, because the watch fetches the audio from that server itself; the demo library has no server, so the watch does not offer it there.
-- Several accounts: Settings, Server, Accounts, Add Account.
+- Several accounts: Settings, Server, Accounts, Add Account. This needs an account on a real server; the demo library does not offer it.
 - A bookmark's note can be filled in by transcribing about forty seconds of the downloaded audio with the speech recognition built into iOS, on the device. The microphone is not used.
 - Fix Match, on a book's menu, asks the person's server to look up the book's details. Like Edit Tags it is offered only to accounts allowed to edit books.
 - Settings can be kept the same across the person's devices through the app's iCloud key-value store (Settings, Sync Settings with iCloud). Sign-in details are not synced.
