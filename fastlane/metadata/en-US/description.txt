@@ -3,10 +3,10 @@ SpokenShelf plays the audiobooks on your own Audiobookshelf server, on iPhone an
 Your library is kept on the iPhone, so the app opens to your books without waiting for the network. A book you start downloads itself and keeps playing offline. Your place is saved on the device first and sent to your server when it can be reached. A jump of more than a minute, from a scrub, a chapter skip or a stray headphone press, can be undone with one tap.
 
 - Apple Watch: control the iPhone's player, or download books to the watch and listen without the phone.
+- CarPlay: carry on with a book, play your downloads, and browse your lists, series and authors.
 - Downloads: automatic for the book you start and the next in its series, with pause, resume and cancel.
-- Player: speed from 0.5x to 3x and voice boost, remembered per book; a sleep timer; bookmarks with notes.
-- Library: books, series, authors, collections and playlists, an Up Next queue, and search that answers from the device first.
-- Lock screen and headphones: choose what the buttons do, or lock the player to play and pause only.
+- Player: speed from 0.5x to 3x and voice boost, remembered per book; a sleep timer; bookmarks with notes; your choice of what the lock screen and headphone buttons do.
+- Library: books, series, authors, collections and playlists, genres and tags, an Up Next queue, and search that answers from the device first.
 - Appearance: light or dark, thirty colour themes and nine typefaces.
 - Setup: several accounts, single sign-on (OpenID), custom request headers and a local network address.
 - Widgets on iPhone and Apple Watch, Control Center controls and Shortcuts actions.

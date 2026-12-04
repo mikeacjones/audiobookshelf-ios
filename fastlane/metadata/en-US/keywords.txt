@@ -1,1 +1,1 @@
-audio book,player,offline,download,listen,sleep timer,bookmark,chapter,series,playlist,watch,server
+audio book,offline,download,sleep timer,bookmark,chapter,series,playlist,watch,car,genre,tag,server

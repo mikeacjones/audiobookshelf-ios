@@ -1,13 +1,7 @@
-SpokenShelf is now on Apple Watch.
-
-After updating from 1.0 you will need to sign in again and download your books again. Listening progress already on your server is kept.
-
-- Apple Watch: control the iPhone's player from your wrist, or download books to the watch and listen with the phone left behind. Send books from the iPhone, or keep a playlist on the watch.
-- Playlists and collections: make and edit them in the app, also when offline.
-- Bookmarks have their own screen, and a note can be transcribed from the passage, on the device.
-- Several accounts, on one server or many.
-- Listening on another device, new books and changed lists show up while the app is open.
-- Downloads: a cover shows its download filling, and Home lists downloads under way, with pause, resume and cancel.
-- Sleep timer: stop after several chapters, with a chime and a short rewind.
-- Thirty colour themes and nine typefaces, larger covers on Home, and a list wherever books are shown.
-- Settings stay the same across your devices through iCloud; you can turn this off.
+- CarPlay: carry on with the book you were listening to, play your downloads, and browse your lists, series and authors. Now Playing has speed, bookmarks and chapters.
+- Genres and tags: a book's page shows them, a tap lists their books, and Search finds books by them. Narrow the Library to several genres and tags at once. Accounts allowed to edit books can change a book's tags.
+- Apple Watch: download a book to the watch from its page, see which books are on the watch on their covers, and add books and lists in Settings, Apple Watch. Playing on the watch alone now has speed, a sleep timer and headphone controls.
+- Settings opens on a short overview, with a page for each group.
+- Storage: select several downloads and delete them together.
+- A bookmark note asked for in a book that is not downloaded is transcribed once the download finishes.
+- Fixes: single sign-on (OpenID) now completes. Your place in a book no longer moves back when a device is behind or its clock is off. A stream the server dropped starts again. A server answering only with errors shows as out of reach. Downloads take no more room than their size, and watch storage uses the same units as iPhone Storage.

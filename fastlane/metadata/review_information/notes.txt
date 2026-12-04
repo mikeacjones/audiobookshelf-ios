@@ -4,12 +4,17 @@ SpokenShelf is a client for Audiobookshelf, a free, open-source audiobook server
 
 New in this version:
 
-- Apple Watch app, embedded in the iPhone app. With the iPhone app open on the demo library, the watch app lists the same books and controls the iPhone's player (play, pause, skip, chapters, sleep timer). Downloading a book to the watch and playing it there with the phone away needs an account on a real server, because the watch fetches the audio from that server itself; the demo library has no server, so the watch does not offer it there. The watch app has a "Now Listening" widget for the Smart Stack and watch faces.
-- Several accounts. Settings, Server, Accounts, Add Account signs in to a second account, on the same server or another one. Each account keeps its own library and downloads on the device.
-- Playlists and collections can be made and edited in Library, Lists. In the demo library playlists can be edited and collections are read-only, as for an ordinary user of a server.
-- Bookmarks have a screen in Library. A bookmark's note can be filled in by transcribing about forty seconds of the downloaded audio file with the speech recognition built into iOS, on the device. The microphone is not used.
-- Home shows unfinished downloads, with pause, resume and cancel.
-- Fix Match, on a book's menu, asks the person's server to look up the book's details. It is offered only to accounts their server allows to edit books, so it does not appear in the demo library.
+- CarPlay audio app. Signed in, or on the demo library, CarPlay shows Continue, Downloaded and Library (lists, series, authors). Choosing a book plays it and opens Now Playing, which has speed, a bookmark button and the chapter list. With the iPhone offline, books that are not downloaded are greyed out. Signed out, CarPlay shows nothing.
+- Genres and tags. A book's page shows its genres and tags; tapping one lists its books. Search finds books by them. In Library, Books, the sort-and-filter menu has Genres and Tags, each a list in which several can be ticked at once. The demo library has both. Edit Tags, in a book page's More menu, is offered only to accounts their server allows to edit books, so it does not appear in the demo library.
+- Apple Watch. A book's page has an Apple Watch download beside the iPhone's; the iPhone's covers mark the books on the watch; Settings, Apple Watch adds books and lists. These need a paired watch with the app and a real server, as below. Playing on the watch alone now has speed, a sleep timer and Now Playing for headphone controls.
+- Settings opens on an overview with a page for each group. Settings, Downloads, Storage can select several downloads and delete them together.
+
+Features from earlier versions, for reference:
+
+- Apple Watch app, embedded in the iPhone app. With the iPhone app open on the demo library, the watch app lists the same books and controls the iPhone's player. Downloading a book to the watch and playing it there with the phone away needs an account on a real server, because the watch fetches the audio from that server itself; the demo library has no server, so the watch does not offer it there.
+- Several accounts: Settings, Server, Accounts, Add Account.
+- A bookmark's note can be filled in by transcribing about forty seconds of the downloaded audio with the speech recognition built into iOS, on the device. The microphone is not used.
+- Fix Match, on a book's menu, asks the person's server to look up the book's details. Like Edit Tags it is offered only to accounts allowed to edit books.
 - Settings can be kept the same across the person's devices through the app's iCloud key-value store (Settings, Sync Settings with iCloud). Sign-in details are not synced.
 
 App Transport Security: the iPhone app and the watch app set NSAllowsArbitraryLoads because they connect only to a server address the user types in, and self-hosted Audiobookshelf servers are commonly reached over plain HTTP on a home network or by IP address, where a trusted TLS certificate is not available. The app has no fixed backend. The one other thing it loads is in Fix Match: cover pictures for the search results, from the addresses the person's server returns with them.

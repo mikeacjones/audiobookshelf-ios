@@ -1,1 +1,1 @@
-New: listen on Apple Watch, with the iPhone or on the watch alone. Also playlists, a bookmarks screen, several accounts, a downloads list and thirty colour themes.
+New: CarPlay, books by genre and tag with a Library that filters by several at once, and Apple Watch downloads from a book's page and from Settings.
