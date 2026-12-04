@@ -673,7 +673,6 @@ final class DemoUITests: XCTestCase {
         XCTAssertFalse(plain.buttons["Fix Match…"].exists)
         plain.terminate()
 
-        continueAfterFailure = false
         let app = XCUIApplication.demo(["-demo-editing"])
         app.launch()
         let shelf = app.element("shelf.continue")

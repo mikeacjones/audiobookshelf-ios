@@ -46,8 +46,6 @@ public final class SleepTimer {
         /// next when it is 2, and so on.
         case chapters(left: Int)
         case endOfBook
-
-        public static var endOfChapter: Mode { .chapters(left: 1) }
     }
 
     public static let chapterCountRange = 1...9

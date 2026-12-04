@@ -8,7 +8,6 @@ final class FakeLibraryServer: @unchecked Sendable {
     struct Book {
         var id: String
         var title: String
-        var author = "Author"
         var series: String? = nil
         var updatedAt: Int64
         var addedAt: Int64 = 1
@@ -112,7 +111,7 @@ final class FakeLibraryServer: @unchecked Sendable {
         [
             "id": b.id, "libraryId": library, "mediaType": "book", "addedAt": b.addedAt, "updatedAt": b.updatedAt,
             "media": ["id": "m-\(b.id)", "duration": 3600, "tags": b.tags,
-                      "metadata": ["title": b.title, "authorName": b.author, "seriesName": b.series ?? "", "genres": b.genres,
+                      "metadata": ["title": b.title, "authorName": "Author", "seriesName": b.series ?? "", "genres": b.genres,
                                    "titleIgnorePrefix": SortKey.ignoringArticle(b.title)]],
         ]
     }
@@ -137,8 +136,8 @@ final class LibrarySyncTests: XCTestCase {
         LibraryService(client: offlineClient(config: ServerConfig(url: "https://offline.example.com", username: "u"), token: "t"))
     }
 
-    private func sync(now: Date = Date(), pageSize: Int = 3) async throws -> LibrarySync.Report {
-        try await LibrarySync(database: database, pageSize: pageSize, now: { now }).sync(service: service)
+    private func sync(now: Date = Date()) async throws -> LibrarySync.Report {
+        try await LibrarySync(database: database, pageSize: 3, now: { now }).sync(service: service)
     }
 
     /// The user comes with their progress: one request, not two.
@@ -269,8 +268,8 @@ final class LibrarySyncTests: XCTestCase {
         XCTAssertEqual(cache.books.count, 8)
     }
 
-    private func sync(full: Bool, pageSize: Int = 3) async throws -> LibrarySync.Report {
-        try await LibrarySync(database: database, pageSize: pageSize).sync(service: service, full: full)
+    private func sync(full: Bool) async throws -> LibrarySync.Report {
+        try await LibrarySync(database: database, pageSize: 3).sync(service: service, full: full)
     }
 
     func test_laterSyncsFetchOnlyTheBooksAddedSince() async throws {
@@ -766,7 +765,7 @@ final class LibraryQueryTests: XCTestCase {
     /// finished book counts as begun.
     func test_aFinishedBookStandsAsBegun() throws {
         let database = try LibraryDatabase.temporary()
-        try database.replaceLibraries([Library(id: "l", name: "Books", mediaType: "book", icon: nil, displayOrder: 1, settings: nil, createdAt: nil)])
+        try database.replaceLibraries([Library(id: "l", name: "Books", mediaType: "book", displayOrder: 1)])
         try database.upsertBooks([book("1", "A")])
         try database.upsertProgress([progress("1", time: 100, finished: true)], replacingAll: true)
         let local = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

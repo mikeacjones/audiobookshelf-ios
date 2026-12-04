@@ -4,7 +4,7 @@ import Foundation
 /// needs. `WatchConnectivityTransport` is the real one; tests join two
 /// `InMemoryWatchLinkTransport`s.
 ///
-/// Two kinds of delivery, as WatchConnectivity has them:
+/// Three kinds of delivery, as WatchConnectivity has them:
 /// - the *context* is a small dictionary of which only the latest version
 ///   matters. It reaches the other side when it next runs, even if that is
 ///   much later.

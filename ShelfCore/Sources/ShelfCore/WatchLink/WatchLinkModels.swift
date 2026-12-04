@@ -197,14 +197,14 @@ public struct PhonePlayerState: Codable, Equatable, Sendable {
 
     /// True when `other` tells the watch nothing new: everything matches
     /// and its position is where this state would have counted to anyway
-    /// (within `tolerance` seconds). The phone uses it to stay quiet while
-    /// a book simply plays.
-    public func tellsTheSame(as other: PhonePlayerState, tolerance: Double = 1.5) -> Bool {
+    /// (within 1.5 seconds). The phone uses it to stay quiet while a book
+    /// simply plays.
+    public func tellsTheSame(as other: PhonePlayerState) -> Bool {
         var a = self, b = other
         let drift = abs(position(at: other.asOf) - other.position)
         a.position = 0; b.position = 0
         a.asOf = .distantPast; b.asOf = .distantPast
-        return a == b && drift <= tolerance
+        return a == b && drift <= 1.5
     }
 }
 

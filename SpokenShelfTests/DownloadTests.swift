@@ -53,15 +53,13 @@ final class DownloadStoreTests: XCTestCase {
         )
         store.upsert(record)
         XCTAssertFalse(store.isComplete("abc"), "no file written yet")
-        // Create the file
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         try? Data("hi".utf8).write(to: store.localURL(for: record))
         XCTAssertTrue(store.isComplete("abc"))
-        XCTAssertNotNil(store.localURL(for: "abc"))
 
         record.status = .downloading
         store.upsert(record)
-        XCTAssertNil(store.localURL(for: "abc"), "not yet completed")
+        XCTAssertFalse(store.isComplete("abc"), "not yet completed")
     }
 
     func test_persistence_roundtrip() {
@@ -119,8 +117,8 @@ final class DownloadStoreTests: XCTestCase {
 
     func test_multi_file_book_is_complete_only_when_every_file_exists() throws {
         let parts = [
-            DownloadPart(index: 1, fileName: "book - 001.mp3", startOffset: 0, duration: 60, totalBytes: 10, downloadedBytes: 10, isComplete: true),
-            DownloadPart(index: 2, fileName: "book - 002.mp3", startOffset: 60, duration: 40, totalBytes: 10, downloadedBytes: 10, isComplete: true),
+            DownloadPart(index: 1, fileName: "book - 001.mp3", startOffset: 0, duration: 60, totalBytes: 10, downloadedBytes: 10, state: .complete),
+            DownloadPart(index: 2, fileName: "book - 002.mp3", startOffset: 60, duration: 40, totalBytes: 10, downloadedBytes: 10, state: .complete),
         ]
         let record = DownloadRecord(
             id: "multi",
@@ -166,8 +164,8 @@ final class DownloadStoreTests: XCTestCase {
             startedAt: .now,
             completedAt: nil,
             parts: [
-                DownloadPart(index: 1, fileName: "a.mp3", startOffset: 0, duration: 50, totalBytes: 100, downloadedBytes: 100, isComplete: true),
-                DownloadPart(index: 2, fileName: "b.mp3", startOffset: 50, duration: 50, totalBytes: nil, downloadedBytes: 0, isComplete: false),
+                DownloadPart(index: 1, fileName: "a.mp3", startOffset: 0, duration: 50, totalBytes: 100, downloadedBytes: 100, state: .complete),
+                DownloadPart(index: 2, fileName: "b.mp3", startOffset: 50, duration: 50, totalBytes: nil, downloadedBytes: 0, state: .queued),
             ]
         )
         record.recomputeBytes()

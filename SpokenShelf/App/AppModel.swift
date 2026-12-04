@@ -5,8 +5,7 @@ import SwiftUI
 import UIKit
 import Network
 
-/// Typed navigation destinations, shared by every tab's stack (and later
-/// by deep links and App Intents).
+/// Typed navigation destinations, shared by every tab's stack.
 enum Route: Hashable {
     case book(String)
     case series(String)
@@ -141,7 +140,7 @@ final class AppModel {
         self.init(environment: isDemo ? .demo : .live())
     }
 
-    init(environment: AccountEnvironment = DemoMode.isActive ? .demo : .live()) {
+    init(environment: AccountEnvironment) {
         self.environment = environment
         self.isDemo = environment.isDemo
         PerfSignpost.beginLaunch()
@@ -419,8 +418,6 @@ final class AppModel {
         bridge.start()
     }
 
-    /// After sign-in is known: sync, flush queued changes, upload offline
-    /// listening.
     /// For an intent or CarPlay that starts the app with no window: do what
     /// the first frame would have done.
     func launchIfNeeded() async {
@@ -630,12 +627,12 @@ final class AppModel {
 
     // MARK: Playback actions
 
-    /// Whether a book can be played right now: downloaded, or online.
     /// Why a book that is not downloaded cannot be played right now.
     var notPlayableNote: String {
         auth.sessionEnded ? "Not downloaded. Sign in again to play it." : "Not downloaded. You can play it when you're back online."
     }
 
+    /// Whether a book can be played right now: downloaded, or online.
     func isPlayable(_ item: LibraryItem) -> Bool {
         // With the session ended the server will not serve a stream any
         // more than it would offline.
@@ -864,12 +861,7 @@ final class AppModel {
             return next
         }
         guard settings.continueToNextInSeries else { return nil }
-        return nextInSeries(after: item)
-    }
-
-    /// The first series that has something after this book decides.
-    func nextInSeries(after item: LibraryItem) -> LibraryItem? {
-        cache.nextInSeries(after: item.id)
+        return cache.nextInSeries(after: item.id)
     }
 
     func cancelUpNextCountdown() {
@@ -934,8 +926,7 @@ final class AppModel {
 
     // MARK: Downloads
 
-    func download(_ item: LibraryItem, automatic: Bool = false) {
-        if automatic { return automaticDownloads.request(item) }
+    func download(_ item: LibraryItem) {
         automaticDownloads.listenerRequested(item.id)
         beginDownload(item, automatic: false)
     }

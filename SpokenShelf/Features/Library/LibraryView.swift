@@ -79,13 +79,13 @@ struct LibraryOptions: Codable, Equatable {
         tags = (try? c.decodeIfPresent([String].self, forKey: .tags)) ?? []
     }
 
-    static func load(libraryID: String?, defaults: UserDefaults = .standard) -> LibraryOptions {
+    static func load(libraryID: String?, defaults: UserDefaults) -> LibraryOptions {
         guard let libraryID, let data = defaults.data(forKey: "library.options.\(libraryID)"),
               let options = try? JSONDecoder().decode(LibraryOptions.self, from: data) else { return LibraryOptions() }
         return options
     }
 
-    func save(libraryID: String?, defaults: UserDefaults = .standard) {
+    func save(libraryID: String?, defaults: UserDefaults) {
         // Sorted, so an unchanged choice is the same bytes and is not
         // synced again; 1.1.2 reads the keys in any order.
         let encoder = JSONEncoder()
@@ -422,8 +422,7 @@ struct BookmarksView: View {
 struct BooksCollection: View {
     let books: [LibraryItem]
     let grid: Bool
-    var emptyMessage = "No books."
-    var subtitle: ((LibraryItem) -> String?)?
+    let emptyMessage: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.displayScale) private var displayScale
@@ -467,7 +466,7 @@ struct BooksCollection: View {
         } else {
             List {
                 ForEach(books) { item in
-                    BookLink(item: item) { BookRow(item: item, subtitle: subtitle?(item)) }
+                    BookLink(item: item) { BookRow(item: item) }
                         .bookMenu(item)
                         .themedPlainRows()
                         .onAppear { preloadCovers(after: item, width: CoverSize.row) }

@@ -175,16 +175,6 @@ public final class BookLists {
         setBooks(current, to: current.bookIDs.map { moved.contains($0) ? (next.next() ?? $0) : $0 })
     }
 
-    public func move(in list: BookList, from source: IndexSet, to destination: Int) {
-        guard let current = try? database.visibleList(key: list.id) else { return }
-        var books = current.bookIDs
-        let moving = source.filter(books.indices.contains).map { books[$0] }
-        let before = books.prefix(max(0, min(destination, books.count))).filter { !moving.contains($0) }.count
-        books.removeAll { moving.contains($0) }
-        books.insert(contentsOf: moving, at: min(before, books.count))
-        setBooks(current, to: books)
-    }
-
     public func delete(_ list: BookList) {
         guard canEdit(list), let current = try? database.visibleList(key: list.id) else { return }
         if current.serverID == nil, current.state == .sending {

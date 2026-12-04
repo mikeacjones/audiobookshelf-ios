@@ -297,7 +297,6 @@ private struct ShelfBooks: View {
 
 private struct UpNextShelf: View {
     let items: [LibraryItem]
-    @Environment(UpNextQueue.self) private var queue
     @State private var isEditing = false
 
     var body: some View {

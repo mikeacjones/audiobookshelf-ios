@@ -78,7 +78,7 @@ final class KeychainTests: XCTestCase {
         XCTAssertEqual(kc.get("password"), "hunter2")
         try kc.set("updated", for: "password")
         XCTAssertEqual(kc.get("password"), "updated")
-        XCTAssertTrue(kc.delete("password"))
+        kc.delete("password")
         XCTAssertNil(kc.get("password"))
     }
 

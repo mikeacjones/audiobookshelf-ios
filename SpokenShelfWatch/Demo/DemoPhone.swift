@@ -40,7 +40,7 @@ final class DemoPhone {
 
     /// - Parameter books: The shelf to publish; the built-in three when
     ///   nil.
-    init(transport: WatchLinkTransport, books shelf: [WatchShelfBook]? = nil) {
+    init(transport: WatchLinkTransport, books shelf: [WatchShelfBook]?) {
         link = PhoneSideLink(transport: transport)
         func chapters(_ count: Int, each: Double) -> [BookChapter] {
             (0..<count).map { BookChapter(id: $0, start: Double($0) * each, end: Double($0 + 1) * each, title: "Chapter \($0 + 1)") }

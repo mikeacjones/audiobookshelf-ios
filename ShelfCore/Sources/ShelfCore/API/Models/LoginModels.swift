@@ -17,7 +17,6 @@ public struct LoginResponse: Decodable, Sendable {
 public struct LoginUser: Decodable, Sendable {
     public let id: String
     public let username: String
-    public let email: String?
     public let type: String?
     /// Legacy non-expiring token. Deprecated in AudiobookShelf 2.26.0 and
     /// due to be removed, so it is only a fallback for older servers.

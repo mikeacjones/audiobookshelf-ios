@@ -6,11 +6,9 @@ import UIKit
 enum NowPlayingPublisherFactory {
     /// The NowPlaying framework on iOS 27 and watchOS 27 and later,
     /// MediaPlayer before.
-    /// `nowplaying.forceMediaPlayer` in UserDefaults forces MediaPlayer, as
-    /// an escape hatch while the new framework is young.
     @MainActor
-    static func make(artwork: NowPlayingArtworkLoader, defaults: UserDefaults = .standard) -> NowPlayingPublishing {
-        if #available(iOS 27, watchOS 27, *), !defaults.bool(forKey: "nowplaying.forceMediaPlayer") {
+    static func make(artwork: NowPlayingArtworkLoader) -> NowPlayingPublishing {
+        if #available(iOS 27, watchOS 27, *) {
             return NowPlayingFrameworkPublisher(artwork: artwork)
         }
         return MediaPlayerPublisher(artwork: artwork)

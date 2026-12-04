@@ -6,7 +6,6 @@ import SwiftUI
 /// piece.
 struct BookGridCell: View {
     let item: LibraryItem
-    var showsAuthor = true
 
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
@@ -40,7 +39,7 @@ struct BookGridCell: View {
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-            if showsAuthor, !item.authorName.isEmpty {
+            if !item.authorName.isEmpty {
                 Text(item.authorName)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -61,7 +60,6 @@ struct BookGridCell: View {
 /// A row in a list: cover, title, author, time left.
 struct BookRow: View {
     let item: LibraryItem
-    var subtitle: String?
 
     @Environment(AppModel.self) private var model
     @Environment(LibraryCache.self) private var cache
@@ -83,7 +81,7 @@ struct BookRow: View {
                 Text(item.title)
                     .font(.body.weight(.medium))
                     .lineLimit(typeSize.isAccessibilitySize ? 3 : 2)
-                Text(subtitle ?? item.authorName)
+                Text(item.authorName)
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(typeSize.isAccessibilitySize ? 2 : 1)
@@ -272,7 +270,7 @@ struct WatchBadge: View {
 
 enum BookAccessibility {
     @MainActor
-    static func status(_ item: LibraryItem, progress: MediaProgress?, time: ListeningTime = .bookTime) -> String {
+    static func status(_ item: LibraryItem, progress: MediaProgress?, time: ListeningTime) -> String {
         if progress?.isFinished == true { return "Finished" }
         if let progress, progress.effectiveProgress > 0 {
             return TimeFormat.left(time.duration(max(item.duration - progress.currentTime, 0), itemID: item.id))
@@ -281,8 +279,8 @@ enum BookAccessibility {
     }
 
     @MainActor
-    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool, download: DownloadRecord? = nil,
-                      watch: WatchStorageOnPhone.BookState, time: ListeningTime = .bookTime) -> String {
+    static func label(_ item: LibraryItem, progress: MediaProgress?, downloaded: Bool, download: DownloadRecord?,
+                      watch: WatchStorageOnPhone.BookState, time: ListeningTime) -> String {
         var parts = [item.title]
         if !item.authorName.isEmpty { parts.append("by \(item.authorName)") }
         if progress?.isFinished == true {

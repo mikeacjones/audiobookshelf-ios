@@ -97,8 +97,6 @@ struct SetSleepTimerIntent: AudioPlaybackIntent {
 
     init() {}
 
-    init(minutes: Int?) { self.minutes = minutes }
-
     @MainActor
     func perform() async throws -> some IntentResult {
         await PlaybackIntentRouter.handler?.intentStartSleepTimer(minutes: minutes)
@@ -149,8 +147,6 @@ struct AddBookmarkIntent: AudioPlaybackIntent {
     var note: String?
 
     init() {}
-
-    init(note: String?) { self.note = note }
 
     @MainActor
     func perform() async throws -> some IntentResult {

@@ -14,7 +14,6 @@ enum SQLValue: Sendable, Equatable {
     init(_ value: Int?) { self = value.map { .int(Int64($0)) } ?? .null }
     init(_ value: Double?) { self = value.map(SQLValue.double) ?? .null }
     init(_ value: Bool?) { self = value.map { .int($0 ? 1 : 0) } ?? .null }
-    init(_ value: Data?) { self = value.map(SQLValue.blob) ?? .null }
 }
 
 struct SQLiteError: Error, CustomStringConvertible {
@@ -56,13 +55,11 @@ struct SQLRow {
 final class SQLiteConnection: @unchecked Sendable {
     private var handle: OpaquePointer?
     private let lock = NSRecursiveLock()
-    let path: String
 
     /// `SQLITE_TRANSIENT`: SQLite copies bound text and blobs.
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     init(path: String) throws {
-        self.path = path
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         let status = sqlite3_open_v2(path, &handle, flags, nil)
         guard status == SQLITE_OK else {
@@ -133,10 +130,6 @@ final class SQLiteConnection: @unchecked Sendable {
             }
             return results
         }
-    }
-
-    func scalarInt(_ sql: String, _ bindings: [SQLValue] = []) throws -> Int64? {
-        try query(sql, bindings) { $0.optionalInt(0) }.first ?? nil
     }
 
     var lastInsertRowID: Int64 { withLock { sqlite3_last_insert_rowid(handle) } }

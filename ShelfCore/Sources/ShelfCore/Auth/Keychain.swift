@@ -3,7 +3,6 @@ import Security
 
 public enum KeychainError: Error {
     case unexpectedStatus(OSStatus)
-    case encodingFailed
 }
 
 public struct Keychain: Sendable {
@@ -14,7 +13,7 @@ public struct Keychain: Sendable {
     }
 
     public func set(_ value: String, for key: String) throws {
-        guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
+        let data = Data(value.utf8)
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -49,15 +48,13 @@ public struct Keychain: Sendable {
         return String(data: data, encoding: .utf8)
     }
 
-    @discardableResult
-    public func delete(_ key: String) -> Bool {
+    public func delete(_ key: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
         ]
-        let status = SecItemDelete(query as CFDictionary)
-        return status == errSecSuccess || status == errSecItemNotFound
+        _ = SecItemDelete(query as CFDictionary)
     }
 }
 

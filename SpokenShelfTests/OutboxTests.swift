@@ -146,8 +146,7 @@ final class OutboxTests: XCTestCase {
         let outbox = makeOutbox()
         outbox.pauseAfterFailure = 0
         // Not signed in, timed out, rate limited, and a server error.
-        for (index, status) in [401, 408, 429, 500].enumerated() {
-            reachable = true
+        for status in [401, 408, 429, 500] {
             transport.fail(with: APIError.http(status: status, message: nil))
             await outbox.submit(bookmark(Double(status)))?.value
         }

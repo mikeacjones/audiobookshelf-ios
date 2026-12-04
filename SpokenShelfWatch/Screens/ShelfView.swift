@@ -203,8 +203,7 @@ struct CoverThumbnail: View {
 }
 
 /// One shelf book: where the listener is, a way to start it on the phone,
-/// and its chapters. Read-only apart from that until the watch plays
-/// books itself.
+/// and its chapters.
 struct BookView: View {
     let model: WatchModel
     let bookID: String

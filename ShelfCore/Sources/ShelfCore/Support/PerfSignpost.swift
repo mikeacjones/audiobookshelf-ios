@@ -16,10 +16,6 @@ public enum PerfSignpost {
         signposter.endInterval(name, state)
     }
 
-    public static func event(_ name: StaticString) {
-        signposter.emitEvent(name)
-    }
-
     // Launch to first Home frame, and Resume tap to first audio, span
     // several objects, so they are held here.
     nonisolated(unsafe) private static var launchState: OSSignpostIntervalState?

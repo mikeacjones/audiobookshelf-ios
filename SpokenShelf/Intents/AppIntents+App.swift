@@ -56,8 +56,6 @@ struct PlayBookIntent: AudioPlaybackIntent {
 
     init() {}
 
-    init(book: BookEntity) { self.book = book }
-
     static var parameterSummary: some ParameterSummary {
         Summary("Play \(\.$book)")
     }
@@ -85,7 +83,7 @@ extension AppModel {
     /// CarPlay connected: resumes the last book when the listener has
     /// asked for that and nothing argues against it. True when it did.
     @discardableResult
-    func resumeForCarPlay(otherAudioPlaying: Bool = AVAudioSession.sharedInstance().isOtherAudioPlaying, now: Date = Date()) async -> Bool {
+    func resumeForCarPlay(otherAudioPlaying: Bool = AVAudioSession.sharedInstance().isOtherAudioPlaying) async -> Bool {
         await launchIfNeeded()
         let item = player.loadedItem
         let play = ResumeOnConnect.shouldPlay(
@@ -95,7 +93,7 @@ extension AppModel {
             alreadyPlaying: player.isPlaying,
             otherAudioPlaying: otherAudioPlaying,
             pausedByListenerAt: player.pausedByListenerAt,
-            now: now
+            now: Date()
         )
         guard play else { return false }
         // The one way to resume, shared with Shortcuts, the widget and the

@@ -36,11 +36,7 @@ public enum AudioSession {
     }
 
     public static func deactivate() {
-        do {
-            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
-        } catch {
-            // Non-fatal
-        }
+        try? AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
     }
 
     /// The names of the outputs audio is going to now ("AirPods Pro").

@@ -638,11 +638,11 @@ struct StorageView: View {
 /// value, server address or user name ever goes in.
 enum DiagnosticsExport {
     @MainActor
-    static func text(model: AppModel, osVersion: String = UIDevice.current.systemVersion) -> String {
+    static func text(model: AppModel) -> String {
         var lines = [
             "SpokenShelf diagnostics",
             "App: \(SettingsView.version)",
-            "iOS: \(osVersion)",
+            "iOS: \(UIDevice.current.systemVersion)",
             "Server version: \(model.player.session?.serverVersion ?? "unknown")",
             "Demo: \(model.isDemo)",
             "Library: \(model.cache.books.count) books, \(model.cache.series.count) series, offline=\(model.cache.isOffline)",

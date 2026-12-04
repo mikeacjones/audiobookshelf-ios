@@ -147,24 +147,24 @@ struct DemoCatalog: Sendable {
     /// runs inside the hosted unit-test bundle.
     static var bundle: Bundle { Bundle(for: DemoURLProtocol.self) }
 
-    static func load(from bundle: Bundle = DemoCatalog.bundle) -> DemoCatalog {
+    static func load() -> DemoCatalog {
         guard let url = bundle.url(forResource: catalogResource, withExtension: "json"),
               let data = try? Data(contentsOf: url)
         else {
             assertionFailure("demo-catalog.json is missing from the app bundle")
-            return DemoCatalog(file: File(user: .init(id: "usr-demo", username: DemoMode.username, createdAt: .now), libraries: [], audio: [:], books: [], collections: [], progress: [], bookmarks: []), bundle: bundle)
+            return DemoCatalog(file: File(user: .init(id: "usr-demo", username: DemoMode.username, createdAt: .now), libraries: [], audio: [:], books: [], collections: [], progress: [], bookmarks: []))
         }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         do {
-            return DemoCatalog(file: try decoder.decode(File.self, from: data), bundle: bundle)
+            return DemoCatalog(file: try decoder.decode(File.self, from: data))
         } catch {
             assertionFailure("demo-catalog.json doesn't decode: \(error)")
-            return DemoCatalog(file: File(user: .init(id: "usr-demo", username: DemoMode.username, createdAt: .now), libraries: [], audio: [:], books: [], collections: [], progress: [], bookmarks: []), bundle: bundle)
+            return DemoCatalog(file: File(user: .init(id: "usr-demo", username: DemoMode.username, createdAt: .now), libraries: [], audio: [:], books: [], collections: [], progress: [], bookmarks: []))
         }
     }
 
-    private init(file: File, bundle: Bundle) {
+    private init(file: File) {
         user = file.user
         libraries = file.libraries
         audio = file.audio
@@ -183,7 +183,7 @@ struct DemoCatalog: Sendable {
         indexByID = Dictionary(allBooks.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         var sizes: [String: Int64] = [:]
         for (key, source) in file.audio {
-            if let url = bundle.url(forResource: source.resource, withExtension: source.ext),
+            if let url = Self.bundle.url(forResource: source.resource, withExtension: source.ext),
                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
                 sizes[key] = Int64(size)
             }

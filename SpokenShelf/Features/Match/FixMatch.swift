@@ -235,7 +235,7 @@ private struct MatchReview: View {
                             Toggle(isOn: binding(field)) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(field.new)
-                                    Text(Self.seriesNote(changes.fields.first { $0.id == field.id } ?? field)).font(.footnote).foregroundStyle(.secondary)
+                                    Text(Self.seriesNote(field)).font(.footnote).foregroundStyle(.secondary)
                                 }
                             }
                             .accessibilityIdentifier("match.series")

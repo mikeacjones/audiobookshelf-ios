@@ -107,7 +107,6 @@ final class LiveRedesignTests: XCTestCase {
         let auth = try await signedInAuth()
         let service = LibraryService(client: auth.client)
         let book = try await untouchedBook(service)
-        var sessionIDs: [String] = []
         func allTime() async throws -> Double {
             let list: SessionList = try await auth.client.get("/api/me/listening-sessions", query: [URLQueryItem(name: "itemsPerPage", value: "50")])
             return list.sessions.filter { $0.libraryItemId == book.id }.compactMap(\.timeListening).reduce(0, +)
@@ -125,7 +124,6 @@ final class LiveRedesignTests: XCTestCase {
 
         // The close arrived; the phone never heard.
         let arrived = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
-        sessionIDs.append(arrived.id)
         try await service.closeSession(sessionId: arrived.id, body: SessionCloseBody(currentTime: 60, timeListened: 60, duration: book.duration))
         let first = ProgressJournal(database: try LibraryDatabase.temporary())
         first.append(itemID: book.id, position: 60, duration: book.duration, listened: 60, sessionID: arrived.id, sessionOpen: true, wallTime: now - 120_000)
@@ -136,7 +134,6 @@ final class LiveRedesignTests: XCTestCase {
 
         // A sync arrived, then the close did not: 30 s more to send.
         let lost = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
-        sessionIDs.append(lost.id)
         try await service.syncSession(sessionId: lost.id, body: SessionSyncBody(currentTime: 100, timeListened: 40, duration: book.duration))
         // Listened to after the sync the server acknowledged, so newer
         // than the position that sync left on the server.
@@ -151,7 +148,6 @@ final class LiveRedesignTests: XCTestCase {
         // go of anything it still held for it, and must not write an
         // older copy over what was sent.
         let next = try await service.startPlaybackSession(itemId: book.id, deviceId: "spokenshelf-live-tests")
-        sessionIDs.append(next.id)
         total = try await listened()
         XCTAssertEqual(total, 60 + 70, accuracy: 1, "still there after playing again")
         // And the same again, as when that answer is lost too.
@@ -169,7 +165,6 @@ final class LiveRedesignTests: XCTestCase {
         }
         await removeProgress(of: book.id, auth)
         auth.signOut()
-        _ = sessionIDs
     }
 
     /// Applying a match changes the book on the server, the next sync
@@ -457,7 +452,7 @@ final class LiveRedesignTests: XCTestCase {
             let name = "SpokenShelf live \(kind.rawValue) \(stamp)"
             let made = try XCTUnwrap(lists.create(kind: kind, name: name, libraryID: library.id, bookIDs: [books[0]]))
             lists.add(bookIDs: [books[1]], to: made)
-            lists.move(in: made, from: IndexSet(integer: 1), to: 0)
+            lists.reorder(made, shown: [books[1], books[0]])
             var onServer = try await service.lists(kind, libraryID: library.id)
             XCTAssertFalse(onServer.contains { $0.name == name }, "nothing sent while offline")
 
@@ -511,10 +506,10 @@ final class LiveRedesignTests: XCTestCase {
             await outbox.flush()
             let serverID = try XCTUnwrap(lists.list(id: made.id)?.serverID, "saved")
 
-            lists.move(in: made, from: IndexSet(integer: 2), to: 0)     // S, P, H
+            lists.reorder(made, shown: [s, p, h])
             lists.rename(made, to: name + " b")
             lists.remove(bookID: h, from: made)                          // S, P
-            lists.move(in: made, from: IndexSet(integer: 1), to: 0)     // P, S
+            lists.reorder(made, shown: [p, s])
             XCTAssertEqual(lists.list(id: made.id)?.bookIDs, [p, s])
             await outbox.flush()
 

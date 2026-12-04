@@ -58,13 +58,6 @@ public final class ProgressJournal: Sendable {
         return (try? database.writer.query(sql, itemID.map { [.text($0)] } ?? [], Self.entry(from:))) ?? []
     }
 
-    public func latest(itemID: String) -> JournalEntry? {
-        try? database.writer.query(
-            "SELECT seq, itemId, position, duration, wallTime, listened, sessionId, sessionOpen, isFinished, synced FROM journal WHERE itemId = ? ORDER BY seq DESC LIMIT 1",
-            [.text(itemID)], Self.entry(from:)
-        ).first
-    }
-
     public func all() -> [JournalEntry] {
         (try? database.writer.query(
             "SELECT seq, itemId, position, duration, wallTime, listened, sessionId, sessionOpen, isFinished, synced FROM journal ORDER BY seq",
@@ -192,14 +185,14 @@ public final class ProgressJournal: Sendable {
     ///   its time the server's plus these entries'. The server sets a
     ///   known session's time to what it is sent, so sending this twice
     ///   counts once.
-    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String, calendar: Calendar = .current,
+    public static func payload(for stretch: [JournalEntry], item: LibraryItem?, deviceID: String,
                                continuing: (id: String, timeListening: Double)? = nil) -> LocalSessionPayload? {
         guard let first = stretch.first, let last = stretch.last else { return nil }
         let listened = stretch.reduce(0) { $0 + $1.listened } + (continuing?.timeListening ?? 0)
         let startedAt = first.wallTime - Int64(first.listened * 1000)
         let start = Date(timeIntervalSince1970: Double(startedAt) / 1000)
         let day = DateFormatter()
-        day.calendar = calendar
+        day.calendar = .current
         day.locale = Locale(identifier: "en_US_POSIX")
         day.dateFormat = "yyyy-MM-dd"
         let weekday = DateFormatter()

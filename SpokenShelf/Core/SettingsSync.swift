@@ -217,13 +217,10 @@ final class SettingsSync {
         // entries than are kept, a new one stamped by a slow clock would
         // otherwise be the first to be dropped.
         let newestSeen = (Array((known ?? [:]).values) + Array(theirs.values)).reduce(0.0) { max($0, $1["t"] as? Double ?? 0) }
-        func stamp(_ entry: String, _ mine: Entries) -> Double {
-            guard known != nil else { return 0 }
-            return max(clock, newestSeen + 0.001)
-        }
+        let stamp = known == nil ? 0 : max(clock, newestSeen + 0.001)
         var mine = known ?? [:]
-        for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp(entry, mine), "v": value] }
-        for (entry, record) in mine where record["v"] != nil && current[entry] == nil { mine[entry] = ["t": stamp(entry, mine)] }
+        for (entry, value) in current where !Self.same(mine[entry]?["v"], value) { mine[entry] = ["t": stamp, "v": value] }
+        for (entry, record) in mine where record["v"] != nil && current[entry] == nil { mine[entry] = ["t": stamp] }
 
         var merged = mine
         for (entry, record) in theirs where merged[entry].map({ Self.isLater(record, than: $0) }) ?? true { merged[entry] = record }

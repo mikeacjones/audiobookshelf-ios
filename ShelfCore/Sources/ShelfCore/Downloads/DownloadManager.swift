@@ -38,7 +38,7 @@ public final class DownloadManager {
     /// count (`URLSessionDownloadTransport.connectionsAtOnce`).
     public var maxConcurrentTransfers = 3
     /// Retries per file for transient failures before the book fails.
-    public var maxRetries = 5
+    private let maxRetries = 5
     /// Seconds to wait before retry number `attempt` (1-based).
     public var retryDelay: @MainActor (Int) -> TimeInterval
     /// Returns a fresh token after the server rejected `rejected` with a
@@ -80,10 +80,6 @@ public final class DownloadManager {
     /// reachable. Images are the platform's business, not this package's.
     public var prefetchCover: (@MainActor (URL) -> Void)?
 
-    public nonisolated static func defaultRetryDelay(attempt: Int) -> TimeInterval {
-        min(pow(2, Double(max(attempt, 1) - 1)), 60)
-    }
-
     /// - Parameters:
     ///   - transport: The network side; a background `URLSession` with
     ///     `identifier` by default.
@@ -96,7 +92,7 @@ public final class DownloadManager {
         transport: DownloadTransport? = nil,
         refreshToken: (@MainActor (_ rejected: String?) async -> String?)? = nil,
         localSourceProvider: (@Sendable (URL) -> URL?)? = nil,
-        retryDelay: @escaping @MainActor (Int) -> TimeInterval = { DownloadManager.defaultRetryDelay(attempt: $0) },
+        retryDelay: @escaping @MainActor (Int) -> TimeInterval = { min(pow(2, Double(max($0, 1) - 1)), 60) },
         relaunchGrace: TimeInterval = 3
     ) {
         self.store = store
@@ -355,11 +351,6 @@ public final class DownloadManager {
         refreshedAfter401.removeAll()
         tokens.removeAll()
         store.removeAll()
-    }
-
-    /// True when downloading `bytes` more would leave less than 1 GB free.
-    public func isLowStorage(forBytes bytes: Int64) -> Bool {
-        store.isLowStorage(forBytes: bytes)
     }
 
     /// Number of transfers in flight, for tests and diagnostics.
