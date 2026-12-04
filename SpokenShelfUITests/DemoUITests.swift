@@ -1416,4 +1416,3 @@ extension XCUIElement {
         return XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: self)], timeout: timeout) == .completed
     }
 }
-
