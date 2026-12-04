@@ -32,7 +32,6 @@ final class WatchStorageOnPhoneTests: XCTestCase {
             "id": id, "libraryId": "lib", "mediaType": "book", "addedAt": 0,
             "media": ["id": "m-\(id)", "metadata": ["title": "Book \(id)", "authorName": "An Author"]],
         ]
-        // swiftlint:disable:next force_try
         return try! JSONDecoder().decode(ShelfCore.LibraryItem.self, from: JSONSerialization.data(withJSONObject: object))
     }
 

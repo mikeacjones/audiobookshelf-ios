@@ -1266,7 +1266,6 @@ final class LiveUpdatesTests: XCTestCase {
     }
 }
 
-
 @MainActor
 final class BookmarkActionTests: XCTestCase {
     private var model: AppModel!

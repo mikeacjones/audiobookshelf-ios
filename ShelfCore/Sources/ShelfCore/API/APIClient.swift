@@ -69,11 +69,7 @@ public struct APIClient: Sendable {
         let cfg = URLSessionConfiguration.default
         cfg.timeoutIntervalForRequest = 90
         cfg.waitsForConnectivity = false
-        // No cookies. The server sets a refresh-token cookie for its web
-        // client and reads it ahead of the header this app sends; one
-        // jar for every account would hand the server the last
-        // account's cookie with another account's request, and signing
-        // one account out would end the other's session.
+        // No cookies, as above.
         cfg.httpCookieStorage = nil
         cfg.httpShouldSetCookies = false
         cfg.httpCookieAcceptPolicy = .never

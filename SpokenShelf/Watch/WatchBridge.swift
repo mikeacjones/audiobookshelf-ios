@@ -4,13 +4,6 @@ import Observation
 import ShelfCore
 import UIKit
 
-/// Keeps the Apple Watch app's picture of this phone current, and carries
-/// out what the watch asks of the player.
-///
-/// It publishes two things through `PhoneSideLink`: the watch shelf
-/// (`WatchShelf.make`) and the player state (`PhonePlayerState.make`).
-/// Each is rebuilt whenever something it was built from changes; the link
-/// itself decides whether the result is worth sending.
 /// The Apple Watch's books as the phone sees and manages them: what the
 /// watch last said it holds, what the phone has asked it to hold or let
 /// go of, and the limit on it all. Everything about the watch's books
@@ -305,6 +298,13 @@ final class WatchStorageOnPhone {
     }
 }
 
+/// Keeps the Apple Watch app's picture of this phone current, and carries
+/// out what the watch asks of the player.
+///
+/// It publishes two things through `PhoneSideLink`: the watch shelf
+/// (`WatchShelf.make`) and the player state (`PhonePlayerState.make`).
+/// Each is rebuilt whenever something it was built from changes; the link
+/// itself decides whether the result is worth sending.
 @MainActor
 final class WatchBridge {
     /// Weak: a publish scheduled by an observation can run after the app

@@ -55,7 +55,6 @@ final class SettingsStore {
         static let homeShowsList = "settings.v2.homeShowsList"
     }
 
-
     @ObservationIgnored private let defaults: UserDefaults
     /// Called after any change, so the player and lock screen apply it
     /// immediately.
@@ -239,7 +238,6 @@ final class SettingsStore {
         Key.autoSleepStart, Key.autoSleepEnd, Key.appearance, Key.lightTheme, Key.darkTheme, Key.fontChoice,
         Key.homeLayout, Key.homeShowsFinished, Key.homeShowsList,
     ]
-
 
     /// A text dump for the diagnostics export: setting names and values
     /// only, nothing identifying.
