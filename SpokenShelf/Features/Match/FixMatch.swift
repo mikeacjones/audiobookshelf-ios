@@ -340,10 +340,10 @@ private struct FieldLabel: View {
     }
 }
 
-private extension View {
-    /// Keeps Apply in sight while the choices scroll: on iPhone Duo the
-    /// system otherwise hides the navigation bar until they are scrolled
-    /// back.
+extension View {
+    /// Keeps a sheet's buttons, such as Apply or Done, in sight while its
+    /// list scrolls: on iPhone Duo the system otherwise hides the
+    /// navigation bar until it is scrolled back.
     @ViewBuilder func keepsNavigationBar() -> some View {
         if #available(iOS 27, *) {
             toolbarMinimizationBehavior(.never, for: .navigationBar)
