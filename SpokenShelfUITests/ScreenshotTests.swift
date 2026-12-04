@@ -143,6 +143,69 @@ final class ScreenshotTests: XCTestCase {
         return tile
     }
 
+    /// The Library's Genres sheet, from its sort-and-filter menu.
+    private func openGenres(_ app: XCUIApplication) {
+        app.element("library.options").tap()
+        app.menuItem("label == %@", "Genres…").tap()
+        XCTAssertTrue(app.navigationBars["Genres"].waitForExistence(timeout: 10), "the Genres sheet")
+    }
+
+    /// Scrolls the Library's grid so that no title or author is cut by
+    /// the half-height Genres sheet, whose title bar starts at `barTop`:
+    /// its top edge falls across the artwork at the top of a row of
+    /// covers, and the strip of grid that shows below and beside its
+    /// bottom corners falls on covers or on the space between rows. The
+    /// edge is about 14 points above the bar; a cover's printed title
+    /// takes its lower 40 percent.
+    private func alignCovers(in app: XCUIApplication, to barTop: CGFloat) {
+        let grid = app.element("library.grid")
+        func cells() -> [String: CGRect] {
+            var cells: [String: CGRect] = [:]
+            for cell in grid.buttons.allElementsBoundByIndex where cell.frame.width > 80 && cell.frame.minY > 0 {
+                cells[cell.label] = cell.frame
+            }
+            return cells
+        }
+        let frames = Array(cells().values)
+        let rowTops = Set(frames.map { $0.minY.rounded() }).sorted()
+        guard rowTops.count > 1, let width = frames.first?.width else { return XCTFail("the grid shows two rows") }
+        let pitch = rowTops[1] - rowTops[0]
+        let cellHeight = frames.map(\.height).max() ?? pitch
+        let edge = barTop - 14
+        // The grid is seen below the sheet's bottom edge and beside its
+        // rounded corners, up to about 35 points above the screen's foot.
+        let foot = app.frame.maxY
+        func clearAtFoot(depth: CGFloat) -> Bool {
+            stride(from: foot - 35, through: foot, by: 2).allSatisfy { y in
+                let inCell = (y - edge + depth).truncatingRemainder(dividingBy: pitch)
+                return inCell < width || inCell > cellHeight
+            }
+        }
+        // How far into the cover the edge falls: within the artwork, as
+        // near 30 points as the foot allows.
+        let depths = stride(from: CGFloat(12), through: width * 0.55, by: 2).sorted { abs($0 - 30) < abs($1 - 30) }
+        let depth = depths.first(where: clearAtFoot) ?? 30
+        let wanted = edge - depth
+
+        // A drag moves the grid a little less than the finger, by the
+        // distance the system waits for before it scrolls: learnt here.
+        var lag: CGFloat = 0
+        for _ in 0..<6 {
+            // The row top nearest below where one is wanted, so the grid
+            // moves up (the first rows may not move down far enough).
+            guard let nearest = cells().filter({ $0.value.minY >= wanted - 6 }).min(by: { $0.value.minY < $1.value.minY }) else { break }
+            let distance = nearest.value.minY - wanted
+            if distance <= 6 { return }
+            let drag = min(distance + lag, grid.frame.height * 0.5)
+            let start = grid.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+            // Held before lifting, so the grid stops where the finger does.
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -drag)),
+                        withVelocity: .slow, thenHoldForDuration: 0.6)
+            if let after = cells()[nearest.key] { lag = max(0, drag - (nearest.value.minY - after.minY)) }
+        }
+        XCTAssertTrue(cells().values.contains { abs($0.minY - wanted) <= 6 }, "a row of covers lines up with the sheet's edge")
+    }
+
     func testStoreScreenshots() throws {
         let server = try server()
 
@@ -193,20 +256,30 @@ final class ScreenshotTests: XCTestCase {
 
         // Two genres ticked in the half-height sheet, the Library narrowed
         // above it. Both are the list's first rows, so on the shortest
-        // screen neither needs a scroll that would raise the sheet.
-        app.element("library.options").tap()
-        app.menuItem("label == %@", "Genres…").tap()
-        XCTAssertTrue(app.navigationBars["Genres"].waitForExistence(timeout: 10), "the Genres sheet")
+        // screen neither needs a scroll that would raise the sheet. The
+        // sheet's top edge would cut a row of titles at whatever height
+        // the half detent puts it, so the Library is scrolled until the
+        // edge falls across the top of a row of covers instead.
+        openGenres(app)
         for genre in ["Adventure", "Children"] {
             let row = app.buttons[genre].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 5) && row.isHittable, "\(genre) is in sight")
             row.tap()
+            // Past the row's pressed highlight.
+            Thread.sleep(forTimeInterval: 1)
         }
+        let barTop = app.navigationBars["Genres"].frame.minY
+        app.buttons["Done"].firstMatch.tap()
+        alignCovers(in: app, to: barTop)
+        openGenres(app)
         capture(app, "05-Genres-light")
         // Untick both: the options are saved and synced, and would narrow
         // the Library in a later run.
         app.buttons["All Genres"].firstMatch.tap()
         app.buttons["Done"].firstMatch.tap()
+        // Back to the top, which brings back the full tab bar that
+        // scrolling down shrank, for the screenshots that follow.
+        for _ in 0..<3 { app.element("library.grid").swipeDown(velocity: .fast) }
 
         // A playlist, with its books.
         app.buttons["Lists"].firstMatch.tap()
