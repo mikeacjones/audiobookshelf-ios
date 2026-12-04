@@ -948,8 +948,7 @@ final class AppModel {
             return
         }
         reportedDownloadFailures.remove(item.id)
-        if let record = downloads.record(for: item.id), record.status == .paused || record.status == .failed {
-            // Paused or failed: carry on from what is already on disk.
+        if downloads.record(for: item.id)?.isResumable == true {
             downloadManager.resume(id: item.id, allowsCellular: settings.downloadOverCellular, token: auth.token)
             return
         }
@@ -1015,7 +1014,7 @@ final class AppModel {
 
     func resumeAllDownloads() {
         guard !auth.sessionEnded else { return showToast("Sign in again to download.") }
-        for record in downloads.records.values where record.status == .paused || record.status == .failed {
+        for record in downloads.records.values where record.isResumable {
             resumeDownload(id: record.id)
         }
     }

@@ -354,7 +354,7 @@ struct BookMenu: ViewModifier {
                     Button("Add to Playlist…", systemImage: "text.badge.star") { model.addingToList = item }
                 }
                 Section {
-                    if record == nil || record?.status == .failed || (record?.status == .paused) {
+                    if record?.isResumable ?? true {
                         Button("Download", systemImage: "arrow.down.circle") { model.download(item) }
                     } else {
                         Button("Remove Download", systemImage: "trash", role: .destructive) { model.removeDownload(item) }

@@ -290,7 +290,7 @@ public final class DownloadManager {
     ///   sign-out and back in, or a relaunch, it is refused, or worse,
     ///   still taken for a while by a server that should not see it.
     public func resume(id: String, allowsCellular: Bool? = nil, token: String? = nil) {
-        guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
+        guard var record = store.record(for: id), record.isResumable else { return }
         if let token, !token.isEmpty { tokens[id] = token }
         if record.parts == nil { record.parts = record.resolvedParts }
         let wasFailed = record.status == .failed
