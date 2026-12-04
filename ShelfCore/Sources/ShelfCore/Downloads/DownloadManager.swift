@@ -291,7 +291,6 @@ public final class DownloadManager {
     ///   still taken for a while by a server that should not see it.
     public func resume(id: String, allowsCellular: Bool? = nil, token: String? = nil) {
         guard var record = store.record(for: id), record.status == .paused || record.status == .failed else { return }
-        stopHoldingProgress(of: id, keep: true)
         if let token, !token.isEmpty { tokens[id] = token }
         if record.parts == nil { record.parts = record.resolvedParts }
         let wasFailed = record.status == .failed
