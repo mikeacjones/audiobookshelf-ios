@@ -368,7 +368,7 @@ extension LibraryCache {
     public var standing: Standing {
         Standing(
             marks: progress.mapValues {
-                .init(started: $0.isStarted, finished: $0.isFinished,
+                .init(started: $0.effectiveProgress > 0 || $0.currentTime > 0, finished: $0.isFinished,
                       hidden: $0.hideFromContinueListening == true, finishedAt: $0.finishedAt)
             },
             lastPlayedFirst: Dictionary(grouping: progress.values) { $0.lastUpdate ?? 0 }.sorted { $0.key > $1.key }

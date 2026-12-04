@@ -120,7 +120,10 @@ enum LibraryQuery {
         switch filter {
         case .all: filtered = books
         case .inProgress: filtered = books.filter { progress[$0.id]?.isStarted == true }
-        case .notStarted: filtered = books.filter { progress[$0.id].map { !$0.isFinished && !$0.isStarted } ?? true }
+        case .notStarted: filtered = books.filter { b in
+            guard let p = progress[b.id] else { return true }
+            return !p.isFinished && p.effectiveProgress == 0 && p.currentTime == 0
+        }
         case .finished: filtered = books.filter { progress[$0.id]?.isFinished == true }
         case .downloaded: filtered = books.filter { isDownloaded($0.id) }
         // What the watch holds or is fetching.

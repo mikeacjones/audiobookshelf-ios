@@ -747,6 +747,33 @@ final class LibraryQueryTests: XCTestCase {
         XCTAssertEqual(ids(.all).count, 4)
     }
 
+    /// A place or fraction the server should never send (below zero, not
+    /// a number) leaves a book in neither In Progress nor Not Started.
+    func test_aNonsensePlaceIsNeitherInProgressNorNotStarted() {
+        func odd(_ id: String, time: Double, fraction: Double, duration: Double) -> MediaProgress {
+            MediaProgress(id: id, libraryItemId: id, episodeId: nil, duration: duration, progress: fraction, currentTime: time, isFinished: false)
+        }
+        let p = ["1": odd("1", time: -5, fraction: 0.5, duration: 3600), "2": odd("2", time: -5, fraction: -0.5, duration: 0),
+                 "3": odd("3", time: .nan, fraction: 0, duration: 3600), "4": odd("4", time: 0, fraction: .nan, duration: 0)]
+        for filter in [LibraryOptions.Filter.inProgress, .notStarted] {
+            let ids = LibraryQuery.books(["1", "2", "3", "4"].map { book($0, $0) }, sort: .title, filter: filter, genres: [], tags: [],
+                                         progress: p, isDownloaded: { _ in false }, watch: { _ in .notOnWatch }).map(\.id)
+            XCTAssertEqual(ids, [], "\(filter)")
+        }
+    }
+
+    /// Home and the Library are built again when a book is begun, and a
+    /// finished book counts as begun.
+    func test_aFinishedBookStandsAsBegun() throws {
+        let database = try LibraryDatabase.temporary()
+        try database.replaceLibraries([Library(id: "l", name: "Books", mediaType: "book", icon: nil, displayOrder: 1, settings: nil, createdAt: nil)])
+        try database.upsertBooks([book("1", "A")])
+        try database.upsertProgress([progress("1", time: 100, finished: true)], replacingAll: true)
+        let local = PlaybackProgressStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let cache = LibraryCache(database: database, localProgress: local)
+        XCTAssertEqual(cache.standing.marks["1"]?.started, true)
+    }
+
     func test_sortsIgnoreLeadingArticles() {
         let books = [book("1", "The Zebra"), book("2", "Apple"), book("3", "A Mango")]
         XCTAssertEqual(LibraryQuery.sorted(books, by: .title, progress: [:]).map(\.id), ["2", "3", "1"])
